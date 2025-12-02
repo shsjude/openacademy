@@ -1,17 +1,52 @@
+// index.js
+import dotenv from "dotenv";
+dotenv.config();
+
 import express from "express";
 import cors from "cors";
-import dotenv from "dotenv";
+import pkg from "pg";
 
-dotenv.config();
+import guardianRoutes from "./routes/guardian.js";
+import superAdminRoutes from "./routes/superadmin.js";
+import authRoutes from "./routes/auth.js";
+
+const { Pool } = pkg;
+
+// PostgreSQL Pool
+const db = new Pool({
+  host: process.env.DB_HOST,
+  port: process.env.DB_PORT,
+  user: process.env.DB_USER,
+  password: process.env.DB_PASSWORD,
+  database: process.env.DB_NAME,
+  ssl: { rejectUnauthorized: false },
+});
+
+db.on("error", (err) => {
+  console.error("🔴 PostgreSQL pool error:", err);
+});
+
 const app = express();
-
 app.use(cors());
 app.use(express.json());
 
-// Test route
+// 🔥 FIX: Attach DB BEFORE any routes
+app.use((req, res, next) => {
+  req.db = db;
+  next();
+});
+
+// 🔥 ROUTES
+app.use("/guardian", guardianRoutes);
+app.use("/superadmin", superAdminRoutes);
+app.use("/auth", authRoutes);
+
+// Health
 app.get("/health", (req, res) => {
-  res.json({ status: "ok", message: "OpenAcademy server running" });
+  res.json({ status: "ok" });
 });
 
 const PORT = process.env.PORT || 3001;
-app.listen(PORT, () => console.log(`✅ Server listening on port ${PORT}`));
+app.listen(PORT, () => {
+  console.log(`🔥 Server running on port ${PORT}`);
+});
