@@ -22,7 +22,20 @@ import {
   Stack,
   CircularProgress,
   Alert,
+  Avatar,
+  Chip,
+  Divider,
+  IconButton,
+  Tooltip,
+  TableContainer,
 } from "@mui/material";
+
+import SchoolIcon from "@mui/icons-material/School";
+import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
+import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import WarningAmberIcon from "@mui/icons-material/WarningAmber";
+import WorkspacePremiumIcon from "@mui/icons-material/WorkspacePremium";
 
 const API_BASE = "http://localhost:3001";
 
@@ -168,44 +181,121 @@ export default function ManageSchools() {
     }
   };
 
-  // ---------- Logout (same as UserManagement) ----------
-  const handleLogout = () => {
+  // ---------- Logout (same behavior as before) ----------
+   // 🔧 FIXED LOGOUT
+  const handleLogout = async () => {
     const clientId = "20ona6d57d8e8u12bluk4thfhl";
-    const logoutUri = "http://localhost:3000/login";
+    const logoutUri = `${window.location.origin}/login`;
     const cognitoDomain =
       "https://af-south-1iz8novkik.auth.af-south-1.amazoncognito.com";
 
-    localStorage.removeItem("app_user");
+    try {
+      // Remove your app-specific user
+      localStorage.removeItem("app_user");
 
-    window.location.href = `${cognitoDomain}/logout?client_id=${clientId}&logout_uri=${encodeURIComponent(
-      logoutUri
-    )}`;
+      // Clear OIDC user stored by react-oidc-context / oidc-client
+      if (auth && typeof auth.removeUser === "function") {
+        await auth.removeUser();
+      } else {
+        // Fallback: aggressively clear OIDC storage keys without touching other data
+        try {
+          const prefix = "oidc.user:";
+          Object.keys(sessionStorage).forEach((key) => {
+            if (key.startsWith(prefix)) {
+              sessionStorage.removeItem(key);
+            }
+          });
+          Object.keys(localStorage).forEach((key) => {
+            if (key.startsWith(prefix)) {
+              localStorage.removeItem(key);
+            }
+          });
+        } catch (e) {
+          console.warn("Failed to clear OIDC storage", e);
+        }
+      }
+    } catch (err) {
+      console.error("Error during local logout:", err);
+    } finally {
+      // Always hit Cognito logout to destroy the IdP session cookie
+      window.location.href =
+        `${cognitoDomain}/logout?client_id=${clientId}` +
+        `&logout_uri=${encodeURIComponent(logoutUri)}`;
+    }
   };
 
   // ---------- Render ----------
   if (auth.isLoading) {
     return (
-      <Box sx={{ p: 4 }}>
-        <Typography>Checking authentication...</Typography>
+      <Box
+        sx={{
+          minHeight: "100vh",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <Stack spacing={2} alignItems="center">
+          <CircularProgress />
+          <Typography variant="body2" sx={{ opacity: 0.7 }}>
+            Checking authentication...
+          </Typography>
+        </Stack>
       </Box>
     );
   }
 
   return (
     <>
-      {/* HEADER (same pattern as UserManagement) */}
-      <AppBar position="static" color="primary">
+      {/* HEADER */}
+      <AppBar position="static" color="primary" elevation={3}>
         <Toolbar>
-          <Typography variant="h6" sx={{ flexGrow: 1 }}>
-            SchoolConnect • Super Admin
-          </Typography>
-
-          <Button
-            color="inherit"
-            onClick={() => navigate("/superadmin/dashboard")}
+          <Stack
+            direction="row"
+            spacing={1.5}
+            alignItems="center"
+            sx={{ flexGrow: 1 }}
           >
-            Dashboard
-          </Button>
+            <Avatar
+              sx={{
+                width: 36,
+                height: 36,
+                bgcolor: "common.white",
+                color: "primary.main",
+              }}
+            >
+              <SchoolIcon />
+            </Avatar>
+            <Box>
+              <Typography variant="h6" sx={{ lineHeight: 1.2 }}>
+                SkoolHarbor
+              </Typography>
+              <Typography variant="caption" sx={{ opacity: 0.85 }}>
+                Super Admin • Manage Schools
+              </Typography>
+            </Box>
+          </Stack>
+
+          <Chip
+            size="small"
+            icon={<WorkspacePremiumIcon fontSize="small" />}
+            label="Super Admin"
+            sx={{
+              mr: 2,
+              bgcolor: "primary.light",
+              color: "primary.contrastText",
+            }}
+          />
+
+          <Tooltip title="Back to Super Admin Dashboard">
+            <IconButton
+              color="inherit"
+              onClick={() => navigate("/superadmin/dashboard")}
+              sx={{ mr: 1 }}
+            >
+              <ArrowBackIcon />
+            </IconButton>
+          </Tooltip>
 
           <Button color="inherit" onClick={handleLogout}>
             Logout
@@ -213,44 +303,66 @@ export default function ManageSchools() {
         </Toolbar>
       </AppBar>
 
-      {/* EXISTING PAGE CONTENT (unchanged) */}
-      <Box sx={{ p: 4 }}>
-        <Stack
-          direction="row"
-          alignItems="center"
-          justifyContent="space-between"
-          sx={{ mb: 3 }}
+      {/* PAGE CONTENT */}
+      <Box
+        sx={{
+          p: { xs: 3, md: 4 },
+          backgroundColor: (theme) => theme.palette.grey[50],
+          minHeight: "calc(100vh - 64px - 56px)", // header + footer heights
+        }}
+      >
+        <Paper
+          elevation={3}
+          sx={{
+            mb: 3,
+            p: { xs: 2.5, md: 3 },
+            borderRadius: 3,
+          }}
         >
-          <Box>
-            <Typography variant="h4" fontWeight="bold">
-              Manage Schools
-            </Typography>
-            <Typography sx={{ opacity: 0.7 }}>
-              View all tenant schools, add new schools, or safely remove an
-              existing school and all of its data.
-            </Typography>
-          </Box>
+          <Stack
+            direction={{ xs: "column", md: "row" }}
+            alignItems={{ xs: "flex-start", md: "center" }}
+            justifyContent="space-between"
+            spacing={2}
+          >
+            <Box>
+              <Typography variant="h5" fontWeight="bold" sx={{ mb: 0.5 }}>
+                Manage Schools
+              </Typography>
+              <Typography variant="body2" sx={{ opacity: 0.75, maxWidth: 640 }}>
+                View all tenant schools, add new schools, or safely remove an
+                existing school and all of its data across the LMS.
+              </Typography>
+            </Box>
 
-          <Stack direction="row" spacing={2}>
-            <Button
-              variant="outlined"
-              onClick={() => navigate("/superadmin/dashboard")}
-            >
-              Back to Menu
-            </Button>
-            <Button variant="contained" onClick={handleOpenAdd}>
-              Add New School
-            </Button>
+            <Stack direction="row" spacing={1.5}>
+              <Button
+                variant="outlined"
+                startIcon={<ArrowBackIcon />}
+                onClick={() => navigate("/superadmin/dashboard")}
+              >
+                Back to Dashboard
+              </Button>
+              <Button
+                variant="contained"
+                startIcon={<AddCircleOutlineIcon />}
+                onClick={handleOpenAdd}
+              >
+                Add New School
+              </Button>
+            </Stack>
           </Stack>
-        </Stack>
+        </Paper>
 
         {error && (
           <Box sx={{ mb: 2 }}>
-            <Alert severity="error">{error}</Alert>
+            <Alert severity="error" variant="filled">
+              {error}
+            </Alert>
           </Box>
         )}
 
-        <Paper elevation={3}>
+        <Paper elevation={2} sx={{ borderRadius: 3 }}>
           {loading ? (
             <Box
               sx={{
@@ -260,62 +372,126 @@ export default function ManageSchools() {
                 justifyContent: "center",
               }}
             >
-              <CircularProgress />
+              <Stack spacing={2} alignItems="center">
+                <CircularProgress />
+                <Typography variant="body2" sx={{ opacity: 0.7 }}>
+                  Loading schools...
+                </Typography>
+              </Stack>
             </Box>
           ) : schools.length === 0 ? (
-            <Box sx={{ p: 4 }}>
-              <Typography>
-                No schools found yet. Add one to get started.
+            <Box sx={{ p: 4, textAlign: "center" }}>
+              <Typography variant="body1" sx={{ mb: 1 }}>
+                No schools found yet.
               </Typography>
+              <Typography variant="body2" sx={{ opacity: 0.7, mb: 2 }}>
+                Start by adding your first tenant school. This will create a
+                dedicated space for users, sections, classes, and records.
+              </Typography>
+              <Button
+                variant="contained"
+                startIcon={<AddCircleOutlineIcon />}
+                onClick={handleOpenAdd}
+              >
+                Add First School
+              </Button>
             </Box>
           ) : (
-            <Table>
-              <TableHead>
-                <TableRow>
-                  <TableCell>School Name</TableCell>
-                  <TableCell>Code</TableCell>
-                  <TableCell>Created</TableCell>
-                  <TableCell align="right">Actions</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {schools.map((school) => (
-                  <TableRow
-                    key={school.tenant_id}
-                    hover
-                    sx={{ cursor: "pointer" }}
-                    onClick={() =>
-                      navigate(
-                        `/superadmin/users?tenantId=${school.tenant_id}`
-                      )
-                    }
-                  >
-                    <TableCell>{school.name}</TableCell>
-                    <TableCell>{school.code}</TableCell>
-                    <TableCell>
-                      {school.created_at
-                        ? new Date(school.created_at).toLocaleString()
-                        : "-"}
-                    </TableCell>
+            <TableContainer>
+              <Table>
+                <TableHead>
+                  <TableRow>
+                    <TableCell sx={{ fontWeight: 600 }}>School Name</TableCell>
+                    <TableCell sx={{ fontWeight: 600 }}>Code</TableCell>
+                    <TableCell sx={{ fontWeight: 600 }}>Created</TableCell>
                     <TableCell
                       align="right"
-                      onClick={(e) => {
-                        // prevent row click when pressing delete
-                        e.stopPropagation();
-                      }}
+                      sx={{ fontWeight: 600, width: 140 }}
                     >
-                      <Button
-                        variant="outlined"
-                        color="error"
-                        onClick={() => openDeleteDialog(school)}
-                      >
-                        Delete
-                      </Button>
+                      Actions
                     </TableCell>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHead>
+                <TableBody>
+                  {schools.map((school) => (
+                    <TableRow
+                      key={school.tenant_id}
+                      hover
+                      sx={{
+                        cursor: "pointer",
+                        "&:hover": {
+                          backgroundColor: (theme) =>
+                            theme.palette.action.hover,
+                        },
+                      }}
+                      onClick={() =>
+                        navigate(
+                          `/superadmin/users?tenantId=${school.tenant_id}`
+                        )
+                      }
+                    >
+                      <TableCell>
+                        <Stack direction="row" spacing={1.5} alignItems="center">
+                          <Avatar
+                            sx={{
+                              width: 32,
+                              height: 32,
+                              bgcolor: (theme) =>
+                                theme.palette.primary.light + "33",
+                              color: "primary.main",
+                              fontSize: 16,
+                            }}
+                          >
+                            {school.name?.[0]?.toUpperCase() || "S"}
+                          </Avatar>
+                          <Box>
+                            <Typography variant="body2" fontWeight={500}>
+                              {school.name}
+                            </Typography>
+                            <Typography
+                              variant="caption"
+                              sx={{ opacity: 0.7 }}
+                            >
+                              Tenant ID: {school.tenant_id}
+                            </Typography>
+                          </Box>
+                        </Stack>
+                      </TableCell>
+                      <TableCell>
+                        <Chip
+                          label={school.code}
+                          size="small"
+                          sx={{ fontWeight: 600 }}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        {school.created_at
+                          ? new Date(school.created_at).toLocaleString()
+                          : "-"}
+                      </TableCell>
+                      <TableCell
+                        align="right"
+                        onClick={(e) => {
+                          // prevent row click when pressing delete
+                          e.stopPropagation();
+                        }}
+                      >
+                        <Tooltip title="Delete school and all related data">
+                          <Button
+                            variant="outlined"
+                            color="error"
+                            startIcon={<DeleteOutlineIcon />}
+                            onClick={() => openDeleteDialog(school)}
+                          >
+                            Delete
+                          </Button>
+                        </Tooltip>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
           )}
         </Paper>
 
@@ -328,6 +504,10 @@ export default function ManageSchools() {
         >
           <DialogTitle>Add New School</DialogTitle>
           <DialogContent dividers>
+            <Typography variant="body2" sx={{ mb: 2, opacity: 0.75 }}>
+              Create a new tenant school. Each school gets its own secure space
+              for users, sections, classes, and records.
+            </Typography>
             <Stack spacing={2} sx={{ mt: 1 }}>
               <TextField
                 label="School Name"
@@ -353,7 +533,7 @@ export default function ManageSchools() {
               variant="contained"
               disabled={saving || !newName.trim() || !newCode.trim()}
             >
-              {saving ? "Saving..." : "Create"}
+              {saving ? "Saving..." : "Create School"}
             </Button>
           </DialogActions>
         </Dialog>
@@ -365,7 +545,12 @@ export default function ManageSchools() {
           maxWidth="sm"
           fullWidth
         >
-          <DialogTitle>Delete School</DialogTitle>
+          <DialogTitle>
+            <Stack direction="row" spacing={1.5} alignItems="center">
+              <WarningAmberIcon color="warning" />
+              <Typography variant="h6">Delete School</Typography>
+            </Stack>
+          </DialogTitle>
           <DialogContent dividers>
             <Typography sx={{ mb: 2 }}>
               You are about to permanently delete{" "}
@@ -376,6 +561,7 @@ export default function ManageSchools() {
               students, guardians, users, sections, classes, subjects, units,
               tasks, grades, submissions, attendance, and files.
             </Typography>
+            <Divider sx={{ my: 1.5 }} />
             <Typography sx={{ mb: 1 }}>
               Type <strong>delete</strong> to confirm:
             </Typography>
@@ -402,9 +588,20 @@ export default function ManageSchools() {
         </Dialog>
       </Box>
 
-      {/* FOOTER (same text as UserManagement) */}
-      <Box sx={{ py: 3, textAlign: "center", opacity: 0.6 }}>
-        © 2025 South Pacific Software Solutions Nigeria Limited.
+      {/* FOOTER */}
+      <Box
+        sx={{
+          py: 2.5,
+          textAlign: "center",
+          opacity: 0.7,
+          borderTop: (theme) => `1px solid ${theme.palette.divider}`,
+          backgroundColor: "background.paper",
+        }}
+      >
+        <Typography variant="caption">
+          © 2025 South Pacific Software Solutions Nigeria Limited. All rights
+          reserved.
+        </Typography>
       </Box>
     </>
   );

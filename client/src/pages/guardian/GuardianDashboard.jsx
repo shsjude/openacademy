@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   AppBar,
   Toolbar,
@@ -15,21 +15,32 @@ import {
   Button,
   Paper,
   CircularProgress,
+  Avatar,
+  Stack,
 } from "@mui/material";
 
 import MenuIcon from "@mui/icons-material/Menu";
 import SearchIcon from "@mui/icons-material/Search";
 import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
 import NotificationsIcon from "@mui/icons-material/Notifications";
-import AccountCircleIcon from "@mui/icons-material/AccountCircle";
 import LogoutIcon from "@mui/icons-material/Logout";
+import { useAuth } from "react-oidc-context";
+
+const API_BASE = process.env.REACT_APP_API_URL || "http://localhost:3001";
 
 export default function GuardianDashboard() {
+  const auth = useAuth();
+
   const stored = localStorage.getItem("app_user");
   const appUser = stored ? JSON.parse(stored) : null;
 
   const guardianName = appUser?.full_name || "Guardian";
   const school = appUser?.school || "Your School";
+
+  // ✅ avatar is state so it can update after upload
+  const [avatarUrl, setAvatarUrl] = useState(appUser?.avatar_url || "");
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const fileInputRef = useRef(null);
 
   // ✅ use guardian_id, NOT user_id
   const guardianId = appUser?.guardian_id;
@@ -41,9 +52,117 @@ export default function GuardianDashboard() {
 
   const toggleDrawer = () => setOpen(!open);
 
-  const handleLogout = () => {
-    localStorage.removeItem("app_user");
-    window.location.href = "/login";
+
+  // ---------- Logout (same behavior as before) ----------
+   // 🔧 FIXED LOGOUT
+  const handleLogout = async () => {
+    const clientId = "20ona6d57d8e8u12bluk4thfhl";
+    const logoutUri = `${window.location.origin}/login`;
+    const cognitoDomain =
+      "https://af-south-1iz8novkik.auth.af-south-1.amazoncognito.com";
+
+    try {
+      // Remove your app-specific user
+      localStorage.removeItem("app_user");
+
+      // Clear OIDC user stored by react-oidc-context / oidc-client
+      if (auth && typeof auth.removeUser === "function") {
+        await auth.removeUser();
+      } else {
+        // Fallback: aggressively clear OIDC storage keys without touching other data
+        try {
+          const prefix = "oidc.user:";
+          Object.keys(sessionStorage).forEach((key) => {
+            if (key.startsWith(prefix)) {
+              sessionStorage.removeItem(key);
+            }
+          });
+          Object.keys(localStorage).forEach((key) => {
+            if (key.startsWith(prefix)) {
+              localStorage.removeItem(key);
+            }
+          });
+        } catch (e) {
+          console.warn("Failed to clear OIDC storage", e);
+        }
+      }
+    } catch (err) {
+      console.error("Error during local logout:", err);
+    } finally {
+      // Always hit Cognito logout to destroy the IdP session cookie
+      window.location.href =
+        `${cognitoDomain}/logout?client_id=${clientId}` +
+        `&logout_uri=${encodeURIComponent(logoutUri)}`;
+    }
+  };
+
+  // === avatar upload handlers (same pattern as TeacherDashboard) ===
+  const handleAvatarClick = () => {
+    if (fileInputRef.current && !uploadingAvatar) {
+      fileInputRef.current.click();
+    }
+  };
+
+  const handleAvatarSelected = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    try {
+      if (!file.type.startsWith("image/")) {
+        alert("Please select an image file (JPG, PNG, or WEBP).");
+        event.target.value = "";
+        return;
+      }
+
+      if (file.size > 2 * 1024 * 1024) {
+        alert("Please select an image smaller than 2MB.");
+        event.target.value = "";
+        return;
+      }
+
+      if (!auth?.user?.id_token) {
+        alert("You are not authenticated.");
+        event.target.value = "";
+        return;
+      }
+
+      setUploadingAvatar(true);
+
+      const formData = new FormData();
+      formData.append("avatar", file);
+
+      const res = await fetch(`${API_BASE}/auth/me/avatar`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${auth.user.id_token}`,
+        },
+        body: formData,
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to upload avatar");
+      }
+
+      if (data.avatar_url) {
+        setAvatarUrl(data.avatar_url);
+
+        // keep localStorage in sync so ALL dashboards see same avatar
+        const updatedUser = {
+          ...(appUser || {}),
+          avatar_url: data.avatar_url,
+        };
+        localStorage.setItem("app_user", JSON.stringify(updatedUser));
+      }
+    } catch (err) {
+      console.error("Avatar upload failed:", err);
+      alert(err.message || "Failed to upload avatar");
+    } finally {
+      setUploadingAvatar(false);
+      // reset input so selecting same file again still triggers change
+      event.target.value = "";
+    }
   };
 
   // =================== FETCH DATA ===================
@@ -113,10 +232,22 @@ export default function GuardianDashboard() {
   // =================== HARD-CODED TASKS ===================
   const tasks = [
     { title: "Math Quiz", date: formatKey(year, month, 6), color: "#90caf9" },
-    { title: "Biology Lab Report", date: formatKey(year, month, 9), color: "#ef9a9a" },
-    { title: "English Reading Test", date: formatKey(year, month, 12), color: "#a5d6a7" },
+    {
+      title: "Biology Lab Report",
+      date: formatKey(year, month, 9),
+      color: "#ef9a9a",
+    },
+    {
+      title: "English Reading Test",
+      date: formatKey(year, month, 12),
+      color: "#a5d6a7",
+    },
     { title: "Field Trip", date: formatKey(year, month, 16), color: "#ffe082" },
-    { title: "Computer Science Project", date: formatKey(year, month, 22), color: "#80cbc4" },
+    {
+      title: "Computer Science Project",
+      date: formatKey(year, month, 22),
+      color: "#80cbc4",
+    },
   ];
 
   return (
@@ -129,7 +260,11 @@ export default function GuardianDashboard() {
       }}
     >
       {/* ================= TOP NAVBAR ================= */}
-      <AppBar position="fixed" elevation={0} sx={{ backgroundColor: "#1976d2", color: "#fff" }}>
+      <AppBar
+        position="fixed"
+        elevation={0}
+        sx={{ backgroundColor: "#1976d2", color: "#fff" }}
+      >
         <Toolbar sx={{ display: "flex", gap: 2 }}>
           <IconButton color="inherit" onClick={toggleDrawer}>
             <MenuIcon />
@@ -160,19 +295,60 @@ export default function GuardianDashboard() {
             <NotificationsIcon />
           </IconButton>
 
-          <Typography variant="body2" sx={{ mx: 1, fontWeight: 500 }}>
-            {guardianName}
-          </Typography>
+          <Stack direction="row" spacing={1.5} alignItems="center">
+            <Typography variant="body2" sx={{ fontWeight: 500 }}>
+              {guardianName}
+            </Typography>
 
-          <IconButton color="inherit">
-            <AccountCircleIcon />
-          </IconButton>
+            {/* Hidden file input for avatar upload */}
+            <input
+              type="file"
+              accept="image/*"
+              ref={fileInputRef}
+              onChange={handleAvatarSelected}
+              style={{ display: "none" }}
+            />
+
+            {/* Clickable avatar with uploading overlay (same UX as teacher) */}
+            <Box sx={{ position: "relative" }}>
+              <Avatar
+                src={avatarUrl || undefined}
+                sx={{
+                  width: 36,
+                  height: 36,
+                  border: "2px solid rgba(255,255,255,0.85)",
+                  boxShadow: 2,
+                  cursor: uploadingAvatar ? "default" : "pointer",
+                }}
+                onClick={handleAvatarClick}
+              >
+                {!avatarUrl && guardianName
+                  ? guardianName.charAt(0)
+                  : null}
+              </Avatar>
+              {uploadingAvatar && (
+                <Box
+                  sx={{
+                    position: "absolute",
+                    inset: 0,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    bgcolor: "rgba(0,0,0,0.35)",
+                    borderRadius: "50%",
+                  }}
+                >
+                  <CircularProgress size={20} color="inherit" />
+                </Box>
+              )}
+            </Box>
+          </Stack>
 
           <Button
             color="inherit"
             startIcon={<LogoutIcon />}
             onClick={handleLogout}
-            sx={{ textTransform: "none", borderRadius: 999, px: 2 }}
+            sx={{ textTransform: "none", borderRadius: 999, px: 2, ml: 1 }}
           >
             Logout
           </Button>
@@ -191,13 +367,21 @@ export default function GuardianDashboard() {
           <Divider sx={{ mb: 2 }} />
 
           <List>
-            <ListItemButton><ListItemText primary="Home" /></ListItemButton>
+            <ListItemButton>
+              <ListItemText primary="Home" />
+            </ListItemButton>
             <ListItemButton selected sx={{ borderRadius: 2 }}>
               <ListItemText primary="Guardian Dashboard" />
             </ListItemButton>
-            <ListItemButton><ListItemText primary="My Child" /></ListItemButton>
-            <ListItemButton><ListItemText primary="Calendar" /></ListItemButton>
-            <ListItemButton><ListItemText primary="Profile" /></ListItemButton>
+            <ListItemButton>
+              <ListItemText primary="My Child" />
+            </ListItemButton>
+            <ListItemButton>
+              <ListItemText primary="Calendar" />
+            </ListItemButton>
+            <ListItemButton>
+              <ListItemText primary="Profile" />
+            </ListItemButton>
           </List>
         </Box>
       </Drawer>
@@ -210,12 +394,11 @@ export default function GuardianDashboard() {
           </Typography>
 
           <Typography variant="body2" sx={{ color: "text.secondary", mb: 3 }}>
-  Welcome, {guardian?.full_name}. Below is an overview of{" "}
-  <strong>{firstChild.full_name}</strong> in{" "}
-  <strong>{firstChild.class_name}</strong> {" "}
-  <strong>{firstChild.teachers?.[0] || "—"}</strong>'s Homeroom.
-</Typography>
-
+            Welcome, {guardian?.full_name}. Below is an overview of{" "}
+            <strong>{firstChild.full_name}</strong> in{" "}
+            <strong>{firstChild.class_name}</strong>{" "}
+            <strong>{firstChild.teachers?.[0] || "—"}</strong>'s Homeroom.
+          </Typography>
 
           {/* ================= BUTTONS ================= */}
           <Box sx={{ display: "flex", gap: 2, mb: 4 }}>
@@ -379,7 +562,9 @@ export default function GuardianDashboard() {
                   background: "#f7f9fc",
                 }}
               >
-                <Typography>Present: {firstChild.attendance?.present}</Typography>
+                <Typography>
+                  Present: {firstChild.attendance?.present}
+                </Typography>
                 <Typography>Absent: {firstChild.attendance?.absent}</Typography>
                 <Typography>Late: {firstChild.attendance?.late}</Typography>
               </Paper>

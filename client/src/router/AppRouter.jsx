@@ -19,6 +19,9 @@ import SuperAdminDashboard from "../pages/superadmin/SuperAdminDashboard";
 import ManageSchools from "../pages/superadmin/ManageSchools";
 import UserManagement from "../pages/superadmin/UserManagement";
 import SectionManagement from "../pages/superadmin/SectionManagement";
+import SectionStudents from "../pages/superadmin/SectionStudents";
+import StudentProfile from "../pages/superadmin/StudentProfile";
+import UserProfile from "../pages/superadmin/UserProfile"; // ✅ NEW
 
 // Guards
 import RequireSuperAdmin from "../auth/RequireSuperAdmin";
@@ -97,6 +100,19 @@ export default function AppRouter() {
           <Route path="schools" element={<ManageSchools />} />
           <Route path="users" element={<UserManagement />} />
           <Route path="sections" element={<SectionManagement />} />
+          <Route
+            path="sections/:sectionId/students"
+            element={<SectionStudents />}
+          />
+          <Route
+            path="students/:studentId/profile"
+            element={<StudentProfile />}
+          />
+          {/* ✅ User profile route used by UserProfile.jsx (e.g. /superadmin/users/:userId/profile?tenantId=...) */}
+          <Route
+            path="users/:userId/profile"
+            element={<UserProfile />}
+          />
         </Route>
 
         {/* TEACHER */}
