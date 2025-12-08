@@ -21,7 +21,15 @@ import UserManagement from "../pages/superadmin/UserManagement";
 import SectionManagement from "../pages/superadmin/SectionManagement";
 import SectionStudents from "../pages/superadmin/SectionStudents";
 import StudentProfile from "../pages/superadmin/StudentProfile";
-import UserProfile from "../pages/superadmin/UserProfile"; // ✅ NEW
+import UserProfile from "../pages/superadmin/UserProfile";
+
+// SCHOOLADMIN
+import SchoolAdminDashboard from "../pages/schooladmin/SchoolAdminDashboard";
+import SchoolAdminUserManagement from "../pages/schooladmin/UserManagement";
+import SchoolAdminUserProfile from "../pages/schooladmin/UserProfile";
+import SchoolAdminSectionManagement from "../pages/schooladmin/SectionManagement";
+import SchoolAdminSectionStudents from "../pages/schooladmin/SectionStudents";
+import SchoolAdminStudentProfile from "../pages/schooladmin/StudentProfile"; // 👈 NEW
 
 // Guards
 import RequireSuperAdmin from "../auth/RequireSuperAdmin";
@@ -57,10 +65,10 @@ function CallbackPage() {
           return;
         }
 
-        // Persist app-level user info (role, dashboards, etc.)
+        // Persist app-level user info (role, tenant, dashboard, etc.)
         localStorage.setItem("app_user", JSON.stringify(data));
 
-        // Example: "/superadmin/dashboard" or "/teacher/dashboard"
+        // Example values: "/superadmin/dashboard", "/schooladmin/dashboard", "/teacher/dashboard", etc.
         navigate(data.dashboard, { replace: true });
       } catch (err) {
         console.error("Callback error:", err);
@@ -85,7 +93,7 @@ export default function AppRouter() {
         <Route path="/login" element={<Login />} />
         <Route path="/callback" element={<CallbackPage />} />
 
-        {/* SUPERADMIN AREA */}
+        {/* SUPERADMIN AREA (multi-page, using layout + nested routes) */}
         <Route
           path="/superadmin/*"
           element={
@@ -108,12 +116,76 @@ export default function AppRouter() {
             path="students/:studentId/profile"
             element={<StudentProfile />}
           />
-          {/* ✅ User profile route used by UserProfile.jsx (e.g. /superadmin/users/:userId/profile?tenantId=...) */}
-          <Route
-            path="users/:userId/profile"
-            element={<UserProfile />}
-          />
+          {/* User profile route used by UserProfile.jsx (e.g. /superadmin/users/:userId/profile?tenantId=...) */}
+          <Route path="users/:userId/profile" element={<UserProfile />} />
         </Route>
+
+        {/* SCHOOLADMIN AREA */}
+        {/* Optional: redirect /schooladmin -> /schooladmin/dashboard */}
+        <Route
+          path="/schooladmin"
+          element={
+            <RequireAppUser allowedRoles={["SCHOOLADMIN"]}>
+              <Navigate to="/schooladmin/dashboard" replace />
+            </RequireAppUser>
+          }
+        />
+
+        <Route
+          path="/schooladmin/dashboard"
+          element={
+            <RequireAppUser allowedRoles={["SCHOOLADMIN"]}>
+              <SchoolAdminDashboard />
+            </RequireAppUser>
+          }
+        />
+
+        <Route
+          path="/schooladmin/users"
+          element={
+            <RequireAppUser allowedRoles={["SCHOOLADMIN"]}>
+              <SchoolAdminUserManagement />
+            </RequireAppUser>
+          }
+        />
+
+        <Route
+          path="/schooladmin/users/:userId/profile"
+          element={
+            <RequireAppUser allowedRoles={["SCHOOLADMIN"]}>
+              <SchoolAdminUserProfile />
+            </RequireAppUser>
+          }
+        />
+
+        {/* SCHOOLADMIN SECTIONS */}
+        <Route
+          path="/schooladmin/sections"
+          element={
+            <RequireAppUser allowedRoles={["SCHOOLADMIN"]}>
+              <SchoolAdminSectionManagement />
+            </RequireAppUser>
+          }
+        />
+
+        <Route
+          path="/schooladmin/sections/:sectionId/students"
+          element={
+            <RequireAppUser allowedRoles={["SCHOOLADMIN"]}>
+              <SchoolAdminSectionStudents />
+            </RequireAppUser>
+          }
+        />
+
+        {/* 👇 NEW SCHOOLADMIN STUDENT PROFILE ROUTE */}
+        <Route
+          path="/schooladmin/students/:studentId/profile"
+          element={
+            <RequireAppUser allowedRoles={["SCHOOLADMIN"]}>
+              <SchoolAdminStudentProfile />
+            </RequireAppUser>
+          }
+        />
 
         {/* TEACHER */}
         <Route

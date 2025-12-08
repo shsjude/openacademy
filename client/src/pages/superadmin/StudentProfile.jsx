@@ -106,15 +106,20 @@ function TimetableGrid({ items, blockTimes }) {
         tableLayout: "fixed",
         borderCollapse: "separate",
         borderSpacing: 0,
+        border: (theme) => `1px solid ${theme.palette.divider}`,
+        borderRadius: 2,
+        overflow: "hidden",
+        backgroundColor: "background.paper",
       }}
     >
       <TableHead>
         <TableRow>
           <TableCell
             sx={{
-              width: 110,
+              width: 130,
               backgroundColor: "grey.50",
               borderRight: (theme) => `1px solid ${theme.palette.divider}`,
+              borderBottom: (theme) => `1px solid ${theme.palette.divider}`,
             }}
           >
             <Typography variant="caption" sx={{ fontWeight: 600 }}>
@@ -127,6 +132,11 @@ function TimetableGrid({ items, blockTimes }) {
               align="center"
               sx={{
                 backgroundColor: "grey.50",
+                borderRight: (theme) => `1px solid ${theme.palette.divider}`,
+                borderBottom: (theme) => `1px solid ${theme.palette.divider}`,
+                "&:last-of-type": {
+                  borderRight: "none",
+                },
               }}
             >
               <Typography
@@ -149,6 +159,7 @@ function TimetableGrid({ items, blockTimes }) {
                   verticalAlign: "top",
                   backgroundColor: "grey.50",
                   borderRight: (theme) => `1px solid ${theme.palette.divider}`,
+                  borderBottom: (theme) => `1px solid ${theme.palette.divider}`,
                 }}
               >
                 <Typography variant="body2" sx={{ fontWeight: 500 }}>
@@ -169,27 +180,39 @@ function TimetableGrid({ items, blockTimes }) {
                 return (
                   <TableCell
                     key={day.value}
-                    sx={{ p: 0.5, verticalAlign: "top" }}
+                    sx={{
+                      p: 0.75,
+                      verticalAlign: "top",
+                      borderRight: (theme) =>
+                        `1px solid ${theme.palette.divider}`,
+                      borderBottom: (theme) =>
+                        `1px solid ${theme.palette.divider}`,
+                      "&:last-of-type": {
+                        borderRight: "none",
+                      },
+                    }}
                   >
                     {cellItems.length === 0 ? (
-                      <Box sx={{ minHeight: 64 }} />
+                      <Box sx={{ minHeight: 72 }} />
                     ) : (
                       cellItems.map((item, idx) => (
                         <Box
                           key={`${day.value}-${block}-${idx}`}
                           sx={{
-                            mb: 0.5,
-                            p: 0.75,
+                            mb: 0.75,
+                            p: 1,
                             borderRadius: 1.5,
+                            bgcolor: "background.paper",
                             border: (theme) =>
-                              `1px solid ${theme.palette.divider}`,
-                            bgcolor: "grey.50",
+                              `1px solid ${theme.palette.grey[300]}`,
+                            boxShadow: 1,
                             fontSize: 12,
                           }}
                         >
                           <Typography
                             variant="body2"
                             sx={{ fontWeight: 500, fontSize: 13 }}
+                            noWrap
                           >
                             {item.subject_name ||
                               item.class_name ||
@@ -198,6 +221,7 @@ function TimetableGrid({ items, blockTimes }) {
                           <Typography
                             variant="caption"
                             sx={{ display: "block", opacity: 0.8 }}
+                            noWrap
                           >
                             {item.section_code}
                             {item.class_name ? ` • ${item.class_name}` : ""}
@@ -206,6 +230,7 @@ function TimetableGrid({ items, blockTimes }) {
                             <Typography
                               variant="caption"
                               sx={{ display: "block", opacity: 0.7 }}
+                              noWrap
                             >
                               {item.year_level}
                             </Typography>
@@ -241,6 +266,7 @@ export default function StudentProfile() {
   const [timetableItems, setTimetableItems] = useState([]);
   const [timetableLoading, setTimetableLoading] = useState(false);
   const [timetableError, setTimetableError] = useState("");
+  const [timetableOpen, setTimetableOpen] = useState(true); // controls Show / Hide
 
   // Block times (same logic as UserProfile)
   const [blockTimes] = useState(() => {
@@ -884,7 +910,6 @@ export default function StudentProfile() {
                       <TableCell>Year</TableCell>
                       <TableCell>Subject</TableCell>
                       <TableCell>Teacher</TableCell>
-                      <TableCell>Status</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -899,16 +924,7 @@ export default function StudentProfile() {
                             ? `${e.teacher_name} (${e.teacher_email})`
                             : "-"}
                         </TableCell>
-                        <TableCell>
-                          <Chip
-                            size="small"
-                            label={e.status}
-                            color={e.status === "ACTIVE" ? "success" : "default"}
-                            variant={
-                              e.status === "ACTIVE" ? "filled" : "outlined"
-                            }
-                          />
-                        </TableCell>
+                       
                       </TableRow>
                     ))}
                   </TableBody>
@@ -919,15 +935,30 @@ export default function StudentProfile() {
 
           {/* TIMETABLE (COLLAPSIBLE, MANAGEBAC-STYLE WEEK GRID) */}
           <Paper elevation={2} sx={{ p: 0, borderRadius: 3 }}>
-            <Accordion disableGutters>
+            <Accordion
+              disableGutters
+              expanded={timetableOpen}
+              onChange={(_, expanded) => setTimetableOpen(expanded)}
+            >
               <AccordionSummary
                 expandIcon={<ExpandMoreIcon />}
-                sx={{ px: 2.5, py: 1.5 }}
+                sx={{
+                  px: 2.5,
+                  py: 1.5,
+                  cursor: "pointer",
+                  "& .MuiAccordionSummary-content": {
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                  },
+                }}
               >
                 <Stack direction="row" spacing={1} alignItems="center">
                   <CalendarMonthIcon fontSize="small" />
                   <Typography variant="h6">Timetable</Typography>
                 </Stack>
+                <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                  {timetableOpen ? "Hide" : "Show"}
+                </Typography>
               </AccordionSummary>
               <Divider />
               <AccordionDetails sx={{ p: 2.5 }}>
@@ -1074,9 +1105,11 @@ export default function StudentProfile() {
                         formatter={(value, name) => [
                           `${
                             value ?? 0
-                          } (${totalAttendance ? Math.round(
-                            (value / totalAttendance) * 100
-                          ) : 0}%)`,
+                          } (${
+                            totalAttendance
+                              ? Math.round((value / totalAttendance) * 100)
+                              : 0
+                          }%)`,
                           name,
                         ]}
                       />

@@ -100,7 +100,7 @@ export default function Login() {
                 SkoolHarbor
               </Typography>
               <Typography variant="body2" sx={{ opacity: 0.7 }}>
-                Secure portal for super admins, leaders, teachers,
+                Secure portal for school leaders, teachers,
                 guardians, and students.
               </Typography>
             </Box>
@@ -187,7 +187,7 @@ export default function Login() {
           </Typography>
 
           <Typography variant="body1" sx={{ opacity: 0.8, mb: 2 }}>
-            Move beyond paper records with a context-aware LMS that unifies attendance, grades, curriculum, reporting, and communication in one place. Built for school leaders, teachers, families, and students. Our platform documents every step of each learner’s journey—creating a secure, permanent record that can stand the test of time.
+            Move beyond paper records with a context-aware LMS that unifies attendance, grades, curriculum, reporting, and communication in one place. Built for school leaders, teachers, families, and students. Our platform documents every step of each learner’s journey. We provide a secure, permanent record that can stand the test of time.
           </Typography>
 
           <Typography variant="body2" sx={{ opacity: 0.7 }}>

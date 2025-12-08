@@ -5,9 +5,11 @@ dotenv.config();
 import express from "express";
 import cors from "cors";
 import pkg from "pg";
+import schooladminSectionsRouter from "./routes/schooladminSections.js";
 
 import guardianRoutes from "./routes/guardian.js";
 import superAdminRoutes from "./routes/superadmin.js";
+import schoolAdminRouter from "./routes/schooladmin.js";
 import authRoutes from "./routes/auth.js";
 
 const { Pool } = pkg;
@@ -39,7 +41,9 @@ app.use((req, res, next) => {
 // 🔥 ROUTES
 app.use("/guardian", guardianRoutes);
 app.use("/superadmin", superAdminRoutes);
+app.use("/schooladmin", schoolAdminRouter);
 app.use("/auth", authRoutes);
+app.use("/schooladmin", schooladminSectionsRouter);
 
 // Health
 app.get("/health", (req, res) => {

@@ -125,12 +125,17 @@ router.post("/resolve-user", async (req, res) => {
       }
     }
 
-    // ---- Dashboard Path ----
+   // ---- Dashboard Path ----
     let dashboard = "/login";
-    if (user.role === "SUPERADMIN") dashboard = "/superadmin/dashboard";
-    if (user.role === "TEACHER") dashboard = "/teacher/dashboard";
-    if (user.role === "GUARDIAN") dashboard = "/guardian/dashboard";
-    if (user.role === "STUDENT") dashboard = "/student/dashboard";
+
+    // normalize role to uppercase just in case
+    const role = (user.role || "").toUpperCase();
+
+    if (role === "SUPERADMIN") dashboard = "/superadmin/dashboard";
+    if (role === "SCHOOLADMIN") dashboard = "/schooladmin/dashboard";
+    if (role === "TEACHER") dashboard = "/teacher/dashboard";
+    if (role === "GUARDIAN") dashboard = "/guardian/dashboard";
+    if (role === "STUDENT") dashboard = "/student/dashboard";
 
     console.log("⭐ BACKEND SAYS DASHBOARD:", dashboard);
 

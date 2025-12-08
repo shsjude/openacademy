@@ -3,6 +3,12 @@ import express from "express";
 import { requireSuperAdmin } from "../middleware/authMiddleware.js";
 import multer from "multer";
 import xlsx from "xlsx";
+import {
+  ensureCognitoUserAndGroup,
+  deleteCognitoUser,
+} from "../middleware/cognitoHelpers.js";
+
+
 
 const router = express.Router();
 
@@ -78,11 +84,17 @@ router.post("/tenants", requireSuperAdmin, async (req, res) => {
 /**
  * DELETE /superadmin/tenants/:tenantId
  * Deep delete a tenant and ALL of its data
+ * Also deletes all associated Cognito users for that tenant.
  */
 router.delete("/tenants/:tenantId", requireSuperAdmin, async (req, res) => {
   const { tenantId } = req.params;
   const db = req.db;
   const client = await db.connect();
+
+  // We'll collect the tenant's users (email/full_name) so we can
+  // delete them from Cognito AFTER the DB transaction commits.
+  let tenantUsers = [];
+  let committed = false;
 
   try {
     await client.query("BEGIN");
@@ -112,6 +124,18 @@ router.delete("/tenants/:tenantId", requireSuperAdmin, async (req, res) => {
       "SELECT set_config('app.current_tenant_id', $1, false);",
       [tenantId]
     );
+
+    // 👉 Capture all users for this tenant BEFORE deleting them,
+    //    so we can delete the corresponding Cognito users later.
+    const tenantUsersRes = await client.query(
+      `
+        SELECT email, full_name
+        FROM users
+        WHERE tenant_id = $1
+      `,
+      [tenantId]
+    );
+    tenantUsers = tenantUsersRes.rows || [];
 
     // 1) Activity/grades/submissions/enrollments/etc.
     await client.query("DELETE FROM attendance WHERE tenant_id = $1;", [
@@ -158,26 +182,54 @@ router.delete("/tenants/:tenantId", requireSuperAdmin, async (req, res) => {
       tenantId,
     ]);
 
-    // 4) Users for that tenant
+    // 4) Users for that tenant (DB only, Cognito handled after COMMIT)
     await client.query("DELETE FROM users WHERE tenant_id = $1;", [tenantId]);
 
     // 5) Finally, remove tenant row
     await client.query("DELETE FROM tenants WHERE tenant_id = $1;", [tenantId]);
 
     await client.query("COMMIT");
+    committed = true;
+
+    // 🔐 AFTER the DB transaction is committed, delete the Cognito users.
+    // This is best-effort: if Cognito deletion fails for some emails,
+    // we just log and continue – we don't roll anything back here.
+    if (tenantUsers.length > 0) {
+      for (const u of tenantUsers) {
+        const email = u.email;
+        if (!email) continue;
+
+        try {
+          await deleteCognitoUser(email);
+          console.log(
+            `[superadmin] Deleted Cognito user for tenant ${tenant.code}: ${email} (${u.full_name || "N/A"})`
+          );
+        } catch (cogErr) {
+          console.error(
+            "[superadmin] Failed to delete Cognito user during tenant delete:",
+            email,
+            cogErr.name,
+            cogErr.message
+          );
+        }
+      }
+    }
 
     return res.json({
       success: true,
       message: `Tenant '${tenant.name}' (${tenant.code}) deleted`,
     });
   } catch (err) {
-    await client.query("ROLLBACK");
+    if (!committed) {
+      await client.query("ROLLBACK");
+    }
     console.error("❌ Error deleting tenant:", err);
     return res.status(500).json({ error: "Failed to delete tenant" });
   } finally {
     client.release();
   }
 });
+
 
 /**
  * Placeholder for future onboarding upload endpoints
@@ -309,53 +361,101 @@ router.get("/users", requireSuperAdmin, async (req, res) => {
   }
 });
 
-/**
- * POST /superadmin/users/create
- * body: { tenant_id, role, email, first_name, last_name }
- * TEACHER flow and simple users
- */
-router.post("/users/create", requireSuperAdmin, async (req, res) => {
-  try {
+// POST /superadmin/users/create
+router.post(
+  "/users/create",
+  requireSuperAdmin,
+  async (req, res) => {
     const db = req.db;
-    const { tenant_id, role, email, first_name, last_name } = req.body;
+    const client = await db.connect();
 
-    if (!tenant_id || !role || !email) {
-      return res.status(400).json({
-        error: "tenant_id, role, and email are required",
+    try {
+      const {
+        tenant_id,
+        role,
+        email,
+        first_name = "",
+        last_name = "",
+      } = req.body || {};
+
+      if (!tenant_id || !role || !email) {
+        return res
+          .status(400)
+          .json({ error: "tenant_id, role and email are required" });
+      }
+
+      const normalizedRole = String(role).trim().toUpperCase();
+
+      // Allowed roles (adjust if you have more)
+      const allowedRoles = [
+        "TEACHER",
+        "STUDENT",
+        "GUARDIAN",
+        "ADMIN",
+        "SCHOOLADMIN",
+      ];
+      if (!allowedRoles.includes(normalizedRole)) {
+        return res.status(400).json({ error: "Invalid role" });
+      }
+
+      const full_name = `${first_name} ${last_name}`.trim();
+
+      await client.query("BEGIN");
+
+      // Insert user into your DB
+      const insertSql = `
+        INSERT INTO users (tenant_id, role, email, first_name, last_name, full_name, is_active)
+        VALUES ($1, $2, $3, $4, $5, $6, TRUE)
+        RETURNING user_id, tenant_id, role, email, first_name, last_name, full_name, is_active, created_at
+      `;
+
+      const insertParams = [
+        tenant_id,
+        normalizedRole,
+        email.toLowerCase(),
+        first_name || null,
+        last_name || null,
+        full_name || null,
+      ];
+
+      const { rows } = await client.query(insertSql, insertParams);
+      const user = rows[0];
+
+      console.log(
+        "[superadmin] DB user created:",
+        user.user_id,
+        user.email,
+        "role:",
+        user.role
+      );
+
+      // Cognito group name (assuming same as role)
+      const cognitoGroupName = normalizedRole;
+
+      // Ensure Cognito user + group membership
+      await ensureCognitoUserAndGroup({
+        email: email.toLowerCase(),
+        fullName: full_name || email.toLowerCase(),
+        group: cognitoGroupName,
       });
+
+      await client.query("COMMIT");
+
+      return res.json({
+        message: "User created successfully",
+        user,
+      });
+    } catch (err) {
+      await client.query("ROLLBACK");
+      console.error("[superadmin] /users/create error:", err);
+      return res.status(500).json({ error: err.message || "Server error" });
+    } finally {
+      client.release();
     }
-
-    const roleUpper = String(role).trim().toUpperCase();
-    const emailLower = email.toLowerCase().trim();
-    const first = first_name?.trim() || "";
-    const last = last_name?.trim() || "";
-    const fullName = `${first} ${last}`.trim() || emailLower;
-
-    // Check duplicate
-    const exists = await db.query(
-      "SELECT 1 FROM users WHERE tenant_id = $1 AND email = $2",
-      [tenant_id, emailLower]
-    );
-
-    if (exists.rowCount > 0) {
-      return res.status(409).json({ error: "Email already exists" });
-    }
-
-    const insert = await db.query(
-      `
-      INSERT INTO users (tenant_id, email, first_name, last_name, full_name, role)
-      VALUES ($1, $2, $3, $4, $5, $6)
-      RETURNING user_id, tenant_id, full_name, first_name, last_name, email, role, is_active, created_at, avatar_url
-      `,
-      [tenant_id, emailLower, first, last, fullName, roleUpper]
-    );
-
-    return res.json(insert.rows[0]);
-  } catch (err) {
-    console.error("❌ Error creating user:", err);
-    res.status(500).json({ error: "Failed to create user" });
   }
-});
+);
+
+
 
 /**
  * Helper: get value from multiple possible Excel headers
@@ -1101,14 +1201,20 @@ router.patch("/guardians/:guardianId", requireSuperAdmin, async (req, res) => {
 /**
  * DELETE /superadmin/users/:userId
  * Hard-delete user. If FKs block deletion, we return a friendly message.
+ * Also attempts to delete the user from Cognito (and thus from any groups).
  */
 router.delete("/users/:userId", requireSuperAdmin, async (req, res) => {
   const db = req.db;
   const { userId } = req.params;
 
   try {
+    // First delete from DB (so FK constraints are respected)
     const result = await db.query(
-      "DELETE FROM users WHERE user_id = $1 RETURNING user_id, email, full_name",
+      `
+        DELETE FROM users
+        WHERE user_id = $1
+        RETURNING user_id, email, full_name
+      `,
       [userId]
     );
 
@@ -1116,9 +1222,29 @@ router.delete("/users/:userId", requireSuperAdmin, async (req, res) => {
       return res.status(404).json({ error: "User not found" });
     }
 
+    const { email, full_name } = result.rows[0];
+
+    // Then, best-effort delete from Cognito
+    if (email) {
+      try {
+        await deleteCognitoUser(email);
+        console.log(
+          `[superadmin] Deleted Cognito user for ${email} (name: ${full_name || "N/A"})`
+        );
+      } catch (cogErr) {
+        // Don't fail the whole request if Cognito delete fails
+        console.error(
+          "[superadmin] Failed to delete Cognito user:",
+          email,
+          cogErr.name,
+          cogErr.message
+        );
+      }
+    }
+
     return res.json({
       success: true,
-      message: `User ${result.rows[0].email} deleted`,
+      message: `User ${email} deleted`,
     });
   } catch (err) {
     console.error("❌ Error deleting user:", err);
@@ -1148,6 +1274,7 @@ router.delete("/users/:userId", requireSuperAdmin, async (req, res) => {
  *   - students
  *   - guardians
  *   - student_guardians
+ * Also ensures both users exist in Cognito and are added to STUDENT / GUARDIAN groups.
  */
 router.post(
   "/students-guardians/create",
@@ -1196,7 +1323,6 @@ router.post(
 
         if (sUserExisting.rowCount > 0) {
           studentUserId = sUserExisting.rows[0].user_id;
-          // don't override existing role if it's something else
         } else {
           const sUserIns = await client.query(
             `
@@ -1260,7 +1386,6 @@ router.post(
 
         if (gUserExisting.rowCount > 0) {
           guardianUserId = gUserExisting.rows[0].user_id;
-          // keep any existing role (e.g. TEACHER) to avoid breaking their login
         } else {
           const gUserIns = await client.query(
             `
@@ -1333,6 +1458,25 @@ router.post(
 
         await client.query("COMMIT");
 
+        // 🔐 Sync both to Cognito (non-blocking)
+        try {
+          await Promise.all([
+            ensureCognitoUserAndGroup({
+              email: studentEmail,
+              role: "STUDENT",
+            }),
+            ensureCognitoUserAndGroup({
+              email: guardianEmail,
+              role: "GUARDIAN",
+            }),
+          ]);
+        } catch (cogErr) {
+          console.error(
+            "⚠️ Failed to sync student/guardian to Cognito:",
+            cogErr
+          );
+        }
+
         return res.json({
           success: true,
           student_id: studentId,
@@ -1344,6 +1488,8 @@ router.post(
         return res
           .status(500)
           .json({ error: "Failed to create student/guardian records" });
+      } finally {
+        client.release();
       }
     } catch (err) {
       console.error("❌ Error in /students-guardians/create:", err);
@@ -1352,6 +1498,7 @@ router.post(
   }
 );
 
+
 /**
  * POST /superadmin/users/upload
  * multipart/form-data:
@@ -1359,10 +1506,14 @@ router.post(
  *   role: 'TEACHER' | 'STUDENT' | 'GUARDIAN' | 'ADMIN' | 'SCHOOLADMIN'
  *   file: Excel file
  *
- * TEACHER / ADMIN / SCHOOLADMIN:
+ * TEACHER / ADMIN:
  *    simple users upload (users table only, role taken from payload)
+ * SCHOOLADMIN:
+ *    ❌ NOT allowed via bulk upload (must be created via UI)
  * STUDENT / GUARDIAN:
  *    each row = student + guardian combo
+ *
+ * All created users are also synced into Cognito + correct group.
  */
 router.post(
   "/users/upload",
@@ -1386,6 +1537,14 @@ router.post(
 
       const roleUpper = String(role).trim().toUpperCase();
 
+      // 🚫 School admin can ONLY be created via the UI
+      if (roleUpper === "SCHOOLADMIN") {
+        return res.status(400).json({
+          error:
+            "School Admin accounts can only be created individually via the UI. Bulk upload is disabled for this role.",
+        });
+      }
+
       // Verify tenant exists
       const tenantRes = await db.query(
         "SELECT tenant_id, name, code FROM tenants WHERE tenant_id = $1",
@@ -1404,12 +1563,8 @@ router.post(
         return res.status(400).json({ error: "Excel file is empty" });
       }
 
-      // TEACHER-like flow: simple users (users table only)
-      if (
-        roleUpper === "TEACHER" ||
-        roleUpper === "ADMIN" ||
-        roleUpper === "SCHOOLADMIN"
-      ) {
+      // TEACHER / ADMIN bulk flow
+      if (roleUpper === "TEACHER" || roleUpper === "ADMIN") {
         const client = await db.connect();
         let inserted = 0;
         let skippedExisting = 0;
@@ -1451,6 +1606,21 @@ router.post(
             );
             if (exists.rowCount > 0) {
               skippedExisting++;
+
+              // Still make sure the existing user is in Cognito + correct group
+              try {
+                await ensureCognitoUserAndGroup({
+                  email,
+                  role: roleUpper,
+                });
+              } catch (cogErr) {
+                console.error(
+                  "⚠️ Cognito sync error for existing bulk user:",
+                  email,
+                  cogErr
+                );
+              }
+
               continue;
             }
 
@@ -1470,29 +1640,43 @@ router.post(
             );
 
             inserted++;
+
+            // Sync new user to Cognito
+            try {
+              await ensureCognitoUserAndGroup({
+                email,
+                role: roleUpper,
+              });
+            } catch (cogErr) {
+              console.error(
+                "⚠️ Cognito sync error for new bulk user:",
+                email,
+                cogErr
+              );
+            }
           }
 
           await client.query("COMMIT");
+
+          return res.json({
+            success: true,
+            summary: {
+              totalRows: rows.length,
+              inserted,
+              skippedExisting,
+              skippedMissingEmail,
+            },
+          });
         } catch (err) {
           await client.query("ROLLBACK");
           console.error(
-            "❌ XLSX upload (TEACHER/ADMIN/SCHOOLADMIN) error:",
+            "❌ XLSX upload (TEACHER/ADMIN) error:",
             err
           );
           return res.status(500).json({ error: "Failed to import users" });
         } finally {
           client.release();
         }
-
-        return res.json({
-          success: true,
-          summary: {
-            totalRows: rows.length,
-            inserted,
-            skippedExisting,
-            skippedMissingEmail,
-          },
-        });
       }
 
       // STUDENT / GUARDIAN flow: each row = student + guardian combo
@@ -1739,9 +1923,37 @@ router.post(
             }
 
             pairsInserted++;
+
+            // Sync both to Cognito (non-blocking)
+            try {
+              await Promise.all([
+                ensureCognitoUserAndGroup({
+                  email: studentEmail,
+                  role: "STUDENT",
+                }),
+                ensureCognitoUserAndGroup({
+                  email: guardianEmail,
+                  role: "GUARDIAN",
+                }),
+              ]);
+            } catch (cogErr) {
+              console.error(
+                "⚠️ Cognito sync error for student/guardian bulk row:",
+                cogErr
+              );
+            }
           }
 
           await client.query("COMMIT");
+
+          return res.json({
+            success: true,
+            summary: {
+              totalRows: rows.length,
+              studentGuardianPairsInserted: pairsInserted,
+              skippedMissingPair,
+            },
+          });
         } catch (err) {
           await client.query("ROLLBACK");
           console.error(
@@ -1754,15 +1966,6 @@ router.post(
         } finally {
           client.release();
         }
-
-        return res.json({
-          success: true,
-          summary: {
-            totalRows: rows.length,
-            studentGuardianPairsInserted: pairsInserted,
-            skippedMissingPair,
-          },
-        });
       }
 
       return res.status(400).json({ error: "Unsupported role for upload" });
@@ -1772,6 +1975,7 @@ router.post(
     }
   }
 );
+
 
 /**
  * GET /superadmin/students

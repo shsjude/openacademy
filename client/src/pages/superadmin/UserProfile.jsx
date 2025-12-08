@@ -21,7 +21,9 @@ import {
   TableRow,
   TableCell,
   IconButton,
-  Collapse,
+  Accordion,
+  AccordionSummary,
+  AccordionDetails,
 } from "@mui/material";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import SchoolIcon from "@mui/icons-material/School";
@@ -139,15 +141,20 @@ function TimetableGrid({ items, blockTimes }) {
         tableLayout: "fixed",
         borderCollapse: "separate",
         borderSpacing: 0,
+        border: (theme) => `1px solid ${theme.palette.divider}`,
+        borderRadius: 2,
+        overflow: "hidden",
+        backgroundColor: "background.paper",
       }}
     >
       <TableHead>
         <TableRow>
           <TableCell
             sx={{
-              width: 110,
+              width: 130,
               backgroundColor: "grey.50",
               borderRight: (theme) => `1px solid ${theme.palette.divider}`,
+              borderBottom: (theme) => `1px solid ${theme.palette.divider}`,
             }}
           >
             <Typography variant="caption" sx={{ fontWeight: 600 }}>
@@ -160,6 +167,11 @@ function TimetableGrid({ items, blockTimes }) {
               align="center"
               sx={{
                 backgroundColor: "grey.50",
+                borderRight: (theme) => `1px solid ${theme.palette.divider}`,
+                borderBottom: (theme) => `1px solid ${theme.palette.divider}`,
+                "&:last-of-type": {
+                  borderRight: "none",
+                },
               }}
             >
               <Typography
@@ -182,6 +194,7 @@ function TimetableGrid({ items, blockTimes }) {
                   verticalAlign: "top",
                   backgroundColor: "grey.50",
                   borderRight: (theme) => `1px solid ${theme.palette.divider}`,
+                  borderBottom: (theme) => `1px solid ${theme.palette.divider}`,
                 }}
               >
                 <Typography variant="body2" sx={{ fontWeight: 500 }}>
@@ -202,27 +215,39 @@ function TimetableGrid({ items, blockTimes }) {
                 return (
                   <TableCell
                     key={day.value}
-                    sx={{ p: 0.5, verticalAlign: "top" }}
+                    sx={{
+                      p: 0.75,
+                      verticalAlign: "top",
+                      borderRight: (theme) =>
+                        `1px solid ${theme.palette.divider}`,
+                      borderBottom: (theme) =>
+                        `1px solid ${theme.palette.divider}`,
+                      "&:last-of-type": {
+                        borderRight: "none",
+                      },
+                    }}
                   >
                     {cellItems.length === 0 ? (
-                      <Box sx={{ minHeight: 64 }} />
+                      <Box sx={{ minHeight: 72 }} />
                     ) : (
                       cellItems.map((item, idx) => (
                         <Box
                           key={`${day.value}-${block}-${idx}`}
                           sx={{
-                            mb: 0.5,
-                            p: 0.75,
+                            mb: 0.75,
+                            p: 1,
                             borderRadius: 1.5,
+                            bgcolor: "background.paper",
                             border: (theme) =>
-                              `1px solid ${theme.palette.divider}`,
-                            bgcolor: "grey.50",
+                              `1px solid ${theme.palette.grey[300]}`,
+                            boxShadow: 1,
                             fontSize: 12,
                           }}
                         >
                           <Typography
                             variant="body2"
                             sx={{ fontWeight: 500, fontSize: 13 }}
+                            noWrap
                           >
                             {item.subject_name ||
                               item.class_name ||
@@ -231,6 +256,7 @@ function TimetableGrid({ items, blockTimes }) {
                           <Typography
                             variant="caption"
                             sx={{ display: "block", opacity: 0.8 }}
+                            noWrap
                           >
                             {item.section_code}
                             {item.class_name ? ` • ${item.class_name}` : ""}
@@ -239,6 +265,7 @@ function TimetableGrid({ items, blockTimes }) {
                             <Typography
                               variant="caption"
                               sx={{ display: "block", opacity: 0.7 }}
+                              noWrap
                             >
                               {item.year_level}
                             </Typography>
@@ -772,54 +799,54 @@ function StudentProfileSection({ profile, navigate, tenantId, blockTimes }) {
 
   return (
     <Stack spacing={3}>
-      {/* Timetable (collapsible) */}
-      <Paper elevation={2} sx={{ p: 2.5, borderRadius: 3 }}>
-        <Stack
-          direction="row"
-          spacing={1}
-          alignItems="center"
-          justifyContent="space-between"
-          sx={{ mb: 1 }}
+      {/* Timetable (collapsible, ManageBac-style) */}
+      <Paper elevation={2} sx={{ p: 0, borderRadius: 3 }}>
+        <Accordion
+          disableGutters
+          expanded={timetableOpen}
+          onChange={(_, expanded) => setTimetableOpen(expanded)}
         >
-          <Stack direction="row" spacing={1} alignItems="center">
-            <CalendarMonthIcon fontSize="small" />
-            <Typography variant="h6">Timetable</Typography>
-          </Stack>
-          <IconButton
-            size="small"
-            onClick={() => setTimetableOpen((prev) => !prev)}
+          <AccordionSummary
+            expandIcon={<ExpandMoreIcon />}
+            sx={{
+              px: 2.5,
+              py: 1.5,
+              cursor: "pointer",
+              "& .MuiAccordionSummary-content": {
+                alignItems: "center",
+                justifyContent: "space-between",
+              },
+            }}
           >
-            <ExpandMoreIcon
-              sx={{
-                transform: timetableOpen ? "rotate(180deg)" : "rotate(0deg)",
-                transition: "transform 0.2s",
-              }}
-            />
-          </IconButton>
-        </Stack>
-        <Divider sx={{ mb: 2 }} />
+            <Stack direction="row" spacing={1} alignItems="center">
+              <CalendarMonthIcon fontSize="small" />
+              <Typography variant="h6">Timetable</Typography>
+            </Stack>
+            <Typography variant="body2" sx={{ fontWeight: 500 }}>
+              {timetableOpen ? "Hide" : "Show"}
+            </Typography>
+          </AccordionSummary>
+          <Divider />
+          <AccordionDetails sx={{ p: 2.5 }}>
+            {timetableError && (
+              <Alert severity="error" sx={{ mb: 2 }}>
+                {timetableError}
+              </Alert>
+            )}
 
-        {timetableError && (
-          <Alert severity="error" sx={{ mb: 2 }}>
-            {timetableError}
-          </Alert>
-        )}
-
-        {timetableLoading ? (
-          <Box sx={{ textAlign: "center", py: 2 }}>
-            <CircularProgress size={24} />
-          </Box>
-        ) : (
-          <Collapse in={timetableOpen} timeout="auto" unmountOnExit>
-            {timetableItems.length === 0 ? (
+            {timetableLoading ? (
+              <Box sx={{ textAlign: "center", py: 2 }}>
+                <CircularProgress size={24} />
+              </Box>
+            ) : timetableItems.length === 0 ? (
               <Typography variant="body2" sx={{ opacity: 0.8 }}>
                 No timetable blocks assigned for this student.
               </Typography>
             ) : (
               <TimetableGrid items={timetableItems} blockTimes={blockTimes} />
             )}
-          </Collapse>
-        )}
+          </AccordionDetails>
+        </Accordion>
       </Paper>
 
       <Stack direction={{ xs: "column", md: "row" }} spacing={3}>
@@ -901,7 +928,7 @@ function StudentProfileSection({ profile, navigate, tenantId, blockTimes }) {
                 <TableCell>Year Level</TableCell>
                 <TableCell>Subject</TableCell>
                 <TableCell>Teacher</TableCell>
-                <TableCell>Status</TableCell>
+               
               </TableRow>
             </TableHead>
             <TableBody>
@@ -912,7 +939,7 @@ function StudentProfileSection({ profile, navigate, tenantId, blockTimes }) {
                   <TableCell>{e.year_level || "-"}</TableCell>
                   <TableCell>{e.subject_name || "-"}</TableCell>
                   <TableCell>{e.teacher_name || "-"}</TableCell>
-                  <TableCell>{e.status}</TableCell>
+                 
                 </TableRow>
               ))}
             </TableBody>
@@ -1533,54 +1560,54 @@ function TeacherProfileSection({ profile, tenantId, userId, blockTimes }) {
 
   return (
     <Stack spacing={3}>
-      {/* Timetable (collapsible) */}
-      <Paper elevation={2} sx={{ p: 2.5, borderRadius: 3 }}>
-        <Stack
-          direction="row"
-          spacing={1}
-          alignItems="center"
-          justifyContent="space-between"
-          sx={{ mb: 1 }}
+      {/* Timetable (collapsible, ManageBac-style) */}
+      <Paper elevation={2} sx={{ p: 0, borderRadius: 3 }}>
+        <Accordion
+          disableGutters
+          expanded={timetableOpen}
+          onChange={(_, expanded) => setTimetableOpen(expanded)}
         >
-          <Stack direction="row" spacing={1} alignItems="center">
-            <CalendarMonthIcon fontSize="small" />
-            <Typography variant="h6">Timetable</Typography>
-          </Stack>
-          <IconButton
-            size="small"
-            onClick={() => setTimetableOpen((prev) => !prev)}
+          <AccordionSummary
+            expandIcon={<ExpandMoreIcon />}
+            sx={{
+              px: 2.5,
+              py: 1.5,
+              cursor: "pointer",
+              "& .MuiAccordionSummary-content": {
+                alignItems: "center",
+                justifyContent: "space-between",
+              },
+            }}
           >
-            <ExpandMoreIcon
-              sx={{
-                transform: timetableOpen ? "rotate(180deg)" : "rotate(0deg)",
-                transition: "transform 0.2s",
-              }}
-            />
-          </IconButton>
-        </Stack>
-        <Divider sx={{ mb: 2 }} />
+            <Stack direction="row" spacing={1} alignItems="center">
+              <CalendarMonthIcon fontSize="small" />
+              <Typography variant="h6">Timetable</Typography>
+            </Stack>
+            <Typography variant="body2" sx={{ fontWeight: 500 }}>
+              {timetableOpen ? "Hide" : "Show"}
+            </Typography>
+          </AccordionSummary>
+          <Divider />
+          <AccordionDetails sx={{ p: 2.5 }}>
+            {timetableError && (
+              <Alert severity="error" sx={{ mb: 2 }}>
+                {timetableError}
+              </Alert>
+            )}
 
-        {timetableError && (
-          <Alert severity="error" sx={{ mb: 2 }}>
-            {timetableError}
-          </Alert>
-        )}
-
-        {timetableLoading ? (
-          <Box sx={{ textAlign: "center", py: 2 }}>
-            <CircularProgress size={24} />
-          </Box>
-        ) : (
-          <Collapse in={timetableOpen} timeout="auto" unmountOnExit>
-            {timetableItems.length === 0 ? (
+            {timetableLoading ? (
+              <Box sx={{ textAlign: "center", py: 2 }}>
+                <CircularProgress size={24} />
+              </Box>
+            ) : timetableItems.length === 0 ? (
               <Typography variant="body2" sx={{ opacity: 0.8 }}>
                 No timetable blocks assigned for this teacher.
               </Typography>
             ) : (
               <TimetableGrid items={timetableItems} blockTimes={blockTimes} />
             )}
-          </Collapse>
-        )}
+          </AccordionDetails>
+        </Accordion>
       </Paper>
 
       <Paper elevation={2} sx={{ p: 2.5, borderRadius: 3 }}>

@@ -677,7 +677,6 @@ export default function UserManagement() {
   };
 
   // -------- LOGOUT ----------
-  // 🔧 FIXED LOGOUT
   const handleLogout = async () => {
     const clientId = "20ona6d57d8e8u12bluk4thfhl";
     const logoutUri = `${window.location.origin}/login`;
@@ -894,6 +893,8 @@ export default function UserManagement() {
                 onChange={(e) => {
                   setSelectedTenant(e.target.value);
                   setPage(1);
+                  setUploadSummary(null);
+                  setFile(null);
                 }}
               >
                 {tenants.map((t) => (
