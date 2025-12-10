@@ -52,13 +52,9 @@ function getCell(row, keys) {
   return "";
 }
 
-/* -----------------------------------------------------------------------
- * MANAGE ACCOUNTS (scoped to school admin's own tenant)
- * ---------------------------------------------------------------------*/
-
 /**
  * GET /schooladmin/users
- * ?role=...&page=1&limit=10&search=ade
+ * ?role=...&page=1&limit=10&search=ade&year_level=Grade%204
  *
  * Same as /superadmin/users, but tenant_id is always the
  * logged-in school admin's tenant, no override.
@@ -68,13 +64,20 @@ router.get("/users", requireSchoolAdmin, async (req, res) => {
     const db = req.db;
     const tenant_id = getTenantId(req);
 
-    const { role, page = 1, limit = 10, search = "" } = req.query;
+    const {
+      role,
+      page = 1,
+      limit = 10,
+      search = "",
+      year_level, // 🔹 NEW: pick up year_level from query
+    } = req.query;
 
     const pageNum = Number(page) || 1;
     const limitNum = Number(limit) || 10;
     const offset = (pageNum - 1) * limitNum;
     const searchQuery = `%${String(search).toLowerCase()}%`;
     const roleNormalized = role ? String(role).trim().toUpperCase() : null;
+    const yearLevelFilter = year_level ? String(year_level).trim() : "";
 
     let listSql;
     let listParams;
@@ -82,7 +85,7 @@ router.get("/users", requireSchoolAdmin, async (req, res) => {
     let countParams;
 
     if (!roleNormalized || roleNormalized === "ALL") {
-      // All roles for this tenant
+      // All roles for this tenant (NO year-level filter here – frontend only sends it for STUDENT)
       listSql = `
         SELECT 
           user_id,
@@ -116,8 +119,113 @@ router.get("/users", requireSchoolAdmin, async (req, res) => {
           )
       `;
       countParams = [tenant_id, searchQuery];
+    } else if (roleNormalized === "STUDENT") {
+      // 🔹 SPECIAL CASE: STUDENT role – join students table and optionally filter by year_level
+      if (yearLevelFilter) {
+        // With year-level filter
+        listSql = `
+          SELECT 
+            u.user_id,
+            u.tenant_id,
+            u.full_name,
+            u.first_name,
+            u.last_name,
+            u.email,
+            u.role,
+            u.is_active,
+            u.created_at,
+            u.avatar_url,
+            s.year_level
+          FROM users u
+          JOIN students s
+            ON s.user_id = u.user_id
+           AND s.tenant_id = u.tenant_id
+          WHERE u.tenant_id = $1
+            AND u.role = $2
+            AND s.year_level = $3
+            AND (
+              LOWER(u.full_name) LIKE $4
+              OR LOWER(u.email) LIKE $4
+            )
+          ORDER BY u.created_at DESC
+          LIMIT $5 OFFSET $6
+        `;
+        listParams = [
+          tenant_id,
+          roleNormalized,
+          yearLevelFilter,
+          searchQuery,
+          limitNum,
+          offset,
+        ];
+
+        countSql = `
+          SELECT COUNT(*) AS total
+          FROM users u
+          JOIN students s
+            ON s.user_id = u.user_id
+           AND s.tenant_id = u.tenant_id
+          WHERE u.tenant_id = $1
+            AND u.role = $2
+            AND s.year_level = $3
+            AND (
+              LOWER(u.full_name) LIKE $4
+              OR LOWER(u.email) LIKE $4
+            )
+        `;
+        countParams = [
+          tenant_id,
+          roleNormalized,
+          yearLevelFilter,
+          searchQuery,
+        ];
+      } else {
+        // No year-level filter, but still join students so we return year_level to the UI
+        listSql = `
+          SELECT 
+            u.user_id,
+            u.tenant_id,
+            u.full_name,
+            u.first_name,
+            u.last_name,
+            u.email,
+            u.role,
+            u.is_active,
+            u.created_at,
+            u.avatar_url,
+            s.year_level
+          FROM users u
+          JOIN students s
+            ON s.user_id = u.user_id
+           AND s.tenant_id = u.tenant_id
+          WHERE u.tenant_id = $1
+            AND u.role = $2
+            AND (
+              LOWER(u.full_name) LIKE $3
+              OR LOWER(u.email) LIKE $3
+            )
+          ORDER BY u.created_at DESC
+          LIMIT $4 OFFSET $5
+        `;
+        listParams = [tenant_id, roleNormalized, searchQuery, limitNum, offset];
+
+        countSql = `
+          SELECT COUNT(*) AS total
+          FROM users u
+          JOIN students s
+            ON s.user_id = u.user_id
+           AND s.tenant_id = u.tenant_id
+          WHERE u.tenant_id = $1
+            AND u.role = $2
+            AND (
+              LOWER(u.full_name) LIKE $3
+              OR LOWER(u.email) LIKE $3
+            )
+        `;
+        countParams = [tenant_id, roleNormalized, searchQuery];
+      }
     } else {
-      // Filter by specific role
+      // Other specific roles (TEACHER, GUARDIAN, ADMIN, SCHOOLADMIN) – unchanged
       listSql = `
         SELECT 
           user_id,
@@ -159,7 +267,7 @@ router.get("/users", requireSchoolAdmin, async (req, res) => {
     const countRes = await db.query(countSql, countParams);
 
     const total = Number(countRes.rows[0].total);
-    const totalPages = Math.ceil(total / limitNum);
+    const totalPages = Math.ceil(total / limitNum) || 1;
 
     return res.json({
       items: result.rows,
@@ -174,6 +282,7 @@ router.get("/users", requireSchoolAdmin, async (req, res) => {
     return res.status(status).json({ error: "Database error" });
   }
 });
+
 
 /**
  * POST /schooladmin/users/create
@@ -3400,9 +3509,99 @@ router.get(
   }
 );
 
-// -----------------------------------------------------------------------
-// USER PROFILE (scoped to school admin's tenant)
-// -----------------------------------------------------------------------
+
+/**
+ * Utility: attendance status priority (higher = "better"/more present)
+ * We want one record per student per day, preferring the "best" status:
+ *   PRESENT > EXCUSED > LATE > ABSENT
+ *
+ * So if any block is PRESENT that day, the day is PRESENT.
+ * If no PRESENT but some EXCUSED, the day is EXCUSED, etc.
+ */
+const ATTENDANCE_STATUS_PRIORITY = {
+  ABSENT: 1,
+  LATE: 2,
+  EXCUSED: 3,
+  PRESENT: 4,
+};
+
+function aggregateAttendanceByDay(rows) {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+
+  const map = new Map();
+
+  for (const row of rows) {
+    if (!row) continue;
+
+    const rawDate = row.date;
+    if (!rawDate) continue;
+
+    // Normalize to YYYY-MM-DD string
+    const isoDate =
+      rawDate instanceof Date
+        ? rawDate.toISOString().slice(0, 10)
+        : String(rawDate).slice(0, 10);
+
+    const studentId = row.student_id || row.studentid || null;
+    const key = `${studentId || "no-student"}::${isoDate}`;
+
+    const status = (row.status || "").toUpperCase();
+    const rank =
+      ATTENDANCE_STATUS_PRIORITY[status] != null
+        ? ATTENDANCE_STATUS_PRIORITY[status]
+        : 0; // unknown statuses get lowest priority
+
+    const existing = map.get(key);
+
+    // ✅ higher rank = more "present" → wins
+    if (!existing || rank > existing._rank) {
+      map.set(key, { ...row, date: isoDate, _rank: rank });
+    }
+  }
+
+  // Convert back to array, drop _rank, sort by date desc
+  const aggregated = Array.from(map.values()).map(({ _rank, ...clean }) => clean);
+
+  aggregated.sort((a, b) => {
+    const da = new Date(a.date);
+    const db = new Date(b.date);
+    return db - da; // newest first
+  });
+
+  return aggregated;
+}
+
+
+/**
+ * Build a simple per-status summary for charts (ABSENT / LATE / EXCUSED / PRESENT).
+ * Expects already-aggregated rows (one per student per day).
+ */
+function buildAttendanceStatusSummary(rows) {
+  const base = {
+    ABSENT: 0,
+    LATE: 0,
+    EXCUSED: 0,
+    PRESENT: 0,
+  };
+
+  if (!Array.isArray(rows)) {
+    return { ...base, TOTAL: 0 };
+  }
+
+  for (const row of rows) {
+    if (!row) continue;
+    const status = (row.status || "").toUpperCase();
+    if (Object.prototype.hasOwnProperty.call(base, status)) {
+      base[status]++;
+    }
+  }
+
+  const TOTAL =
+    base.ABSENT + base.LATE + base.EXCUSED + base.PRESENT;
+
+  return { ...base, TOTAL };
+}
+
 
 /**
  * GET /schooladmin/users/:userId/profile
@@ -3465,6 +3664,7 @@ router.get("/users/:userId/profile", requireSchoolAdmin, async (req, res) => {
       guardians: [],
       enrollments: [],
       attendance: [],
+      attendance_summary: null,
       grades: [],
       health_profile: null,
       health_incidents: [],
@@ -3506,6 +3706,7 @@ router.get("/users/:userId/profile", requireSchoolAdmin, async (req, res) => {
           guardians: [],
           enrollments: [],
           attendance: [],
+          attendance_summary: buildAttendanceStatusSummary([]),
           grades: [],
           health_profile: null,
           health_incidents: [],
@@ -3572,10 +3773,12 @@ router.get("/users/:userId/profile", requireSchoolAdmin, async (req, res) => {
         [tenantId, studentId]
       );
 
+      // NOTE: include a.student_id so we can aggregate per student+day
       const attendancePromise = db.query(
         `
         SELECT
           a.att_id,
+          a.student_id,
           a.date,
           a.status,
           a.remark,
@@ -3592,7 +3795,7 @@ router.get("/users/:userId/profile", requireSchoolAdmin, async (req, res) => {
         WHERE a.tenant_id = $1
           AND a.student_id = $2
         ORDER BY a.date DESC
-        LIMIT 100
+        LIMIT 300
         `,
         [tenantId, studentId]
       );
@@ -3711,12 +3914,18 @@ router.get("/users/:userId/profile", requireSchoolAdmin, async (req, res) => {
         incidentsPromise,
       ]);
 
+      const attendanceRaw = attendanceRes.rows || [];
+      const attendanceDaily = aggregateAttendanceByDay(attendanceRaw);
+      const attendanceSummary = buildAttendanceStatusSummary(attendanceDaily);
+
       profile = {
         ...profile,
         student,
         guardians: guardiansRes.rows,
         enrollments: enrollmentsRes.rows,
-        attendance: attendanceRes.rows,
+        // ✅ one record per day per student
+        attendance: attendanceDaily,
+        attendance_summary: attendanceSummary,
         grades: gradesRes.rows,
         health_profile: healthProfileRes.rows[0] || null,
         // health_incidents currently not implemented – keep as empty array
@@ -3874,7 +4083,7 @@ router.get("/users/:userId/profile", requireSchoolAdmin, async (req, res) => {
               WHERE sg.tenant_id   = $1
                 AND sg.guardian_id = $2
               ORDER BY a.date DESC
-              LIMIT 200
+              LIMIT 400
               `,
               [tenantId, guardian.guardian_id]
             ),
@@ -3990,12 +4199,17 @@ router.get("/users/:userId/profile", requireSchoolAdmin, async (req, res) => {
         incidentsAll = incidentsRes.rows;
       }
 
+      const attendanceDaily = aggregateAttendanceByDay(attendanceAll || []);
+      const attendanceSummary = buildAttendanceStatusSummary(attendanceDaily);
+
       profile = {
         ...profile,
         guardian,
         students,
         enrollments,
-        attendance: attendanceAll,
+        // ✅ per child, per day
+        attendance: attendanceDaily,
+        attendance_summary: attendanceSummary,
         grades: gradesAll,
         // frontend GuardianProfileSection uses `incident_reports || health_incidents`
         // for the "Health Incidents (All Children)" table

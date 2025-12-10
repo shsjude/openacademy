@@ -76,6 +76,33 @@ const YEAR_LEVEL_OPTIONS = [
   { value: "Grade 12", label: "Grade 12" },
 ];
 
+// Normalize year level so "Year 7" and "Grade 7" are treated the same
+const normalizeYearLevel = (value) => {
+  if (!value) return "";
+  const raw = String(value).trim();
+
+  // If it's already one of the configured options, keep as is
+  const directMatch = YEAR_LEVEL_OPTIONS.find(
+    (opt) => opt.value.toLowerCase() === raw.toLowerCase()
+  );
+  if (directMatch) {
+    return directMatch.value;
+  }
+
+  // Handle simple cases like "Year 7", "year 8", "Grade 9", etc.
+  const match = raw.match(/^(year|grade)\s+(\d{1,2})$/i);
+  if (match) {
+    const num = parseInt(match[2], 10);
+    if (!Number.isNaN(num)) {
+      // Canonical form: "Grade X"
+      return `Grade ${num}`;
+    }
+  }
+
+  // Fallback – return as-is
+  return raw;
+};
+
 // Basic validators
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const phoneRegex = /^\+?[0-9\s\-()]{7,20}$/;
@@ -142,6 +169,9 @@ export default function SchoolAdminUserManagement() {
   const [search, setSearch] = useState("");
   const [totalPages, setTotalPages] = useState(1);
 
+  // Year-level filter for student listing
+  const [studentYearFilter, setStudentYearFilter] = useState("");
+
   // EDIT
   const [editOpen, setEditOpen] = useState(false);
   const [editUser, setEditUser] = useState(null);
@@ -163,6 +193,7 @@ export default function SchoolAdminUserManagement() {
     role === "TEACHER" || role === "ADMIN" || role === "SCHOOLADMIN";
   const isStudentGuardianRole = role === "STUDENT" || role === "GUARDIAN";
   const isAllRole = role === "ALL";
+  const isStudentRole = role === "STUDENT";
 
   const roleListTitle =
     role === "TEACHER"
@@ -232,13 +263,20 @@ export default function SchoolAdminUserManagement() {
           url.searchParams.set("role", "ALL");
         }
 
+        // When filtering students by year level, pull a larger page and filter client-side
+        const effectiveLimit =
+          role === "STUDENT" && studentYearFilter ? 1000 : limit;
+
         url.searchParams.set("page", String(page));
-        url.searchParams.set("limit", String(limit));
+        url.searchParams.set("limit", String(effectiveLimit));
         url.searchParams.set("search", search || "");
 
         if (tenantId) {
           url.searchParams.set("tenant_id", tenantId);
         }
+
+        // NOTE: we do NOT send `year_level` to the backend anymore.
+        // We'll normalize and filter "Year 7" / "Grade 7" on the client.
 
         const res = await fetch(url.toString(), {
           headers: { Authorization: `Bearer ${token}` },
@@ -247,7 +285,17 @@ export default function SchoolAdminUserManagement() {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Failed loading users");
 
-        setUsers(data.items || []);
+        let items = data.items || [];
+
+        // For students, store a normalized year level for easier filtering/display
+        if (role === "STUDENT") {
+          items = items.map((u) => ({
+            ...u,
+            normalizedYearLevel: normalizeYearLevel(u.year_level),
+          }));
+        }
+
+        setUsers(items);
         setTotalPages(data.totalPages || 1);
       } catch (err) {
         console.error("loadUsers error:", err);
@@ -267,6 +315,7 @@ export default function SchoolAdminUserManagement() {
     auth.isAuthenticated,
     auth.user,
     isAllRole,
+    studentYearFilter,
   ]);
 
   const resetAddDialogState = () => {
@@ -687,6 +736,18 @@ export default function SchoolAdminUserManagement() {
         `&logout_uri=${encodeURIComponent(logoutUri)}`;
     }
   };
+
+  // -------- CLIENT-SIDE YEAR-LEVEL FILTER (Grade vs Year) ----------
+  const studentYearFilteredUsers =
+    isStudentRole && studentYearFilter
+      ? users.filter(
+          (u) =>
+            normalizeYearLevel(u.year_level || u.normalizedYearLevel) ===
+            normalizeYearLevel(studentYearFilter)
+        )
+      : users;
+
+  const displayedUsers = studentYearFilteredUsers;
 
   if (auth.isLoading) {
     return (
@@ -1128,9 +1189,14 @@ export default function SchoolAdminUserManagement() {
                 value={role}
                 label="Role"
                 onChange={(e) => {
-                  setRole(e.target.value);
+                  const newRole = e.target.value;
+                  setRole(newRole);
                   setPage(1);
                   setUploadSummary(null);
+                  // reset student year filter when switching away from student role
+                  if (newRole !== "STUDENT") {
+                    setStudentYearFilter("");
+                  }
                 }}
               >
                 <MenuItem value="TEACHER">Teachers</MenuItem>
@@ -1140,6 +1206,30 @@ export default function SchoolAdminUserManagement() {
                 <MenuItem value="ALL">All Roles</MenuItem>
               </Select>
             </FormControl>
+
+            {/* Year-level filter only when listing students */}
+            {isStudentRole && (
+              <FormControl sx={{ minWidth: 220 }} size="small">
+                <InputLabel>Year Level</InputLabel>
+                <Select
+                  value={studentYearFilter}
+                  label="Year Level"
+                  onChange={(e) => {
+                    setStudentYearFilter(e.target.value);
+                    setPage(1);
+                  }}
+                >
+                  <MenuItem value="">
+                    <em>All Year Levels</em>
+                  </MenuItem>
+                  {YEAR_LEVEL_OPTIONS.map((opt) => (
+                    <MenuItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            )}
 
             <TextField
               size="small"
@@ -1206,7 +1296,7 @@ export default function SchoolAdminUserManagement() {
             >
               <CircularProgress />
             </Box>
-          ) : users.length === 0 ? (
+          ) : displayedUsers.length === 0 ? (
             <Typography variant="body2" sx={{ opacity: 0.8 }}>
               No users found for this filter.
             </Typography>
@@ -1219,13 +1309,14 @@ export default function SchoolAdminUserManagement() {
                       <TableCell>Full Name</TableCell>
                       <TableCell>Email</TableCell>
                       <TableCell>Role</TableCell>
+                      {isStudentRole && <TableCell>Year Level</TableCell>}
                       <TableCell>Active</TableCell>
                       <TableCell>Created</TableCell>
                       <TableCell align="right">Actions</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
-                    {users.map((user) => (
+                    {displayedUsers.map((user) => (
                       <TableRow
                         key={user.user_id}
                         hover
@@ -1235,6 +1326,13 @@ export default function SchoolAdminUserManagement() {
                         <TableCell>{user.full_name}</TableCell>
                         <TableCell>{user.email}</TableCell>
                         <TableCell>{user.role}</TableCell>
+                        {isStudentRole && (
+                          <TableCell>
+                            {user.normalizedYearLevel ||
+                              user.year_level ||
+                              "-"}
+                          </TableCell>
+                        )}
                         <TableCell>
                           <Chip
                             icon={
@@ -1319,14 +1417,17 @@ export default function SchoolAdminUserManagement() {
                 </Table>
               </TableContainer>
 
-              <Stack direction="row" justifyContent="center" sx={{ mt: 3 }}>
-                <Pagination
-                  count={totalPages}
-                  page={page}
-                  onChange={(_, v) => setPage(v)}
-                  color="primary"
-                />
-              </Stack>
+              {/* When filtering students by year level, show all matches and hide pagination */}
+              {(!isStudentRole || !studentYearFilter) && (
+                <Stack direction="row" justifyContent="center" sx={{ mt: 3 }}>
+                  <Pagination
+                    count={totalPages}
+                    page={page}
+                    onChange={(_, v) => setPage(v)}
+                    color="primary"
+                  />
+                </Stack>
+              )}
             </>
           )}
         </Paper>

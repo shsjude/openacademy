@@ -1,4 +1,3 @@
-// client/src/router/AppRouter.jsx
 import React from "react";
 import {
   BrowserRouter,
@@ -11,7 +10,7 @@ import { useAuth } from "react-oidc-context";
 
 // Pages
 import Login from "../pages/Login";
-import TeacherDashboard from "../pages/TeacherDashboard";
+import TeacherDashboard from "../pages/teacher/TeacherDashboard";
 import GuardianDashboard from "../pages/guardian/GuardianDashboard";
 
 // SUPERADMIN
@@ -30,6 +29,7 @@ import SchoolAdminUserProfile from "../pages/schooladmin/UserProfile";
 import SchoolAdminSectionManagement from "../pages/schooladmin/SectionManagement";
 import SchoolAdminSectionStudents from "../pages/schooladmin/SectionStudents";
 import SchoolAdminStudentProfile from "../pages/schooladmin/StudentProfile"; // 👈 NEW
+import SchoolAdminCalendar from "../pages/schooladmin/SchoolAdminCalendar"; // 👈 NEW
 
 // Guards
 import RequireSuperAdmin from "../auth/RequireSuperAdmin";
@@ -187,12 +187,58 @@ export default function AppRouter() {
           }
         />
 
-        {/* TEACHER */}
+        {/* 👇 NEW SCHOOLADMIN CALENDAR ROUTE */}
+        <Route
+          path="/schooladmin/calendar"
+          element={
+            <RequireAppUser allowedRoles={["SCHOOLADMIN"]}>
+              <SchoolAdminCalendar />
+            </RequireAppUser>
+          }
+        />
+
+        {/* TEACHER AREA WITH SEPARATE ROUTES PER VIEW */}
         <Route
           path="/teacher/dashboard"
           element={
             <RequireAppUser allowedRoles={["TEACHER"]}>
               <TeacherDashboard />
+            </RequireAppUser>
+          }
+        />
+
+        <Route
+          path="/teacher/classes"
+          element={
+            <RequireAppUser allowedRoles={["TEACHER"]}>
+              <TeacherDashboard initialView="classes" />
+            </RequireAppUser>
+          }
+        />
+
+        <Route
+          path="/teacher/timetable"
+          element={
+            <RequireAppUser allowedRoles={["TEACHER"]}>
+              <TeacherDashboard initialView="timetable" />
+            </RequireAppUser>
+          }
+        />
+
+        <Route
+          path="/teacher/attendance"
+          element={
+            <RequireAppUser allowedRoles={["TEACHER"]}>
+              <TeacherDashboard initialView="attendance" />
+            </RequireAppUser>
+          }
+        />
+
+        <Route
+          path="/teacher/units"
+          element={
+            <RequireAppUser allowedRoles={["TEACHER"]}>
+              <TeacherDashboard initialView="units" />
             </RequireAppUser>
           }
         />

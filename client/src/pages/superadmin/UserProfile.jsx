@@ -951,7 +951,7 @@ function StudentProfileSection({ profile, navigate, tenantId, blockTimes }) {
         {/* ATTENDANCE - PIE CHART */}
         <Paper elevation={2} sx={{ p: 2.5, flex: 1, borderRadius: 3 }}>
           <Typography variant="h6" sx={{ mb: 1 }}>
-            Attendance
+            Attendance by day(s)
           </Typography>
           <Divider sx={{ mb: 2 }} />
           {attendanceSafe.length === 0 ? (
@@ -998,7 +998,7 @@ function StudentProfileSection({ profile, navigate, tenantId, blockTimes }) {
                   Summary
                 </Typography>
                 <Typography variant="body2" sx={{ mb: 1, opacity: 0.8 }}>
-                  Total records: <strong>{totalAttendance}</strong>
+                  Total number of day(s): <strong>{totalAttendance}</strong>
                 </Typography>
                 <Stack spacing={1}>
                   {attendanceSummary.map((item) => (

@@ -229,88 +229,8 @@ router.get("/sections", requireSchoolAdmin, async (req, res) => {
   }
 });
 
-/**
- * GET /schooladmin/students
- * ?page=1&limit=10&search=ade
- *
- * For assigning students to sections.
- */
-router.get("/students", requireSchoolAdmin, async (req, res) => {
-  try {
-    const db = req.db;
-    const tenant_id = getTenantId(req);
 
-    await setCurrentTenant(db, tenant_id);
 
-    const { pageNum, limitNum, offset, searchTerm } =
-      parsePaginationAndSearch(req.query);
-
-    const listSql = `
-      SELECT
-        s.student_id,
-        s.tenant_id,
-        s.student_no,
-        s.year_level,
-        s.active,
-        u.user_id,
-        u.full_name,
-        u.first_name,
-        u.last_name,
-        u.email,
-        u.avatar_url,
-        u.created_at
-      FROM students s
-      JOIN users u
-        ON u.user_id = s.user_id
-       AND u.tenant_id = s.tenant_id
-      WHERE s.tenant_id = $1
-        AND s.active = true
-        AND (
-          LOWER(u.full_name) LIKE $2
-          OR LOWER(u.email) LIKE $2
-          OR LOWER(COALESCE(s.student_no, '')) LIKE $2
-          OR LOWER(COALESCE(s.year_level, '')) LIKE $2
-        )
-      ORDER BY LOWER(u.full_name) ASC, s.student_no ASC
-      LIMIT $3 OFFSET $4
-    `;
-
-    const countSql = `
-      SELECT COUNT(*) AS total
-      FROM students s
-      JOIN users u
-        ON u.user_id = s.user_id
-       AND u.tenant_id = s.tenant_id
-      WHERE s.tenant_id = $1
-        AND s.active = true
-        AND (
-          LOWER(u.full_name) LIKE $2
-          OR LOWER(u.email) LIKE $2
-          OR LOWER(COALESCE(s.student_no, '')) LIKE $2
-          OR LOWER(COALESCE(s.year_level, '')) LIKE $2
-        )
-    `;
-
-    const [listRes, countRes] = await Promise.all([
-      db.query(listSql, [tenant_id, searchTerm, limitNum, offset]),
-      db.query(countSql, [tenant_id, searchTerm]),
-    ]);
-
-    const response = buildPagedResponse(
-      listRes.rows,
-      countRes.rows[0]?.total,
-      pageNum,
-      limitNum
-    );
-
-    return res.json(response);
-  } catch (err) {
-    console.error("❌ Error fetching students (schooladmin):", err);
-    return res
-      .status(500)
-      .json({ error: "Database error fetching students" });
-  }
-});
 
 /**
  * GET /schooladmin/classes

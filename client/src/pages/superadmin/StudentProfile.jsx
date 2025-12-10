@@ -1058,7 +1058,7 @@ export default function StudentProfile() {
               sx={{ mb: 1 }}
             >
               <EventAvailableIcon fontSize="small" />
-              <Typography variant="h6">Attendance</Typography>
+              <Typography variant="h6">Attendance by day(s)</Typography>
             </Stack>
             <Divider sx={{ mb: 2 }} />
 
@@ -1131,7 +1131,7 @@ export default function StudentProfile() {
                     Summary
                   </Typography>
                   <Typography variant="body2" sx={{ mb: 1, opacity: 0.8 }}>
-                    Total records: <strong>{totalAttendance}</strong>
+                    Total number of day(s): <strong>{totalAttendance}</strong>
                   </Typography>
                   <Table size="small">
                     <TableHead>

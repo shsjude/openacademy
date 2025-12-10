@@ -10,6 +10,10 @@ import schooladminSectionsRouter from "./routes/schooladminSections.js";
 import guardianRoutes from "./routes/guardian.js";
 import superAdminRoutes from "./routes/superadmin.js";
 import schoolAdminRouter from "./routes/schooladmin.js";
+import schooladminCalendarRouter from "./routes/schooladminCalendar.js";
+import teacherCalendarRouter from "./routes/teacherCalendar.js";
+import teacherTimetableRouter from "./routes/teacherTimetable.js";
+import teacherAttendanceRouter from "./routes/teacherAttendance.js";
 import authRoutes from "./routes/auth.js";
 
 const { Pool } = pkg;
@@ -44,6 +48,10 @@ app.use("/superadmin", superAdminRoutes);
 app.use("/schooladmin", schoolAdminRouter);
 app.use("/auth", authRoutes);
 app.use("/schooladmin", schooladminSectionsRouter);
+app.use("/schooladmin", schooladminCalendarRouter);
+app.use("/teacher", teacherCalendarRouter);
+app.use("/teacher", teacherTimetableRouter);
+app.use("/teacher", teacherAttendanceRouter);
 
 // Health
 app.get("/health", (req, res) => {

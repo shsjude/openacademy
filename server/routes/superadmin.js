@@ -671,6 +671,141 @@ router.patch("/users/:userId/active", requireSuperAdmin, async (req, res) => {
     client.release();
   }
 });
+// --- Attendance helpers (one calendar day = one record) ---
+
+/**
+ * Normalize a JS/PG date value into "YYYY-MM-DD"
+ */
+const normalizeAttendanceDate = (raw) => {
+  if (!raw) return null;
+
+  if (raw instanceof Date) {
+    return raw.toISOString().slice(0, 10); // "YYYY-MM-DD"
+  }
+
+  const asString = String(raw);
+  // Handles "YYYY-MM-DD" and "YYYY-MM-DDTHH:mm:ss..."
+  return asString.slice(0, 10);
+};
+
+/**
+ * Build summary per calendar day.
+ *
+ * Rules:
+ *  - Group by date (YYYY-MM-DD)
+ *  - If ANY PRESENT that day → day_status = "PRESENT"
+ *  - Else if ANY ABSENT that day → day_status = "ABSENT"
+ *  - Else fall back to first status seen or "UNKNOWN"
+ *  - total is ALWAYS 1 per day (for pie chart: each day = 1 slice)
+ */
+const buildAttendanceSummaryByDay = (rows = []) => {
+  const byDay = {};
+
+  for (const row of rows) {
+    const dateStr = normalizeAttendanceDate(row.date);
+    if (!dateStr) continue;
+
+    const status = (row.status || "UNKNOWN").toUpperCase();
+
+    if (!byDay[dateStr]) {
+      byDay[dateStr] = {
+        date: dateStr,
+        total: 1,           // 👈 one calendar day = one unit
+        by_status: {},
+        entry_count: 0,     // raw DB row count for that day
+        day_status: null,   // will be set after pass
+      };
+    }
+
+    const dayObj = byDay[dateStr];
+    dayObj.by_status[status] = (dayObj.by_status[status] || 0) + 1;
+    dayObj.entry_count += 1;
+  }
+
+  // Decide final day_status for each day
+  Object.values(byDay).forEach((dayObj) => {
+    const s = dayObj.by_status || {};
+    const hasPresent = (s.PRESENT || 0) > 0;
+    const hasAbsent = (s.ABSENT || 0) > 0;
+
+    if (hasPresent) {
+      dayObj.day_status = "PRESENT";
+    } else if (hasAbsent) {
+      dayObj.day_status = "ABSENT";
+    } else {
+      const keys = Object.keys(s);
+      dayObj.day_status = keys[0] || "UNKNOWN";
+    }
+  });
+
+  // Return days in chronological order
+  return Object.values(byDay).sort((a, b) => a.date.localeCompare(b.date));
+};
+
+/**
+ * Collapse raw attendance rows into EXACTLY ONE record per day.
+ *
+ * For each date:
+ *  - Compute day_status with the same rules as summary
+ *  - Pick a "representative" row:
+ *      * Prefer a row whose status == day_status (e.g. PRESENT)
+ *      * Otherwise, fall back to the first row of that day
+ *  - Preserve fields like att_id, section_id, remark, etc. from that row
+ *  - Add `_entry_count` = how many raw rows existed for that day
+ */
+const collapseAttendanceToOneRowPerDay = (rows = []) => {
+  const byDay = new Map();
+
+  for (const row of rows) {
+    const dateStr = normalizeAttendanceDate(row.date);
+    if (!dateStr) continue;
+
+    if (!byDay.has(dateStr)) {
+      byDay.set(dateStr, []);
+    }
+    byDay.get(dateStr).push(row);
+  }
+
+  const result = [];
+
+  for (const [dateStr, dayRows] of byDay.entries()) {
+    const statuses = dayRows.map((r) =>
+      (r.status || "UNKNOWN").toUpperCase()
+    );
+
+    const hasPresent = statuses.includes("PRESENT");
+    const hasAbsent = statuses.includes("ABSENT");
+
+    let dayStatus = "UNKNOWN";
+    if (hasPresent) {
+      dayStatus = "PRESENT";
+    } else if (hasAbsent) {
+      dayStatus = "ABSENT";
+    } else if (statuses.length > 0) {
+      dayStatus = statuses[0];
+    }
+
+    // Prefer a row whose status matches the final dayStatus
+    let representative =
+      dayRows.find(
+        (r) => (r.status || "").toUpperCase() === dayStatus
+      ) || dayRows[0];
+
+    result.push({
+      ...representative,
+      // Normalise date + status on the collapsed record
+      date: dateStr,
+      status: dayStatus,
+      // How many raw rows were collapsed into this one
+      _entry_count: dayRows.length,
+    });
+  }
+
+  // Sort DESC by date to match original ORDER BY a.date DESC
+  result.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+
+  return result;
+};
 
 /**
  * PATCH /superadmin/users/:userId
@@ -2422,13 +2557,6 @@ router.post(
 );
 
 
-/**
- * GET /superadmin/students/:studentId/profile
- * ?tenant_id=...
- *
- * Deep profile: student info, guardians, sections/classes, attendance, grades,
- * health profile, and incident reports.
- */
 router.get(
   "/students/:studentId/profile",
   requireSuperAdmin,
@@ -2538,7 +2666,7 @@ router.get(
         [studentId, tenant_id]
       );
 
-      // 4) Attendance (last 100)
+      // 4) Attendance (raw records)
       const attendancePromise = db.query(
         `
         SELECT
@@ -2609,7 +2737,7 @@ router.get(
         [studentId, tenant_id]
       );
 
-      // 6) Health profile (latest for this student)
+      // 6) Health profile (latest)
       const healthProfilePromise = db.query(
         `
         SELECT
@@ -2680,11 +2808,74 @@ router.get(
         incidentsPromise,
       ]);
 
+      // 🔴 NEW: compress attendance BY DAY so that
+      //  - any PRESENT that day → status = PRESENT
+      //  - else any ABSENT      → status = ABSENT
+      //  - else EXCUSED / LATE / UNKNOWN
+      const byDay = {};
+
+      for (const row of attendanceRes.rows) {
+        const rawDate = row.date;
+        const dateKey =
+          rawDate instanceof Date
+            ? rawDate.toISOString().slice(0, 10)
+            : String(rawDate); // 'YYYY-MM-DD'
+
+        if (!byDay[dateKey]) {
+          byDay[dateKey] = {
+            date: dateKey,
+            // flags for deciding day-level status
+            hasPresent: false,
+            hasAbsent: false,
+            hasExcused: false,
+            hasLate: false,
+          };
+        }
+
+        const day = byDay[dateKey];
+        const status = (row.status || "").toUpperCase();
+
+        switch (status) {
+          case "PRESENT":
+            day.hasPresent = true;
+            break;
+          case "ABSENT":
+            day.hasAbsent = true;
+            break;
+          case "EXCUSED":
+            day.hasExcused = true;
+            break;
+          case "LATE":
+            day.hasLate = true;
+            break;
+          default:
+            break;
+        }
+      }
+
+      const attendanceByDay = Object.values(byDay)
+        .map((day) => {
+          let status = "UNKNOWN";
+          if (day.hasPresent) status = "PRESENT";
+          else if (day.hasAbsent) status = "ABSENT";
+          else if (day.hasExcused) status = "EXCUSED";
+          else if (day.hasLate) status = "LATE";
+
+          return {
+            date: day.date,
+            status,   // 👈 this is what StudentProfile counts for the pie chart
+          };
+        })
+        .sort((a, b) => a.date.localeCompare(b.date));
+
       return res.json({
         student: studentRow,
         guardians: guardiansRes.rows,
         enrollments: enrollmentsRes.rows,
-        attendance: attendanceRes.rows,
+        // ⬇️ front-end still reads `attendance`, but now it’s 1 row per day
+        attendance: attendanceByDay,
+        // optional: keep raw rows if you ever need them
+        attendance_raw: attendanceRes.rows,
         grades: gradesRes.rows,
         health_profile: healthProfileRes.rows[0] || null,
         incident_reports: incidentsRes.rows,
@@ -2699,15 +2890,21 @@ router.get(
 );
 
 
+
 /**
  * GET /superadmin/users/:userId/profile
- * ?tenant_id=...
+ * ?tenant_id=... or ?tenantId=...
  *
  * Unified profile loader for any user role:
- *  - STUDENT  -> student deep profile + health + incidents
- *  - GUARDIAN -> guardian + children + classes + attendance + grades + health + incidents
+ *  - STUDENT  -> student deep profile + health + incidents + attendance summary
+ *  - GUARDIAN -> guardian + children + attendance summary + etc
  *  - TEACHER  -> teacher sections + stats
  *  - Others   -> basic user info
+ *
+ * For STUDENT & GUARDIAN:
+ *  - attendance_raw: raw attendance rows from DB
+ *  - attendance: ONE RECORD PER DAY (for existing pie chart)
+ *  - attendance_summary_by_day: structured summary
  */
 router.get(
   "/users/:userId/profile",
@@ -2715,17 +2912,19 @@ router.get(
   async (req, res) => {
     const db = req.db;
     const { userId } = req.params;
-    const { tenant_id } = req.query;
+
+    // Accept both tenant_id and tenantId from query
+    const tenantId = req.query.tenant_id || req.query.tenantId || null;
 
     try {
-      if (!tenant_id) {
+      if (!tenantId) {
         return res.status(400).json({ error: "tenant_id is required" });
       }
 
       // Set tenant context (for RLS / triggers)
       await db.query(
         "SELECT set_config('app.current_tenant_id', $1, false);",
-        [tenant_id]
+        [tenantId]
       );
 
       // 1) Load core user row
@@ -2746,7 +2945,7 @@ router.get(
         WHERE user_id = $1
           AND tenant_id = $2
         `,
-        [userId, tenant_id]
+        [userId, tenantId]
       );
 
       if (userRes.rowCount === 0) {
@@ -2775,7 +2974,7 @@ router.get(
           WHERE s.user_id = $1
             AND s.tenant_id = $2
           `,
-          [userId, tenant_id]
+          [userId, tenantId]
         );
 
         if (studentRes.rowCount === 0) {
@@ -2786,7 +2985,9 @@ router.get(
             student: null,
             guardians: [],
             enrollments: [],
+            attendance_raw: [],
             attendance: [],
+            attendance_summary_by_day: [],
             grades: [],
             health_profile: null,
             incident_reports: [],
@@ -2817,7 +3018,7 @@ router.get(
           WHERE sg.student_id = $1
             AND sg.tenant_id  = $2
           `,
-          [studentId, tenant_id]
+          [studentId, tenantId]
         );
 
         // Enrollments + classes + subjects + teacher
@@ -2852,10 +3053,10 @@ router.get(
             AND e.tenant_id  = $2
           ORDER BY c.year_level, sec.code
           `,
-          [studentId, tenant_id]
+          [studentId, tenantId]
         );
 
-        // Attendance
+        // Attendance (raw records for that student)
         const attendancePromise = db.query(
           `
           SELECT
@@ -2875,10 +3076,10 @@ router.get(
             ON c.class_id     = sec.class_id
           WHERE a.student_id = $1
             AND a.tenant_id  = $2
-          ORDER BY a.date DESC
-          LIMIT 100
+          ORDER BY a.date DESC, a.updated_at DESC
+          LIMIT 200
           `,
-          [studentId, tenant_id]
+          [studentId, tenantId]
         );
 
         // Grades
@@ -2923,7 +3124,7 @@ router.get(
           ORDER BY g.graded_at DESC NULLS LAST
           LIMIT 100
           `,
-          [studentId, tenant_id]
+          [studentId, tenantId]
         );
 
         // Health profile (latest)
@@ -2947,7 +3148,7 @@ router.get(
           ORDER BY updated_at DESC, created_at DESC
           LIMIT 1
           `,
-          [studentId, tenant_id]
+          [studentId, tenantId]
         );
 
         // Incident reports
@@ -2978,7 +3179,7 @@ router.get(
           ORDER BY sir.incident_date DESC, sir.created_at DESC
           LIMIT 100
           `,
-          [studentId, tenant_id]
+          [studentId, tenantId]
         );
 
         const [
@@ -2997,13 +3198,26 @@ router.get(
           incidentsPromise,
         ]);
 
+        const rawAttendance = attendanceRes.rows || [];
+        const attendanceSummaryByDay = buildAttendanceSummaryByDay(
+          rawAttendance
+        );
+        const attendanceCollapsed = collapseAttendanceToOneRowPerDay(
+          rawAttendance
+        );
+
         return res.json({
           user,
           role: roleUpper,
           student,
           guardians: guardiansRes.rows,
           enrollments: enrollmentsRes.rows,
-          attendance: attendanceRes.rows,
+          // 👇 raw rows still available if you ever need per-block view later
+          attendance_raw: rawAttendance,
+          // 👇 ONE ROW PER DAY, with status already resolved (PRESENT beats ABSENT)
+          attendance: attendanceCollapsed,
+          // 👇 detailed per-day summary for analytics/pie charts etc.
+          attendance_summary_by_day: attendanceSummaryByDay,
           grades: gradesRes.rows,
           health_profile: healthProfileRes.rows[0] || null,
           incident_reports: incidentsRes.rows,
@@ -3027,7 +3241,7 @@ router.get(
           WHERE user_id = $1
             AND tenant_id = $2
           `,
-          [userId, tenant_id]
+          [userId, tenantId]
         );
 
         if (guardianRes.rowCount === 0) {
@@ -3037,7 +3251,9 @@ router.get(
             guardian: null,
             students: [],
             enrollments: [],
+            attendance_raw: [],
             attendance: [],
+            attendance_summary_by_day: [],
             grades: [],
             health_profiles: [],
             incident_reports: [],
@@ -3071,7 +3287,7 @@ router.get(
             AND sg.tenant_id  = $2
           ORDER BY u.full_name
           `,
-          [guardianId, tenant_id]
+          [guardianId, tenantId]
         );
 
         // Enrollments for all children
@@ -3112,7 +3328,7 @@ router.get(
             AND sg.tenant_id   = $2
           ORDER BY c.year_level, sec.code, stu_u.full_name
           `,
-          [guardianId, tenant_id]
+          [guardianId, tenantId]
         );
 
         // Attendance for all children
@@ -3143,10 +3359,10 @@ router.get(
             ON c.class_id     = sec.class_id
           WHERE sg.guardian_id = $1
             AND sg.tenant_id   = $2
-          ORDER BY a.date DESC
-          LIMIT 100
+          ORDER BY a.date DESC, a.updated_at DESC
+          LIMIT 200
           `,
-          [guardianId, tenant_id]
+          [guardianId, tenantId]
         );
 
         // Grades for all children
@@ -3201,7 +3417,7 @@ router.get(
           ORDER BY g.graded_at DESC NULLS LAST
           LIMIT 100
           `,
-          [guardianId, tenant_id]
+          [guardianId, tenantId]
         );
 
         // Health profiles for all children
@@ -3234,7 +3450,7 @@ router.get(
             AND sg.tenant_id   = $2
           ORDER BY shp.updated_at DESC, shp.created_at DESC
           `,
-          [guardianId, tenant_id]
+          [guardianId, tenantId]
         );
 
         // Incident reports for all children
@@ -3275,7 +3491,7 @@ router.get(
           ORDER BY sir.incident_date DESC, sir.created_at DESC
           LIMIT 200
           `,
-          [guardianId, tenant_id]
+          [guardianId, tenantId]
         );
 
         const [
@@ -3294,13 +3510,23 @@ router.get(
           incidentsPromise,
         ]);
 
+        const rawAttendance = attendanceRes.rows || [];
+        const attendanceSummaryByDay = buildAttendanceSummaryByDay(
+          rawAttendance
+        );
+        const attendanceCollapsed = collapseAttendanceToOneRowPerDay(
+          rawAttendance
+        );
+
         return res.json({
           user,
           role: roleUpper,
           guardian,
           students: studentsRes.rows,
           enrollments: enrollmentsRes.rows,
-          attendance: attendanceRes.rows,
+          attendance_raw: rawAttendance,
+          attendance: attendanceCollapsed,
+          attendance_summary_by_day: attendanceSummaryByDay,
           grades: gradesRes.rows,
           health_profiles: healthProfilesRes.rows,
           incident_reports: incidentsRes.rows,
@@ -3343,7 +3569,7 @@ router.get(
             subj.code
           ORDER BY c.year_level, sec.code
           `,
-          [tenant_id, userId]
+          [tenantId, userId]
         );
 
         const sections = sectionsRes.rows || [];
@@ -3375,6 +3601,8 @@ router.get(
     }
   }
 );
+
+
 
 
 /**

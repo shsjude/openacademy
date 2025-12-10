@@ -20,6 +20,7 @@ import SchoolIcon from "@mui/icons-material/School";
 import GroupIcon from "@mui/icons-material/Group";
 import AddIcon from "@mui/icons-material/Add";
 import WorkspacePremiumIcon from "@mui/icons-material/WorkspacePremium";
+import EventIcon from "@mui/icons-material/Event"; // 👈 NEW
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "react-oidc-context";
 
@@ -33,9 +34,7 @@ export default function SchoolAdminDashboard() {
   const fullName = appUser?.full_name || "School Admin";
   const school = appUser?.school || appUser?.tenant_name || "My School";
 
-  const [avatarUrl, setAvatarUrl] = React.useState(
-    appUser?.avatar_url || ""
-  );
+  const [avatarUrl, setAvatarUrl] = React.useState(appUser?.avatar_url || "");
   const [uploadingAvatar, setUploadingAvatar] = React.useState(false);
   const fileInputRef = React.useRef(null);
 
@@ -222,7 +221,7 @@ export default function SchoolAdminDashboard() {
                 }}
                 onClick={handleAvatarClick}
               >
-                {(!avatarUrl && fullName) ? fullName.charAt(0) : null}
+                {!avatarUrl && fullName ? fullName.charAt(0) : null}
               </Avatar>
               {uploadingAvatar && (
                 <Box
@@ -401,6 +400,55 @@ export default function SchoolAdminDashboard() {
                       <Typography variant="caption" sx={{ opacity: 0.7 }}>
                         Section data is always scoped to this school&apos;s
                         tenant.
+                      </Typography>
+                    </Box>
+                  </Stack>
+                </CardContent>
+              </CardActionArea>
+            </Card>
+          </Grid>
+
+          {/* Manage Calendar – NEW CARD */}
+          <Grid item xs={12} md={6}>
+            <Card
+              elevation={3}
+              sx={{
+                borderRadius: 3,
+                height: "100%",
+                "&:hover": {
+                  boxShadow: 6,
+                  transform: "translateY(-2px)",
+                  transition: "all 0.18s ease-out",
+                },
+              }}
+              onClick={() => navigate("/schooladmin/calendar")}
+            >
+              <CardActionArea sx={{ height: "100%", p: 1.5 }}>
+                <CardContent>
+                  <Stack direction="row" spacing={2} alignItems="flex-start">
+                    <Avatar
+                      sx={{
+                        bgcolor: (theme) =>
+                          theme.palette.primary.light + "33",
+                        color: "primary.main",
+                      }}
+                    >
+                      <EventIcon />
+                    </Avatar>
+                    <Box>
+                      <Typography variant="h6" sx={{ mb: 0.5 }}>
+                        Manage Calendar
+                      </Typography>
+                      <Typography
+                        variant="body2"
+                        sx={{ opacity: 0.75, mb: 1 }}
+                      >
+                        Create school events and announcements and target all
+                        families or specific year levels.
+                      </Typography>
+                      <Typography variant="caption" sx={{ opacity: 0.7 }}>
+                        Events will later appear on teacher, student, and
+                        guardian calendars.
                       </Typography>
                     </Box>
                   </Stack>

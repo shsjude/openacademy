@@ -54,7 +54,7 @@ import {
   PieChart,
   Pie,
   Cell,
-  Tooltip,
+  Tooltip as RechartsTooltip,
   Legend,
   ResponsiveContainer,
 } from "recharts";
@@ -261,6 +261,30 @@ function TimetableGrid({ items, blockTimes }) {
   );
 }
 
+// ---------- Shared attendance summary helper (same as UserProfile) ----------
+function buildAttendanceSummary(attendance) {
+  const attendanceSafe = Array.isArray(attendance) ? attendance : [];
+  const counts = { PRESENT: 0, ABSENT: 0, EXCUSED: 0, LATE: 0 };
+
+  attendanceSafe.forEach((a) => {
+    const key = (a.status || "").toUpperCase();
+    if (counts[key] !== undefined) {
+      counts[key] += 1;
+    }
+  });
+
+  const attendanceSummary = [
+    { name: "Present", value: counts.PRESENT },
+    { name: "Absent", value: counts.ABSENT },
+    { name: "Excused", value: counts.EXCUSED },
+    { name: "Late", value: counts.LATE },
+  ].filter((d) => d.value > 0);
+
+  const totalAttendance = attendanceSafe.length;
+
+  return { attendanceSafe, attendanceSummary, totalAttendance };
+}
+
 export default function StudentProfile() {
   const auth = useAuth();
   const navigate = useNavigate();
@@ -272,6 +296,12 @@ export default function StudentProfile() {
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  // attendance (for pie chart) – prefer user-profile route
+  const [attendanceFromUserProfile, setAttendanceFromUserProfile] =
+    useState(null);
+  const [attendanceLoading, setAttendanceLoading] = useState(false);
+  const [attendanceError, setAttendanceError] = useState("");
 
   // timetable state
   const [timetableItems, setTimetableItems] = useState([]);
@@ -423,6 +453,69 @@ export default function StudentProfile() {
 
     loadProfile();
   }, [auth.isAuthenticated, auth.user, studentId]);
+
+  // -------- LOAD ATTENDANCE FROM USER PROFILE (for pie chart) ----------
+  useEffect(() => {
+    if (
+      !auth.isAuthenticated ||
+      !auth.user ||
+      !profile ||
+      !profile.student ||
+      !profile.student.user_id
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+
+    async function loadAttendanceFromUserProfile() {
+      setAttendanceLoading(true);
+      setAttendanceError("");
+
+      try {
+        const token = auth.user.id_token;
+        const res = await fetch(
+          `${API_BASE}/schooladmin/users/${profile.student.user_id}/profile`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
+
+        const data = await res.json().catch(() => ({}));
+
+        if (!res.ok) {
+          throw new Error(
+            data.error || "Failed to load attendance from user profile"
+          );
+        }
+
+        if (!cancelled) {
+          const fromUser = Array.isArray(data.attendance)
+            ? data.attendance
+            : [];
+          setAttendanceFromUserProfile(fromUser);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          console.error("loadAttendanceFromUserProfile error:", err);
+          setAttendanceError(err.message || "Failed to load attendance data");
+          setAttendanceFromUserProfile(null);
+        }
+      } finally {
+        if (!cancelled) {
+          setAttendanceLoading(false);
+        }
+      }
+    }
+
+    loadAttendanceFromUserProfile();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [auth.isAuthenticated, auth.user, profile]);
 
   // Sync derived edit states from profile when it loads
   useEffect(() => {
@@ -1029,30 +1122,15 @@ export default function StudentProfile() {
   const studentYear = student?.year_level || "-";
   const studentActive = !!student?.active;
 
-  // Attendance summary
-  const attendanceSafe = Array.isArray(attendance) ? attendance : [];
-  const counts = {
-    PRESENT: 0,
-    ABSENT: 0,
-    EXCUSED: 0,
-    LATE: 0,
-  };
+  // Attendance summary — prefer data from user profile route if available
+  const attendanceSource =
+    Array.isArray(attendanceFromUserProfile) &&
+    attendanceFromUserProfile.length > 0
+      ? attendanceFromUserProfile
+      : attendance;
 
-  attendanceSafe.forEach((a) => {
-    const key = (a.status || "").toUpperCase();
-    if (counts[key] !== undefined) {
-      counts[key] += 1;
-    }
-  });
-
-  const attendanceSummary = [
-    { name: "Present", value: counts.PRESENT },
-    { name: "Absent", value: counts.ABSENT },
-    { name: "Excused", value: counts.EXCUSED },
-    { name: "Late", value: counts.LATE },
-  ].filter((d) => d.value > 0);
-
-  const totalAttendance = attendanceSafe.length;
+  const { attendanceSummary, totalAttendance } =
+    buildAttendanceSummary(attendanceSource);
 
   return (
     <Box
@@ -1444,7 +1522,20 @@ export default function StudentProfile() {
             </Stack>
             <Divider sx={{ mb: 2 }} />
 
-            {attendanceSafe.length === 0 ? (
+            {attendanceError && (
+              <Alert severity="error" sx={{ mb: 2 }}>
+                {attendanceError}
+              </Alert>
+            )}
+
+            {attendanceLoading ? (
+              <Stack direction="row" spacing={1} alignItems="center">
+                <CircularProgress size={20} />
+                <Typography variant="body2">
+                  Loading attendance...
+                </Typography>
+              </Stack>
+            ) : totalAttendance === 0 || attendanceSummary.length === 0 ? (
               <Typography variant="body2" sx={{ opacity: 0.7 }}>
                 No attendance records yet for this student.
               </Typography>
@@ -1483,13 +1574,15 @@ export default function StudentProfile() {
                           />
                         ))}
                       </Pie>
-                      <Tooltip
+                      <RechartsTooltip
                         formatter={(value, name) => [
                           `${
                             value ?? 0
                           } (${
                             totalAttendance
-                              ? Math.round((value / totalAttendance) * 100)
+                              ? Math.round(
+                                  (value / totalAttendance) * 100
+                                )
                               : 0
                           }%)`,
                           name,
