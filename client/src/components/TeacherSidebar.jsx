@@ -68,20 +68,59 @@ function TeacherSidebar({
         bgcolor: "background.paper",
       }}
     >
-      <Box sx={{ p: collapsed ? 1.5 : 2, pb: 1 }}>
+      {/* Header + collapse toggle (desktop) */}
+      <Box
+        sx={{
+          p: collapsed ? 1.5 : 2,
+          pb: 1,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: collapsed ? "center" : "space-between",
+          gap: 1,
+        }}
+      >
         {!collapsed && (
-          <>
-            <Typography
-              variant="overline"
+          <Typography
+            variant="overline"
+            sx={{
+              letterSpacing: 1,
+              fontSize: 11,
+              color: "text.secondary",
+            }}
+          >
+            Teacher Menu
+          </Typography>
+        )}
+
+        {isMdUp && (
+          <Tooltip
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            placement="right"
+          >
+            <IconButton
+              size="small"
+              onClick={() => setCollapsed((prev) => !prev)}
               sx={{
-                letterSpacing: 1,
-                fontSize: 11,
-                color: "text.secondary",
+                width: 32,
+                height: 32,
+                borderRadius: 1.5,
+                border: "1px solid",
+                borderColor: "divider",
+                bgcolor: collapsed ? "primary.main" : "background.paper",
+                color: collapsed ? "primary.contrastText" : "text.secondary",
+                boxShadow: collapsed ? 1 : 0,
+                "&:hover": {
+                  bgcolor: collapsed ? "primary.dark" : "action.hover",
+                },
               }}
             >
-              Teacher Menu
-            </Typography>
-          </>
+              {collapsed ? (
+                <ChevronRightIcon fontSize="small" />
+              ) : (
+                <ChevronLeftIcon fontSize="small" />
+              )}
+            </IconButton>
+          </Tooltip>
         )}
       </Box>
 
@@ -299,42 +338,6 @@ function TeacherSidebar({
           )}
         </List>
       </Box>
-
-      {/* Collapse toggle (desktop only) */}
-      {isMdUp && (
-        <Box
-          sx={{
-            mt: "auto",
-            px: collapsed ? 0.5 : 1.5,
-            py: 1,
-            borderTop: "1px solid",
-            borderColor: "divider",
-          }}
-        >
-          <Stack
-            direction="row"
-            alignItems="center"
-            justifyContent={collapsed ? "center" : "space-between"}
-            spacing={1}
-          >
-            {!collapsed && (
-              <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                Collapse sidebar
-              </Typography>
-            )}
-            <IconButton
-              size="small"
-              onClick={() => setCollapsed((prev) => !prev)}
-            >
-              {collapsed ? (
-                <ChevronRightIcon fontSize="small" />
-              ) : (
-                <ChevronLeftIcon fontSize="small" />
-              )}
-            </IconButton>
-          </Stack>
-        </Box>
-      )}
     </Paper>
   );
 

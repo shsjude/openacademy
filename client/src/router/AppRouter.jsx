@@ -1,3 +1,4 @@
+//C:\Users\otunb\openacademy\client\src\router\AppRouter.jsx
 import React from "react";
 import {
   BrowserRouter,

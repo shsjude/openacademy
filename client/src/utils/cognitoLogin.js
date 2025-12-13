@@ -1,3 +1,4 @@
+//C:\Users\otunb\openacademy\client\src\utils\cognitoLogin.js
 export function startCognitoLogin() {
   const clientId = "62ah9cldj8euklkvc444bt3r67";
   const redirect = encodeURIComponent("http://localhost:3000/callback");
