@@ -1,7 +1,7 @@
 // src/pages/schooladmin/UserManagement.jsx
 import React, { useEffect, useState } from "react";
 import { useAuth } from "react-oidc-context";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation, useSearchParams } from "react-router-dom";
 
 import {
   AppBar,
@@ -110,6 +110,8 @@ const phoneRegex = /^\+?[0-9\s\-()]{7,20}$/;
 export default function SchoolAdminUserManagement() {
   const auth = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const stored = localStorage.getItem("app_user");
   const appUser = stored ? JSON.parse(stored) : null;
@@ -119,7 +121,10 @@ export default function SchoolAdminUserManagement() {
   const tenantId = appUser?.tenant_id || null;
 
   // Role selection (for listing/filtering & add user)
-  const [role, setRole] = useState("TEACHER"); // TEACHER | STUDENT | GUARDIAN | ADMIN | SCHOOLADMIN | ALL
+  const [role, setRole] = useState(() => {
+    const r = (searchParams.get("role") || "TEACHER").toUpperCase();
+    return r;
+  }); // TEACHER | STUDENT | GUARDIAN | ADMIN | SCHOOLADMIN | ALL
 
   // Separate role just for BULK UPLOAD
   const [uploadRole, setUploadRole] = useState("TEACHER");
@@ -164,13 +169,18 @@ export default function SchoolAdminUserManagement() {
 
   const [savingNewUser, setSavingNewUser] = useState(false);
 
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(() => {
+    const v = parseInt(searchParams.get("page") || "1", 10);
+    return Number.isNaN(v) || v < 1 ? 1 : v;
+  });
   const [limit] = useState(10);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(() => searchParams.get("search") || "");
   const [totalPages, setTotalPages] = useState(1);
 
   // Year-level filter for student listing
-  const [studentYearFilter, setStudentYearFilter] = useState("");
+  const [studentYearFilter, setStudentYearFilter] = useState(
+    () => searchParams.get("year") || ""
+  );
 
   // EDIT
   const [editOpen, setEditOpen] = useState(false);
@@ -243,6 +253,39 @@ export default function SchoolAdminUserManagement() {
 
   const canUpload =
     !!file && !uploading && !isUploadAllRole && !!tenantId && !!uploadRole;
+
+  // ---------- URL <-> STATE SYNC (so list state survives navigation) ----------
+  // Re-hydrate state from URL on back/forward or direct link
+  useEffect(() => {
+    const spRole = (searchParams.get("role") || "TEACHER").toUpperCase();
+    const spPageRaw = parseInt(searchParams.get("page") || "1", 10);
+    const spPage = Number.isNaN(spPageRaw) || spPageRaw < 1 ? 1 : spPageRaw;
+    const spSearch = searchParams.get("search") || "";
+    const spYear = searchParams.get("year") || "";
+
+    setRole((prev) => (prev === spRole ? prev : spRole));
+    setPage((prev) => (prev === spPage ? prev : spPage));
+    setSearch((prev) => (prev === spSearch ? prev : spSearch));
+    setStudentYearFilter((prev) => (prev === spYear ? prev : spYear));
+  }, [searchParams]);
+
+  // Push current state into URL (replace = doesn't spam history)
+  useEffect(() => {
+    const next = new URLSearchParams();
+
+    next.set("role", role || "TEACHER");
+
+    if (page && page !== 1) next.set("page", String(page));
+
+    const trimmed = (search || "").trim();
+    if (trimmed) next.set("search", trimmed);
+
+    if (role === "STUDENT" && studentYearFilter) {
+      next.set("year", studentYearFilter);
+    }
+
+    setSearchParams(next, { replace: true });
+  }, [role, page, search, studentYearFilter, setSearchParams]);
 
   // -------- LOAD USERS (scoped to this school only) ----------
   useEffect(() => {
@@ -696,10 +739,11 @@ export default function SchoolAdminUserManagement() {
   // -------- OPEN PROFILE ----------
   const handleOpenProfile = (user) => {
     const roleParam = (user.role || "").toUpperCase();
+    const from = `${location.pathname}${location.search}`;
     navigate(
       `/schooladmin/users/${user.user_id}/profile?role=${encodeURIComponent(
         roleParam
-      )}`
+      )}&from=${encodeURIComponent(from)}`
     );
   };
 
@@ -1328,9 +1372,7 @@ export default function SchoolAdminUserManagement() {
                         <TableCell>{user.role}</TableCell>
                         {isStudentRole && (
                           <TableCell>
-                            {user.normalizedYearLevel ||
-                              user.year_level ||
-                              "-"}
+                            {user.normalizedYearLevel || user.year_level || "-"}
                           </TableCell>
                         )}
                         <TableCell>

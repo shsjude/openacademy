@@ -1,12 +1,13 @@
-// index.js
+// C:\Users\otunb\openacademy\server\server.js
 import dotenv from "dotenv";
 dotenv.config();
 
 import express from "express";
 import cors from "cors";
 import pkg from "pg";
-import schooladminSectionsRouter from "./routes/schooladminSections.js";
 
+
+import schooladminSectionsRouter from "./routes/schooladminSections.js";
 import guardianRoutes from "./routes/guardian.js";
 import superAdminRoutes from "./routes/superadmin.js";
 import schoolAdminRouter from "./routes/schooladmin.js";
@@ -14,17 +15,37 @@ import schooladminCalendarRouter from "./routes/schooladminCalendar.js";
 import teacherCalendarRouter from "./routes/teacherCalendar.js";
 import teacherTimetableRouter from "./routes/teacherTimetable.js";
 import teacherAttendanceRouter from "./routes/teacherAttendance.js";
+import teacherUnitPlanning from "./routes/teacherUnitPlanning.js";
+import teacherCatalog from "./routes/teacherCatalog.js";
 import authRoutes from "./routes/auth.js";
+import schoolAdminUnitPlanning from "./routes/schoolAdminUnitPlanning.js";
+
+import { attachDbClient } from "./middleware/authMiddleware.js";
 
 const { Pool } = pkg;
 
-// PostgreSQL Pool
+function mustEnv(key) {
+  const v = process.env[key];
+  if (!v || String(v).trim().length === 0) {
+    console.error(`❌ Missing required env var: ${key}`);
+  }
+  return v;
+}
+
+mustEnv("DB_HOST");
+mustEnv("DB_PORT");
+mustEnv("DB_USER");
+mustEnv("DB_NAME");
+
+// --------------------------------------
+// ✅ PostgreSQL Pool
+// --------------------------------------
 const db = new Pool({
   host: process.env.DB_HOST,
-  port: process.env.DB_PORT,
+  port: Number(process.env.DB_PORT || 5432),
   user: process.env.DB_USER,
   password: process.env.DB_PASSWORD,
-  database: process.env.DB_NAME,
+  database: (process.env.DB_NAME || "").trim(),
   ssl: { rejectUnauthorized: false },
 });
 
@@ -33,32 +54,128 @@ db.on("error", (err) => {
 });
 
 const app = express();
-app.use(cors());
+
+// --------------------------------------
+// ✅ CORS
+// --------------------------------------
+app.use(
+  cors({
+    origin: "http://localhost:3000",
+    credentials: true,
+    allowedHeaders: [
+      "Content-Type",
+      "Authorization",
+      "Accept",
+      "X-Requested-With",
+      "Cache-Control",
+      "Pragma",
+    ],
+    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+  })
+);
+
 app.use(express.json());
 
-// 🔥 FIX: Attach DB BEFORE any routes
+// --------------------------------------
+// Request Logger
+// --------------------------------------
 app.use((req, res, next) => {
-  req.db = db;
+  const start = Date.now();
+  res.on("finish", () => {
+    const ms = Date.now() - start;
+    if (
+      req.originalUrl.startsWith("/teacher") ||
+      req.originalUrl.startsWith("/auth") ||
+      req.originalUrl.startsWith("/schooladmin")
+    ) {
+      console.log(`➡️ ${req.method} ${req.originalUrl} -> ${res.statusCode} (${ms}ms)`);
+    }
+  });
   next();
 });
 
-// 🔥 ROUTES
+// --------------------------------------
+// Attach PG client
+// --------------------------------------
+app.use(attachDbClient(db));
+
+app.get("/debug/db", async (req, res, next) => {
+  try {
+    const r = await req.db.query("SELECT 1 AS ok, current_database() AS db");
+    res.json({ ok: true, ...r.rows[0] });
+  } catch (e) {
+    next(e);
+  }
+});
+
+app.get("/debug/env", (req, res) => {
+  res.json({
+    ok: true,
+    DB_HOST: process.env.DB_HOST,
+    DB_PORT: process.env.DB_PORT,
+    DB_USER: process.env.DB_USER,
+    DB_NAME: process.env.DB_NAME,
+    SUPERADMIN_TENANT_ID: process.env.SUPERADMIN_TENANT_ID || null,
+    NODE_ENV: process.env.NODE_ENV || null,
+  });
+});
+
+// --------------------------------------
+// ROUTES
+// --------------------------------------
+app.use("/auth", authRoutes);
 app.use("/guardian", guardianRoutes);
 app.use("/superadmin", superAdminRoutes);
+
 app.use("/schooladmin", schoolAdminRouter);
-app.use("/auth", authRoutes);
 app.use("/schooladmin", schooladminSectionsRouter);
 app.use("/schooladmin", schooladminCalendarRouter);
+app.use("/schooladmin", schoolAdminUnitPlanning);
+
 app.use("/teacher", teacherCalendarRouter);
 app.use("/teacher", teacherTimetableRouter);
 app.use("/teacher", teacherAttendanceRouter);
+app.use("/teacher", teacherUnitPlanning);
+app.use("/teacher", teacherCatalog);
 
-// Health
+
+// Legacy alias
+app.use("/api/teacher", teacherUnitPlanning);
+
 app.get("/health", (req, res) => {
   res.json({ status: "ok" });
 });
 
-const PORT = process.env.PORT || 3001;
-app.listen(PORT, () => {
-  console.log(`🔥 Server running on port ${PORT}`);
+// --------------------------------------
+// GLOBAL ERROR HANDLER
+// --------------------------------------
+app.use((err, req, res, next) => {
+  console.error("🔥 Unhandled error:", {
+    url: req.originalUrl,
+    method: req.method,
+    message: err?.message,
+    stack: err?.stack,
+  });
+
+  res.status(err.statusCode || 500).json({
+    error: err.message || "Server error",
+  });
 });
+
+const PORT = process.env.PORT || 3001;
+
+// --------------------------------------
+// STARTUP + DB CHECK
+// --------------------------------------
+(async () => {
+  try {
+    const r = await db.query("SELECT now() AS now, current_database() AS db");
+    console.log("✅ DB connected:", r.rows[0]);
+  } catch (e) {
+    console.error("❌ DB startup connect failed:", e);
+  }
+
+  app.listen(PORT, () => {
+    console.log(`🔥 Server running on port ${PORT}`);
+  });
+})();

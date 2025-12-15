@@ -1,4 +1,7 @@
+// C:\Users\otunb\openacademy\client\src\pages\teacher\TeacherDashboardViews.jsx
 import React from "react";
+import { useNavigate, useLocation } from "react-router-dom";
+import { useAuth } from "react-oidc-context";
 import {
   Box,
   Paper,
@@ -18,9 +21,13 @@ import {
 import ClassIcon from "@mui/icons-material/Class";
 import FactCheckIcon from "@mui/icons-material/FactCheck";
 import AutoStoriesIcon from "@mui/icons-material/AutoStories";
-//import EventNoteIcon from "@mui/icons-material/EventNote";
+import GradeIcon from "@mui/icons-material/Grade";
+import AddIcon from "@mui/icons-material/Add";
+import EditIcon from "@mui/icons-material/Edit";
 
-// ---------- Attendance colours (ManageBac-style) ----------
+/* =========================
+   ATTENDANCE COLOURS
+   ========================= */
 
 export const ATTENDANCE_COLORS = {
   Present: "#4caf50",
@@ -29,7 +36,6 @@ export const ATTENDANCE_COLORS = {
   Late: "#2196f3",
 };
 
-// internal helper to get colour by DB status
 function getAttendanceColorByStatus(status) {
   switch (status) {
     case "PRESENT":
@@ -45,7 +51,9 @@ function getAttendanceColorByStatus(status) {
   }
 }
 
-// ---------- Weekly timetable grid constants / helpers (ManageBac-style) ----------
+/* =========================
+   WEEKLY TIMETABLE GRID
+   ========================= */
 
 const DAYS_OF_WEEK = [
   { value: 1, short: "Mon", label: "Monday" },
@@ -68,7 +76,6 @@ const DEFAULT_BLOCK_TIMES = {
   8: "14:00 - 14:45",
 };
 
-// Reuse the same block-times logic as StudentProfile (from localStorage)
 function useBlockTimes() {
   const [blockTimes] = React.useState(() => {
     try {
@@ -89,25 +96,19 @@ function useBlockTimes() {
   return blockTimes;
 }
 
-// Try to infer block number from slot data
 function deriveBlockNumberFromSlot(slot, blockTimes) {
-  // 1) If backend already sends block_number, use it directly.
-  if (slot.block_number) return slot.block_number;
+  if (slot?.block_number) return slot.block_number;
 
-  // 2) Parse from period_name e.g. "P1", "Period 3" etc.
-  if (slot.period_name) {
+  if (slot?.period_name) {
     const m = /(\d+)/.exec(slot.period_name);
     if (m) {
       const n = parseInt(m[1], 10);
-      if (Number.isFinite(n) && n > 0 && n <= BLOCK_NUMBERS.length) {
-        return n;
-      }
+      if (Number.isFinite(n) && n > 0 && n <= BLOCK_NUMBERS.length) return n;
     }
   }
 
-  // 3) Match by start time against configured blockTimes ("HH:MM - HH:MM")
-  if (slot.start_time && blockTimes) {
-    const startHHmm = slot.start_time.slice(0, 5);
+  if (slot?.start_time && blockTimes) {
+    const startHHmm = String(slot.start_time).slice(0, 5);
     const match = Object.entries(blockTimes).find(
       ([, label]) => typeof label === "string" && label.startsWith(startHHmm)
     );
@@ -118,15 +119,13 @@ function deriveBlockNumberFromSlot(slot, blockTimes) {
     }
   }
 
-  // Could not determine a block
   return null;
 }
 
-// Build day/block → slot[] map
 function buildTeacherTimetableGrid(items = [], blockTimes) {
   const map = {};
   items.forEach((slot) => {
-    const day = slot.weekday; // backend uses "weekday" = 1-7
+    const day = slot?.weekday;
     if (!day) return;
 
     const block = deriveBlockNumberFromSlot(slot, blockTimes);
@@ -139,7 +138,6 @@ function buildTeacherTimetableGrid(items = [], blockTimes) {
   return map;
 }
 
-// Generic weekly timetable table (Mon–Fri x P1–P8)
 function WeeklyTimetableTable({ items, blockTimes, onSlotClick }) {
   const timetableByDayBlock = React.useMemo(
     () => buildTeacherTimetableGrid(items, blockTimes),
@@ -174,6 +172,7 @@ function WeeklyTimetableTable({ items, blockTimes, onSlotClick }) {
               Period
             </Typography>
           </TableCell>
+
           {DAYS_OF_WEEK.map((day) => (
             <TableCell
               key={day.value}
@@ -181,11 +180,8 @@ function WeeklyTimetableTable({ items, blockTimes, onSlotClick }) {
               sx={{
                 backgroundColor: "grey.50",
                 borderRight: (theme) => `1px solid ${theme.palette.divider}`,
-
                 borderBottom: (theme) => `1px solid ${theme.palette.divider}`,
-                "&:last-of-type": {
-                  borderRight: "none",
-                },
+                "&:last-of-type": { borderRight: "none" },
               }}
             >
               <Typography
@@ -198,6 +194,7 @@ function WeeklyTimetableTable({ items, blockTimes, onSlotClick }) {
           ))}
         </TableRow>
       </TableHead>
+
       <TableBody>
         {BLOCK_NUMBERS.map((block) => {
           const timeLabel = blockTimes?.[block] || "";
@@ -223,9 +220,11 @@ function WeeklyTimetableTable({ items, blockTimes, onSlotClick }) {
                   </Typography>
                 )}
               </TableCell>
+
               {DAYS_OF_WEEK.map((day) => {
                 const cellItems =
                   (timetableByDayBlock[day.value] || {})[block] || [];
+
                 return (
                   <TableCell
                     key={day.value}
@@ -236,9 +235,7 @@ function WeeklyTimetableTable({ items, blockTimes, onSlotClick }) {
                         `1px solid ${theme.palette.divider}`,
                       borderBottom: (theme) =>
                         `1px solid ${theme.palette.divider}`,
-                      "&:last-of-type": {
-                        borderRight: "none",
-                      },
+                      "&:last-of-type": { borderRight: "none" },
                     }}
                   >
                     {cellItems.length === 0 ? (
@@ -259,10 +256,7 @@ function WeeklyTimetableTable({ items, blockTimes, onSlotClick }) {
                             fontSize: 12,
                             cursor: onSlotClick ? "pointer" : "default",
                             "&:hover": onSlotClick
-                              ? {
-                                  boxShadow: 2,
-                                  borderColor: "primary.main",
-                                }
+                              ? { boxShadow: 2, borderColor: "primary.main" }
                               : undefined,
                           }}
                         >
@@ -275,19 +269,17 @@ function WeeklyTimetableTable({ items, blockTimes, onSlotClick }) {
                               slot.class_name ||
                               slot.section_code}
                           </Typography>
+
                           <Typography
                             variant="caption"
                             sx={{ display: "block", opacity: 0.8 }}
                             noWrap
                           >
                             {slot.class_name ? slot.class_name : ""}
-                            {slot.year_level
-                              ? ` • Year ${slot.year_level}`
-                              : ""}
-                            {slot.section_code
-                              ? ` • ${slot.section_code}`
-                              : ""}
+                            {slot.year_level ? ` • Year ${slot.year_level}` : ""}
+                            {slot.section_code ? ` • ${slot.section_code}` : ""}
                           </Typography>
+
                           {(slot.start_time || slot.end_time) && (
                             <Typography
                               variant="caption"
@@ -296,10 +288,10 @@ function WeeklyTimetableTable({ items, blockTimes, onSlotClick }) {
                             >
                               {slot.period_name ? `${slot.period_name} • ` : ""}
                               {slot.start_time
-                                ? slot.start_time.slice(0, 5)
+                                ? String(slot.start_time).slice(0, 5)
                                 : ""}
                               {slot.end_time
-                                ? ` - ${slot.end_time.slice(0, 5)}`
+                                ? ` - ${String(slot.end_time).slice(0, 5)}`
                                 : ""}
                               {slot.room ? ` • Room ${slot.room}` : ""}
                             </Typography>
@@ -318,9 +310,10 @@ function WeeklyTimetableTable({ items, blockTimes, onSlotClick }) {
   );
 }
 
-/**
- * ManageBac-style attendance panel for a single class.
- */
+/* =========================
+   ATTENDANCE PANEL
+   ========================= */
+
 export function ClassAttendancePanel({
   section,
   date,
@@ -344,17 +337,16 @@ export function ClassAttendancePanel({
   const setStatusForStudent = (studentId, statusValue) => {
     setRows((prev) =>
       prev.map((r) =>
-        r.student_id === studentId ? { ...r, attendance_status: statusValue } : r
+        r.student_id === studentId
+          ? { ...r, attendance_status: statusValue }
+          : r
       )
     );
   };
 
   const setStatusForAll = (statusValue) => {
     setRows((prev) =>
-      prev.map((r) => ({
-        ...r,
-        attendance_status: statusValue,
-      }))
+      prev.map((r) => ({ ...r, attendance_status: statusValue }))
     );
   };
 
@@ -371,7 +363,6 @@ export function ClassAttendancePanel({
     const records = rows
       .filter((r) => r.attendance_status && r.attendance_status.length > 0)
       .map((r) => ({
-
         student_id: r.student_id,
         status: r.attendance_status,
         remark: r.remark || null,
@@ -380,19 +371,11 @@ export function ClassAttendancePanel({
   };
 
   const summary = React.useMemo(() => {
-    const result = {
-      PRESENT: 0,
-      ABSENT: 0,
-      EXCUSED: 0,
-      LATE: 0,
-      UNMARKED: 0,
-    };
+    const result = { PRESENT: 0, ABSENT: 0, EXCUSED: 0, LATE: 0, UNMARKED: 0 };
     rows.forEach((r) => {
-      if (!r.attendance_status) {
-        result.UNMARKED += 1;
-      } else if (result[r.attendance_status] !== undefined) {
+      if (!r.attendance_status) result.UNMARKED += 1;
+      else if (result[r.attendance_status] !== undefined)
         result[r.attendance_status] += 1;
-      }
     });
     return result;
   }, [rows]);
@@ -447,19 +430,12 @@ export function ClassAttendancePanel({
         </Stack>
       </Stack>
 
-      {/* Top summary row */}
       <Stack
         direction={{ xs: "column", sm: "row" }}
         spacing={1.5}
         alignItems={{ xs: "flex-start", sm: "center" }}
         justifyContent="space-between"
-        sx={{
-          mb: 1.5,
-          px: 1.5,
-          py: 1,
-          borderRadius: 2,
-          bgcolor: "grey.50",
-        }}
+        sx={{ mb: 1.5, px: 1.5, py: 1, borderRadius: 2, bgcolor: "grey.50" }}
       >
         <Stack direction="row" spacing={1} flexWrap="wrap">
           <Chip
@@ -510,12 +486,7 @@ export function ClassAttendancePanel({
               key={opt.value}
               size="small"
               variant="outlined"
-              sx={{
-                minWidth: 36,
-                px: 1,
-                borderRadius: 999,
-                fontSize: 12,
-              }}
+              sx={{ minWidth: 36, px: 1, borderRadius: 999, fontSize: 12 }}
               onClick={() => setStatusForAll(opt.value)}
             >
               {opt.label}
@@ -580,6 +551,7 @@ export function ClassAttendancePanel({
               </TableCell>
             </TableRow>
           </TableHead>
+
           <TableBody>
             {rows.map((row) => {
               const currentStatus = row.attendance_status || "";
@@ -589,12 +561,19 @@ export function ClassAttendancePanel({
                     {row.full_name}
                     {row.year_level ? ` • Year ${row.year_level}` : ""}
                   </TableCell>
+
                   <TableCell sx={{ fontSize: 13 }}>
                     {row.student_no || "—"}
                   </TableCell>
+
                   <TableCell sx={{ minWidth: 210 }}>
                     <Stack direction="row" spacing={0.5}>
-                      {ATTENDANCE_OPTIONS.map((opt) => {
+                      {[
+                        { value: "PRESENT", label: "P" },
+                        { value: "ABSENT", label: "A" },
+                        { value: "EXCUSED", label: "E" },
+                        { value: "LATE", label: "L" },
+                      ].map((opt) => {
                         const isSelected = currentStatus === opt.value;
                         const color = getAttendanceColorByStatus(opt.value);
                         return (
@@ -629,6 +608,7 @@ export function ClassAttendancePanel({
                       })}
                     </Stack>
                   </TableCell>
+
                   <TableCell sx={{ width: 260 }}>
                     <TextField
                       size="small"
@@ -652,9 +632,10 @@ export function ClassAttendancePanel({
   );
 }
 
-/**
- * Dashboard grid view: calendar + upcoming tasks
- */
+/* =========================
+   DASHBOARD GRID
+   ========================= */
+
 export function DashboardGrid({
   today,
   year,
@@ -673,7 +654,6 @@ export function DashboardGrid({
         gap: 3,
       }}
     >
-      {/* CALENDAR with school-admin events */}
       <Paper
         elevation={3}
         sx={{
@@ -692,12 +672,7 @@ export function DashboardGrid({
           alignItems="center"
           sx={{ mb: 2 }}
         >
-          <Typography
-            variant="h6"
-            sx={{
-              fontWeight: 600,
-            }}
-          >
+          <Typography variant="h6" sx={{ fontWeight: 600 }}>
             {today.toLocaleString("default", { month: "long" })} {year}
           </Typography>
           <Typography variant="body2" sx={{ color: "text.secondary" }}>
@@ -792,7 +767,6 @@ export function DashboardGrid({
         </Box>
       </Paper>
 
-      {/* UPCOMING TASKS (dummy for now) */}
       <Paper
         elevation={3}
         sx={{
@@ -820,7 +794,7 @@ export function DashboardGrid({
           />
         </Stack>
 
-        {tasks.map((task, index) => (
+        {(tasks || []).map((task, index) => (
           <Paper
             key={index}
             elevation={0}
@@ -840,9 +814,7 @@ export function DashboardGrid({
               <Typography sx={{ fontWeight: 600, fontSize: 14 }}>
                 {task.title}
               </Typography>
-              <Typography
-                sx={{ fontSize: "0.8rem", color: "text.secondary" }}
-              >
+              <Typography sx={{ fontSize: "0.8rem", color: "text.secondary" }}>
                 Due: {task.date}
               </Typography>
             </Box>
@@ -865,9 +837,91 @@ export function DashboardGrid({
   );
 }
 
+/* =========================
+   CLASSES VIEW
+   ========================= */
+
+function unitsListStateKey(sectionId) {
+  return `teacher_units_list_state:${sectionId || "none"}`;
+}
+
+/* =========================
+   API BASE + TOKEN HELPERS
+   ========================= */
+
+const API_BASE =
+  (typeof process !== "undefined" &&
+    process.env &&
+    (process.env.REACT_APP_API_URL || process.env.REACT_APP_API_BASE_URL)) ||
+  "http://localhost:3001";
+
+
+
 /**
- * Class Workspace (My Classes) – card menu + sections
+ * Strong token getter:
+ * 1) react-oidc-context user
+ * 2) scan sessionStorage for oidc user blobs (covers per-tab issues)
  */
+function getBearerToken(auth) {
+  // ✅ Use the same token your app already uses everywhere else (TeacherDashboard.jsx)
+  const u = auth?.user || null;
+  const idToken =
+    (u && typeof u.id_token === "string" && u.id_token) ||
+    (u && typeof u.idToken === "string" && u.idToken) ||
+    "";
+
+  if (idToken) return idToken;
+
+  // fallback only if id_token truly not available
+  const accessToken =
+    (u && typeof u.access_token === "string" && u.access_token) ||
+    (u && typeof u.accessToken === "string" && u.accessToken) ||
+    "";
+
+  return accessToken || "";
+}
+
+async function openPdfAuthenticated(auth, unitId) {
+  const token = getBearerToken(auth);
+
+  if (!token) throw new Error("Missing auth token (OIDC user not ready)");
+  if (!unitId || typeof unitId !== "string") throw new Error("Missing/invalid unitId");
+
+  const url = `${API_BASE}/teacher/units/${encodeURIComponent(unitId)}/pdf?json=1`;
+
+  const res = await fetch(url, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/json",
+    },
+    cache: "no-store",
+  });
+
+  const text = await res.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = { raw: text };
+  }
+
+  if (!res.ok) {
+    throw new Error(`PDF fetch failed (${res.status}): ${text || res.statusText}`);
+  }
+
+  if (!data?.url || typeof data.url !== "string") {
+    throw new Error("PDF URL missing in response");
+  }
+
+  window.open(data.url, "_blank", "noopener,noreferrer");
+}
+
+
+/* =========================
+   ClassesView
+   ========================= */
+
 export function ClassesView({
   selectedClassId,
   classDetail,
@@ -884,16 +938,37 @@ export function ClassesView({
   unitsError,
   tasks,
   onGoToAttendance,
+  onGoToUnits,
+  onGoToGradebook,
   initialActiveTab = "overview",
+  onUnitsChanged,
 }) {
-  const selectedSection = classDetail?.section || null;
+  const navigate = useNavigate();
+  const location = useLocation();
+  const auth = useAuth();
 
+  const selectedSection = classDetail?.section || null;
   const [activeTab, setActiveTab] = React.useState(initialActiveTab);
+  const [pdfBusyUnitId, setPdfBusyUnitId] = React.useState(null);
 
   React.useEffect(() => {
-    // whenever class changes, reset to initial tab for this view
     setActiveTab(initialActiveTab || "overview");
   }, [selectedClassId, initialActiveTab]);
+
+  React.useEffect(() => {
+    if (!selectedSection?.section_id) return;
+    if (activeTab !== "units") return;
+
+    const key = unitsListStateKey(selectedSection.section_id);
+    try {
+      const raw = sessionStorage.getItem(key);
+      if (!raw) return;
+      const data = JSON.parse(raw);
+      if (typeof data?.scrollY === "number") {
+        requestAnimationFrame(() => window.scrollTo(0, data.scrollY));
+      }
+    } catch (_) {}
+  }, [activeTab, selectedSection?.section_id]);
 
   if (!selectedClassId || !selectedSection) {
     return (
@@ -907,12 +982,7 @@ export function ClassesView({
         }}
       >
         {loadingDetail ? (
-          <Stack
-            direction="row"
-            spacing={1}
-            alignItems="center"
-            sx={{ py: 3 }}
-          >
+          <Stack direction="row" spacing={1} alignItems="center" sx={{ py: 3 }}>
             <CircularProgress size={22} />
             <Typography variant="body2">Loading class details…</Typography>
           </Stack>
@@ -932,6 +1002,69 @@ export function ClassesView({
     );
   }
 
+  const saveUnitsListState = () => {
+    const key = unitsListStateKey(selectedSection.section_id);
+    try {
+      sessionStorage.setItem(
+        key,
+        JSON.stringify({
+          scrollY: window.scrollY,
+          at: Date.now(),
+          from: `${location.pathname}${location.search}`,
+        })
+      );
+    } catch (_) {}
+  };
+
+  const goCreatePlan = () => {
+    saveUnitsListState();
+    navigate(
+      `/teacher/units/${encodeURIComponent(selectedSection.section_id)}/new`,
+      {
+        state: {
+          returnTo: `${location.pathname}${location.search}`,
+          returnScrollKey: unitsListStateKey(selectedSection.section_id),
+        },
+      }
+    );
+  };
+
+  const goEditPlan = (unitId) => {
+    saveUnitsListState();
+    navigate(
+      `/teacher/units/${encodeURIComponent(
+        selectedSection.section_id
+      )}/${encodeURIComponent(unitId)}`,
+      {
+        state: {
+          returnTo: `${location.pathname}${location.search}`,
+          returnScrollKey: unitsListStateKey(selectedSection.section_id),
+        },
+      }
+    );
+  };
+
+  const openUnitPdf = async (unitId) => {
+    if (!unitId) return;
+    if (pdfBusyUnitId) return;
+
+    setPdfBusyUnitId(unitId);
+
+    try {
+      await openPdfAuthenticated(auth, unitId);
+    } catch (e) {
+      console.error("[View PDF] Failed to open unit PDF", e);
+
+      // ✅ HARD FIX: do NOT open the edit-page fallback
+      const msg =
+        e?.message ||
+        "Failed to open PDF. Please try again (or regenerate the PDF).";
+      alert(msg);
+    } finally {
+      setPdfBusyUnitId(null);
+    }
+  };
+
   return (
     <Paper
       elevation={3}
@@ -942,7 +1075,6 @@ export function ClassesView({
         border: "1px solid rgba(226,232,240,0.9)",
       }}
     >
-      {/* Header */}
       <Stack
         direction={{ xs: "column", md: "row" }}
         spacing={2}
@@ -965,6 +1097,7 @@ export function ClassesView({
           >
             <ClassIcon />
           </Box>
+
           <Box>
             <Typography variant="h6" sx={{ fontWeight: 600 }}>
               {selectedSection.subject_name
@@ -988,12 +1121,7 @@ export function ClassesView({
           </Box>
         </Stack>
 
-        <Stack
-          direction="row"
-          spacing={1}
-          flexWrap="wrap"
-          alignItems="center"
-        >
+        <Stack direction="row" spacing={1} flexWrap="wrap" alignItems="center">
           <Chip
             label={`Today: ${attendanceDate || ""}`}
             size="small"
@@ -1002,16 +1130,14 @@ export function ClassesView({
         </Stack>
       </Stack>
 
-      {/* Card menu */}
       <Box
         sx={{
           display: "grid",
-          gridTemplateColumns: { xs: "1fr", md: "repeat(3, minmax(0, 1fr))" },
+          gridTemplateColumns: { xs: "1fr", md: "repeat(4, minmax(0, 1fr))" },
           gap: 2,
           mb: 3,
         }}
       >
-        {/* Overview / Highlights */}
         <Paper
           elevation={0}
           sx={{
@@ -1020,9 +1146,7 @@ export function ClassesView({
             border: (theme) => `1px solid ${theme.palette.divider}`,
             cursor: "pointer",
             bgcolor: activeTab === "overview" ? "grey.50" : "background.paper",
-            "&:hover": {
-              boxShadow: 2,
-            },
+            "&:hover": { boxShadow: 2 },
           }}
           onClick={() => setActiveTab("overview")}
         >
@@ -1048,13 +1172,12 @@ export function ClassesView({
               <Typography
                 sx={{ fontSize: 12, color: "text.secondary", mt: 0.5 }}
               >
-                See upcoming tasks and quick highlights for this class.
+                Quick highlights and upcoming tasks.
               </Typography>
             </Box>
           </Stack>
         </Paper>
 
-        {/* Units */}
         <Paper
           elevation={0}
           sx={{
@@ -1063,11 +1186,12 @@ export function ClassesView({
             border: (theme) => `1px solid ${theme.palette.divider}`,
             cursor: "pointer",
             bgcolor: activeTab === "units" ? "grey.50" : "background.paper",
-            "&:hover": {
-              boxShadow: 2,
-            },
+            "&:hover": { boxShadow: 2 },
           }}
-          onClick={() => setActiveTab("units")}
+          onClick={() => {
+            setActiveTab("units");
+            if (onGoToUnits) onGoToUnits();
+          }}
         >
           <Stack direction="row" spacing={1.5} alignItems="flex-start">
             <Box
@@ -1086,18 +1210,17 @@ export function ClassesView({
             </Box>
             <Box>
               <Typography sx={{ fontWeight: 600, fontSize: 14 }}>
-                Units & Planning
+                Unit Planning
               </Typography>
               <Typography
                 sx={{ fontSize: 12, color: "text.secondary", mt: 0.5 }}
               >
-                Browse units for this class and prepare your teaching.
+                Create and manage unit plans.
               </Typography>
             </Box>
           </Stack>
         </Paper>
 
-        {/* Attendance (navigates to full page) */}
         <Paper
           elevation={0}
           sx={{
@@ -1106,9 +1229,7 @@ export function ClassesView({
             border: (theme) => `1px solid ${theme.palette.divider}`,
             cursor: "pointer",
             bgcolor: "background.paper",
-            "&:hover": {
-              boxShadow: 2,
-            },
+            "&:hover": { boxShadow: 2 },
           }}
           onClick={() => onGoToAttendance && onGoToAttendance()}
         >
@@ -1134,77 +1255,87 @@ export function ClassesView({
               <Typography
                 sx={{ fontSize: 12, color: "text.secondary", mt: 0.5 }}
               >
-                Open the dedicated attendance page for this class.
+                Open the attendance page.
+              </Typography>
+            </Box>
+          </Stack>
+        </Paper>
+
+        <Paper
+          elevation={0}
+          sx={{
+            p: 2,
+            borderRadius: 2,
+            border: (theme) => `1px solid ${theme.palette.divider}`,
+            cursor: "pointer",
+            bgcolor: "background.paper",
+            "&:hover": { boxShadow: 2 },
+          }}
+          onClick={() => onGoToGradebook && onGoToGradebook()}
+        >
+          <Stack direction="row" spacing={1.5} alignItems="flex-start">
+            <Box
+              sx={{
+                width: 32,
+                height: 32,
+                borderRadius: 1.5,
+                bgcolor: "warning.light",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                color: "warning.contrastText",
+              }}
+            >
+              <GradeIcon fontSize="small" />
+            </Box>
+            <Box>
+              <Typography sx={{ fontWeight: 600, fontSize: 14 }}>
+                Gradebook
+              </Typography>
+              <Typography
+                sx={{ fontSize: 12, color: "text.secondary", mt: 0.5 }}
+              >
+                Coming next (tasks & grades).
               </Typography>
             </Box>
           </Stack>
         </Paper>
       </Box>
 
-      {/* Tab content */}
-      {activeTab === "overview" && (
-        <Box>
-          <Typography
-            variant="subtitle2"
-            sx={{ fontWeight: 600, mb: 1.5, fontSize: 13 }}
-          >
-            Upcoming tasks (sample)
-          </Typography>
-
-          {(!tasks || tasks.length === 0) && (
-            <Typography
-              variant="body2"
-              sx={{ color: "text.secondary", fontSize: 13 }}
-            >
-              No upcoming tasks have been added yet.
-            </Typography>
-          )}
-
-          {tasks &&
-            tasks.slice(0, 4).map((task, index) => (
-              <Paper
-                key={index}
-                elevation={0}
-                sx={{
-                  p: 1.5,
-                  mb: 1.5,
-                  borderRadius: 2,
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  borderLeft: `4px solid ${task.color}`,
-                  background: "linear-gradient(135deg,#fff,#f9fafb)",
-                }}
-              >
-                <Box>
-                  <Typography sx={{ fontWeight: 600, fontSize: 14 }}>
-                    {task.title}
-                  </Typography>
-                  <Typography
-                    sx={{ fontSize: 12, color: "text.secondary" }}
-                  >
-                    Due: {task.date}
-                  </Typography>
-                </Box>
-                <Chip
-                  label="Preview only"
-                  size="small"
-                  variant="outlined"
-                  sx={{ borderRadius: 999, fontSize: 11 }}
-                />
-              </Paper>
-            ))}
-        </Box>
-      )}
-
       {activeTab === "units" && (
         <Box sx={{ mt: 1 }}>
-          <Typography
-            variant="subtitle2"
-            sx={{ fontWeight: 600, mb: 1.5, fontSize: 13 }}
+          <Stack
+            direction={{ xs: "column", sm: "row" }}
+            justifyContent="space-between"
+            alignItems={{ xs: "flex-start", sm: "center" }}
+            spacing={1.5}
+            sx={{ mb: 1.5 }}
           >
-            Units for this class
-          </Typography>
+            <Box>
+              <Typography
+                variant="subtitle2"
+                sx={{ fontWeight: 700, fontSize: 13 }}
+              >
+                Unit Planning
+              </Typography>
+              <Typography
+                variant="body2"
+                sx={{ color: "text.secondary", fontSize: 13 }}
+              >
+                Create ManageBac-style unit plans tied to SUPERADMIN
+                standards/strands.
+              </Typography>
+            </Box>
+
+            <Button
+              variant="contained"
+              startIcon={<AddIcon />}
+              sx={{ borderRadius: 999, textTransform: "none" }}
+              onClick={goCreatePlan}
+            >
+              Create Unit Plan
+            </Button>
+          </Stack>
 
           {unitsLoading && (
             <Box
@@ -1217,7 +1348,7 @@ export function ClassesView({
               }}
             >
               <CircularProgress size={20} />
-              <Typography variant="body2">Loading units…</Typography>
+              <Typography variant="body2">Loading unit plans…</Typography>
             </Box>
           )}
 
@@ -1232,7 +1363,7 @@ export function ClassesView({
               variant="body2"
               sx={{ color: "text.secondary", fontSize: 13 }}
             >
-              No units created for this class yet.
+              No unit plans created yet. Click <strong>Create Unit Plan</strong>.
             </Typography>
           )}
 
@@ -1248,53 +1379,103 @@ export function ClassesView({
             >
               <TableHead>
                 <TableRow>
-                  <TableCell sx={{ fontWeight: 600, fontSize: 13 }}>
+                  <TableCell sx={{ fontWeight: 700, fontSize: 13 }}>
                     Unit Title
                   </TableCell>
-                  <TableCell sx={{ fontWeight: 600, fontSize: 13 }}>
+                  <TableCell sx={{ fontWeight: 700, fontSize: 13 }}>
                     Academic Year
                   </TableCell>
-                  <TableCell sx={{ fontWeight: 600, fontSize: 13 }}>
+                  <TableCell sx={{ fontWeight: 700, fontSize: 13 }}>
                     Term
                   </TableCell>
-                  <TableCell sx={{ fontWeight: 600, fontSize: 13 }}>
-                    Created
+                  <TableCell sx={{ fontWeight: 700, fontSize: 13 }}>
+                    Dates
+                  </TableCell>
+                  <TableCell sx={{ fontWeight: 700, fontSize: 13, width: 260 }}>
+                    Actions
                   </TableCell>
                 </TableRow>
               </TableHead>
+
               <TableBody>
-                {units.map((u) => (
-                  <TableRow key={u.unit_id} hover>
-                    <TableCell sx={{ fontSize: 13 }}>
-                      {u.title || "Untitled unit"}
-                    </TableCell>
-                    <TableCell sx={{ fontSize: 13 }}>
-                      {u.academic_year ||
-                        selectedSection.academic_year ||
-                        "—"}
-                    </TableCell>
-                    <TableCell sx={{ fontSize: 13 }}>
-                      {u.term_number ? `Term ${u.term_number}` : "—"}
-                    </TableCell>
-                    <TableCell sx={{ fontSize: 13 }}>
-                      {u.created_at
-                        ? new Date(u.created_at).toLocaleDateString()
-                        : "—"}
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {units.map((u) => {
+                  const busy = pdfBusyUnitId === u.unit_id;
+                  return (
+                    <TableRow key={u.unit_id} hover>
+                      <TableCell sx={{ fontSize: 13 }}>
+                        <Typography sx={{ fontWeight: 700, fontSize: 13 }}>
+                          {u.title || "Untitled unit"}
+                        </Typography>
+                      </TableCell>
+
+                      <TableCell sx={{ fontSize: 13 }}>
+                        {u.academic_year ||
+                          selectedSection.academic_year ||
+                          "—"}
+                      </TableCell>
+
+                      <TableCell sx={{ fontSize: 13 }}>
+                        {u.term_number ? `Term ${u.term_number}` : "—"}
+                      </TableCell>
+
+                      <TableCell sx={{ fontSize: 13 }}>
+                        {u.start_date ? String(u.start_date).slice(0, 10) : "—"}{" "}
+                        {u.end_date
+                          ? `→ ${String(u.end_date).slice(0, 10)}`
+                          : ""}
+                      </TableCell>
+
+                      <TableCell>
+                        <Stack direction="row" spacing={1}>
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            startIcon={<EditIcon />}
+                            sx={{ borderRadius: 999, textTransform: "none" }}
+                            onClick={() => goEditPlan(u.unit_id)}
+                            disabled={busy}
+                          >
+                            Edit
+                          </Button>
+
+                          <Button
+                            size="small"
+                            variant="contained"
+                            sx={{ borderRadius: 999, textTransform: "none" }}
+                            onClick={() => openUnitPdf(u.unit_id)}
+                            disabled={busy}
+                          >
+                            {busy ? "Opening…" : "View PDF"}
+                          </Button>
+                        </Stack>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
           )}
+
+          {onUnitsChanged ? (
+            <Button
+              variant="text"
+              size="small"
+              sx={{ mt: 1.5, textTransform: "none" }}
+              onClick={() => onUnitsChanged()}
+            >
+              Refresh unit list
+            </Button>
+          ) : null}
         </Box>
       )}
     </Paper>
   );
 }
 
-/**
- * Full teacher timetable view
- */
+/* =========================
+   TIMETABLE VIEW
+   ========================= */
+
 export function TimetableView({
   loading,
   error,
@@ -1336,6 +1517,7 @@ export function TimetableView({
             {termNumber ? ` • Term ${termNumber}` : ""}
           </Typography>
         </Box>
+
         <Button
           size="small"
           variant="outlined"
@@ -1361,11 +1543,7 @@ export function TimetableView({
         </Box>
       )}
 
-      {!loading && error && (
-        <Typography color="error" variant="body2">
-          {error}
-        </Typography>
-      )}
+      {!loading && error && <Typography color="error">{error}</Typography>}
 
       {!loading && !error && !hasSlots && (
         <Typography variant="body2" sx={{ color: "text.secondary" }}>
@@ -1384,9 +1562,10 @@ export function TimetableView({
   );
 }
 
-/**
- * Dedicated attendance page for a selected class
- */
+/* =========================
+   ATTENDANCE VIEW
+   ========================= */
+
 export function AttendanceView({
   selectedClassId,
   classDetail,
@@ -1421,9 +1600,7 @@ export function AttendanceView({
               sx={{ py: 3 }}
             >
               <CircularProgress size={22} />
-              <Typography variant="body2">
-                Loading class details…
-              </Typography>
+              <Typography variant="body2">Loading class details…</Typography>
             </Stack>
           ) : detailError ? (
             <Typography color="error" variant="body2">
@@ -1435,7 +1612,7 @@ export function AttendanceView({
               sx={{ color: "text.secondary", fontSize: 13 }}
             >
               Select a class from the sidebar, then choose{" "}
-              <strong>Attendance</strong> to mark attendance.
+              <strong>Attendance</strong>.
             </Typography>
           )}
         </>
@@ -1463,6 +1640,7 @@ export function AttendanceView({
               >
                 <FactCheckIcon />
               </Box>
+
               <Box>
                 <Typography variant="h6" sx={{ fontWeight: 600 }}>
                   Attendance •{" "}
@@ -1503,6 +1681,106 @@ export function AttendanceView({
             error={attendanceError}
             onSave={onSaveAttendance}
           />
+        </>
+      )}
+    </Paper>
+  );
+}
+
+/* =========================
+   GRADEBOOK PLACEHOLDER
+   ========================= */
+
+export function GradebookView({
+  selectedClassId,
+  classDetail,
+  loadingDetail,
+  detailError,
+}) {
+  const selectedSection = classDetail?.section || null;
+
+  return (
+    <Paper
+      elevation={3}
+      sx={{
+        p: 3,
+        borderRadius: 3,
+        backgroundColor: "#ffffff",
+        border: "1px solid rgba(226,232,240,0.9)",
+      }}
+    >
+      {!selectedClassId || !selectedSection ? (
+        <>
+          {loadingDetail ? (
+            <Stack
+              direction="row"
+              spacing={1}
+              alignItems="center"
+              sx={{ py: 3 }}
+            >
+              <CircularProgress size={22} />
+              <Typography variant="body2">Loading class details…</Typography>
+            </Stack>
+          ) : detailError ? (
+            <Typography color="error" variant="body2">
+              {detailError}
+            </Typography>
+          ) : (
+            <Typography
+              variant="body2"
+              sx={{ color: "text.secondary", fontSize: 13 }}
+            >
+              Select a class, then open <strong>Gradebook</strong>.
+            </Typography>
+          )}
+        </>
+      ) : (
+        <>
+          <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 2 }}>
+            <Box
+              sx={{
+                width: 40,
+                height: 40,
+                borderRadius: 2,
+                bgcolor: "warning.light",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                color: "warning.contrastText",
+              }}
+            >
+              <GradeIcon />
+            </Box>
+            <Box>
+              <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                Gradebook • {selectedSection.class_name}
+              </Typography>
+              <Typography
+                variant="body2"
+                sx={{ color: "text.secondary", fontSize: 13 }}
+              >
+                This will be wired after Tasks/Assessments are tied to
+                Standards/Strands + Grades.
+              </Typography>
+            </Box>
+          </Stack>
+
+          <Paper
+            elevation={0}
+            sx={{ p: 2, borderRadius: 2, bgcolor: "grey.50" }}
+          >
+            <Typography sx={{ fontWeight: 700, mb: 0.5 }}>
+              Next wiring (when we build it)
+            </Typography>
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+              - Create assessment tasks (Tasks table) per unit
+              <br />
+              - Link tasks to standards/strands (task_standards join table)
+              <br />
+              - Record grades (Grades table) per task per student
+              <br />- Display summary by student and by standard
+            </Typography>
+          </Paper>
         </>
       )}
     </Paper>

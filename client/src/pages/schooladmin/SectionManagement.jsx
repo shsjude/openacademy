@@ -2,6 +2,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useAuth } from "react-oidc-context";
 import { useNavigate } from "react-router-dom";
+import AutoStoriesIcon from "@mui/icons-material/AutoStories";
 
 import {
   AppBar,
@@ -88,9 +89,7 @@ const DEFAULT_BLOCK_TIMES = {
 
 // Helper: does a block exist in the array?
 function hasBlock(blocks, day, block) {
-  return blocks.some(
-    (b) => b.day_of_week === day && b.block_number === block
-  );
+  return blocks.some((b) => b.day_of_week === day && b.block_number === block);
 }
 
 // Helper: toggle block in an array
@@ -111,7 +110,10 @@ export default function SectionManagement() {
   const appUser = stored ? JSON.parse(stored) : null;
   const fullName = appUser?.full_name || "School Admin";
   const school =
-    appUser?.school || appUser?.tenant_name || appUser?.tenant_code || "My School";
+    appUser?.school ||
+    appUser?.tenant_name ||
+    appUser?.tenant_code ||
+    "My School";
   const avatarUrl = appUser?.avatar_url || "";
 
   const [sections, setSections] = useState([]);
@@ -215,6 +217,12 @@ export default function SectionManagement() {
     return grid;
   }, [teacherTimetable]);
 
+  // ✅ FIX: must be inside component (needs navigate)
+  const handleOpenOverview = (section) => {
+    if (!section?.section_id) return;
+    navigate(`/schooladmin/sections/${section.section_id}/overview`);
+  };
+
   // -------- LOAD TEACHERS ----------
   useEffect(() => {
     if (!auth.isAuthenticated || !auth.user) return;
@@ -258,7 +266,6 @@ export default function SectionManagement() {
       try {
         const token = auth.user.id_token;
 
-        // Adjust this endpoint if your backend exposes a different one for schooladmin
         const res = await fetch(`${API_BASE}/schooladmin/global-subjects`, {
           headers: { Authorization: `Bearer ${token}` },
         });
@@ -787,21 +794,13 @@ export default function SectionManagement() {
         </Paper>
 
         {error && (
-          <Alert
-            severity="error"
-            sx={{ mb: 2 }}
-            onClose={() => setError("")}
-          >
+          <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>
             {error}
           </Alert>
         )}
 
         {info && (
-          <Alert
-            severity="success"
-            sx={{ mb: 2 }}
-            onClose={() => setInfo("")}
-          >
+          <Alert severity="success" sx={{ mb: 2 }} onClose={() => setInfo("")}>
             {info}
           </Alert>
         )}
@@ -819,7 +818,6 @@ export default function SectionManagement() {
             spacing={2}
             alignItems={{ xs: "stretch", md: "center" }}
           >
-            {/* School info instead of tenant selector */}
             <Box sx={{ minWidth: 260 }}>
               <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
                 School
@@ -886,6 +884,7 @@ export default function SectionManagement() {
                       <TableCell align="right">Actions</TableCell>
                     </TableRow>
                   </TableHead>
+
                   <TableBody>
                     {sections.map((sec) => (
                       <TableRow key={sec.section_id} hover>
@@ -893,6 +892,7 @@ export default function SectionManagement() {
                         <TableCell>{sec.class_name || "-"}</TableCell>
                         <TableCell>{sec.subject_name || "-"}</TableCell>
                         <TableCell>{sec.year_level || "-"}</TableCell>
+
                         <TableCell>
                           {sec.teacher_name ? (
                             <Button
@@ -908,15 +908,28 @@ export default function SectionManagement() {
                             "-"
                           )}
                         </TableCell>
+
                         <TableCell align="right">
                           {sec.student_count || 0}
                         </TableCell>
+
                         <TableCell align="right">
                           <Stack
                             direction="row"
                             spacing={1}
                             justifyContent="flex-end"
                           >
+                            {/* ✅ FIX: Overview action belongs per-row (sec is defined here) */}
+                            <Tooltip title="Units & Tasks overview">
+                              <IconButton
+                                size="small"
+                                color="primary"
+                                onClick={() => handleOpenOverview(sec)}
+                              >
+                                <AutoStoriesIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+
                             <Tooltip title="Edit timetable blocks">
                               <IconButton
                                 size="small"
@@ -1033,9 +1046,8 @@ export default function SectionManagement() {
                 value={newSubjectId}
                 onChange={handleSubjectChange}
                 renderValue={(selected) => {
-                  if (!selected) {
+                  if (!selected)
                     return "Homeroom (no subject, just class group)";
-                  }
                   const subj = globalSubjects.find(
                     (s) => String(s.subject_id) === String(selected)
                   );
@@ -1149,13 +1161,7 @@ export default function SectionManagement() {
                 </Stack>
               </Box>
 
-              <Box
-                sx={{
-                  maxHeight: 260,
-                  overflowY: "auto",
-                  pr: 1,
-                }}
-              >
+              <Box sx={{ maxHeight: 260, overflowY: "auto", pr: 1 }}>
                 <Stack spacing={1.5}>
                   {DAYS_OF_WEEK.map((day) => (
                     <Box key={day.value}>
@@ -1169,6 +1175,7 @@ export default function SectionManagement() {
                       >
                         {day.label}
                       </Typography>
+
                       <Stack direction="row" spacing={1} flexWrap="wrap">
                         {BLOCK_NUMBERS.map((block) => {
                           const selected = hasBlock(
@@ -1191,6 +1198,7 @@ export default function SectionManagement() {
                               sx={{ mb: 0.5 }}
                             />
                           );
+
                           return timeLabel ? (
                             <Tooltip
                               key={block}
@@ -1212,6 +1220,7 @@ export default function SectionManagement() {
             </Box>
           </Stack>
         </DialogContent>
+
         <DialogActions>
           <Button onClick={() => setAddOpen(false)}>Cancel</Button>
           <Button
@@ -1263,6 +1272,7 @@ export default function SectionManagement() {
         <DialogTitle>
           Timetable for {timetableTarget?.code || "Section"}
         </DialogTitle>
+
         <DialogContent dividers>
           {loadingTimetable ? (
             <Box sx={{ textAlign: "center", py: 3 }}>
@@ -1305,11 +1315,7 @@ export default function SectionManagement() {
                 </Stack>
               </Box>
 
-              <Stack
-                direction="row"
-                justifyContent="flex-end"
-                sx={{ mb: 1 }}
-              >
+              <Stack direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>
                 <Button
                   size="small"
                   onClick={() => setTimetableBlocks([])}
@@ -1319,13 +1325,7 @@ export default function SectionManagement() {
                 </Button>
               </Stack>
 
-              <Box
-                sx={{
-                  maxHeight: 320,
-                  overflowY: "auto",
-                  pr: 1,
-                }}
-              >
+              <Box sx={{ maxHeight: 320, overflowY: "auto", pr: 1 }}>
                 <Stack spacing={1.5}>
                   {DAYS_OF_WEEK.map((day) => (
                     <Box key={day.value}>
@@ -1339,6 +1339,7 @@ export default function SectionManagement() {
                       >
                         {day.label}
                       </Typography>
+
                       <Stack direction="row" spacing={1} flexWrap="wrap">
                         {BLOCK_NUMBERS.map((block) => {
                           const selected = hasBlock(
@@ -1361,6 +1362,7 @@ export default function SectionManagement() {
                               sx={{ mb: 0.5 }}
                             />
                           );
+
                           return timeLabel ? (
                             <Tooltip
                               key={block}
@@ -1382,6 +1384,7 @@ export default function SectionManagement() {
             </Stack>
           )}
         </DialogContent>
+
         <DialogActions>
           <Button
             onClick={() => setTimetableDialogOpen(false)}
@@ -1415,6 +1418,7 @@ export default function SectionManagement() {
               }`
             : "Teacher Timetables"}
         </DialogTitle>
+
         <DialogContent dividers>
           {teacherTimetableLoading ? (
             <Box sx={{ textAlign: "center", py: 3 }}>
@@ -1479,6 +1483,7 @@ export default function SectionManagement() {
                       Period
                     </Typography>
                   </Box>
+
                   {DAYS_OF_WEEK.map((day, index) => (
                     <Box
                       key={day.value}
@@ -1487,8 +1492,7 @@ export default function SectionManagement() {
                         borderRight:
                           index === DAYS_OF_WEEK.length - 1
                             ? "none"
-                            : (theme) =>
-                                `1px solid ${theme.palette.divider}`,
+                            : (theme) => `1px solid ${theme.palette.divider}`,
                       }}
                     >
                       <Typography variant="caption" sx={{ fontWeight: 600 }}>
@@ -1554,21 +1558,17 @@ export default function SectionManagement() {
                               lesson.section_code;
 
                             const line2Parts = [];
-                            if (lesson.section_code) {
+                            if (lesson.section_code)
                               line2Parts.push(lesson.section_code);
-                            }
-                            if (lesson.class_name) {
+                            if (lesson.class_name)
                               line2Parts.push(lesson.class_name);
-                            }
                             const line2 = line2Parts.join(" • ");
 
                             const line3Parts = [];
-                            if (lesson.year_level) {
+                            if (lesson.year_level)
                               line3Parts.push(lesson.year_level);
-                            }
-                            if (lesson.subject_code) {
+                            if (lesson.subject_code)
                               line3Parts.push(lesson.subject_code);
-                            }
                             const line3 = line3Parts.join(" • ");
 
                             return (
@@ -1579,8 +1579,7 @@ export default function SectionManagement() {
                                   p: 1,
                                   mb: 0.75,
                                   borderRadius: 1.5,
-                                  bgcolor: (theme) =>
-                                    theme.palette.grey[100],
+                                  bgcolor: (theme) => theme.palette.grey[100],
                                   border: (theme) =>
                                     `1px solid ${theme.palette.grey[300]}`,
                                   display: "flex",
@@ -1596,10 +1595,7 @@ export default function SectionManagement() {
                                   {subjectLabel}
                                 </Typography>
                                 {line2 && (
-                                  <Typography
-                                    variant="caption"
-                                    display="block"
-                                  >
+                                  <Typography variant="caption" display="block">
                                     {line2}
                                   </Typography>
                                 )}
@@ -1624,6 +1620,7 @@ export default function SectionManagement() {
             </Box>
           )}
         </DialogContent>
+
         <DialogActions>
           <Button onClick={() => setTeacherTimetableOpen(false)}>Close</Button>
         </DialogActions>

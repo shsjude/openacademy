@@ -1,4 +1,9 @@
-//C:\Users\otunb\openacademy\client\src\router\AppRouter.jsx
+// AppRouter.jsx (FULL FIX INTEGRATION)
+// ✅ Fix schooladmin edit route mismatch:
+// - Edit page must be /schooladmin/units/:unitId
+// - Keep nested /schooladmin/* to prevent route misses
+// - Add loud logging for route hits if needed
+
 import React from "react";
 import {
   BrowserRouter,
@@ -13,6 +18,9 @@ import { useAuth } from "react-oidc-context";
 import Login from "../pages/Login";
 import TeacherDashboard from "../pages/teacher/TeacherDashboard";
 import GuardianDashboard from "../pages/guardian/GuardianDashboard";
+
+// TEACHER Unit Planning page
+import TeacherUnitPlanPage from "../pages/teacher/TeacherUnitPlanPage";
 
 // SUPERADMIN
 import SuperAdminDashboard from "../pages/superadmin/SuperAdminDashboard";
@@ -29,8 +37,10 @@ import SchoolAdminUserManagement from "../pages/schooladmin/UserManagement";
 import SchoolAdminUserProfile from "../pages/schooladmin/UserProfile";
 import SchoolAdminSectionManagement from "../pages/schooladmin/SectionManagement";
 import SchoolAdminSectionStudents from "../pages/schooladmin/SectionStudents";
-import SchoolAdminStudentProfile from "../pages/schooladmin/StudentProfile"; // 👈 NEW
-import SchoolAdminCalendar from "../pages/schooladmin/SchoolAdminCalendar"; // 👈 NEW
+import SchoolAdminStudentProfile from "../pages/schooladmin/StudentProfile";
+import SchoolAdminCalendar from "../pages/schooladmin/SchoolAdminCalendar";
+import SchoolAdminUnitPlanPage from "../pages/schooladmin/SchoolAdminUnitPlanPage";
+import SchoolAdminSectionOverview from "../pages/schooladmin/SectionOverview";
 
 // Guards
 import RequireSuperAdmin from "../auth/RequireSuperAdmin";
@@ -49,7 +59,10 @@ function CallbackPage() {
       if (auth.isLoading || !auth.isAuthenticated) return;
 
       try {
-        const token = auth.user.id_token;
+        const token = auth.user?.id_token;
+
+        console.log("[CallbackPage] auth.isAuthenticated =", auth.isAuthenticated);
+        console.log("[CallbackPage] token present =", !!token);
 
         const res = await fetch("http://localhost:3001/auth/resolve-user", {
           method: "POST",
@@ -62,17 +75,15 @@ function CallbackPage() {
         const data = await res.json();
 
         if (!res.ok) {
-          console.error("resolve-user error:", data);
+          console.error("[CallbackPage] resolve-user error:", data);
           return;
         }
 
-        // Persist app-level user info (role, tenant, dashboard, etc.)
         localStorage.setItem("app_user", JSON.stringify(data));
-
-        // Example values: "/superadmin/dashboard", "/schooladmin/dashboard", "/teacher/dashboard", etc.
+        console.log("[CallbackPage] dashboard =", data.dashboard);
         navigate(data.dashboard, { replace: true });
       } catch (err) {
-        console.error("Callback error:", err);
+        console.error("[CallbackPage] error:", err);
       }
     }
 
@@ -81,7 +92,6 @@ function CallbackPage() {
 
   if (auth.isLoading) return <div>Processing login...</div>;
   if (auth.error) return <div>Error: {auth.error.message}</div>;
-
   return <div>Finishing login...</div>;
 }
 
@@ -94,7 +104,7 @@ export default function AppRouter() {
         <Route path="/login" element={<Login />} />
         <Route path="/callback" element={<CallbackPage />} />
 
-        {/* SUPERADMIN AREA (multi-page, using layout + nested routes) */}
+        {/* SUPERADMIN AREA */}
         <Route
           path="/superadmin/*"
           element={
@@ -103,102 +113,27 @@ export default function AppRouter() {
             </RequireSuperAdmin>
           }
         >
-          {/* /superadmin -> dashboard */}
           <Route index element={<SuperAdminDashboard />} />
           <Route path="dashboard" element={<SuperAdminDashboard />} />
           <Route path="schools" element={<ManageSchools />} />
           <Route path="users" element={<UserManagement />} />
           <Route path="sections" element={<SectionManagement />} />
-          <Route
-            path="sections/:sectionId/students"
-            element={<SectionStudents />}
-          />
-          <Route
-            path="students/:studentId/profile"
-            element={<StudentProfile />}
-          />
-          {/* User profile route used by UserProfile.jsx (e.g. /superadmin/users/:userId/profile?tenantId=...) */}
+          <Route path="sections/:sectionId/students" element={<SectionStudents />} />
+          <Route path="students/:studentId/profile" element={<StudentProfile />} />
           <Route path="users/:userId/profile" element={<UserProfile />} />
         </Route>
 
-        {/* SCHOOLADMIN AREA */}
-        {/* Optional: redirect /schooladmin -> /schooladmin/dashboard */}
+        {/* ✅ SCHOOLADMIN AREA */}
         <Route
-          path="/schooladmin"
+          path="/schooladmin/*"
           element={
             <RequireAppUser allowedRoles={["SCHOOLADMIN"]}>
-              <Navigate to="/schooladmin/dashboard" replace />
+              <SchoolAdminRoutes />
             </RequireAppUser>
           }
         />
 
-        <Route
-          path="/schooladmin/dashboard"
-          element={
-            <RequireAppUser allowedRoles={["SCHOOLADMIN"]}>
-              <SchoolAdminDashboard />
-            </RequireAppUser>
-          }
-        />
-
-        <Route
-          path="/schooladmin/users"
-          element={
-            <RequireAppUser allowedRoles={["SCHOOLADMIN"]}>
-              <SchoolAdminUserManagement />
-            </RequireAppUser>
-          }
-        />
-
-        <Route
-          path="/schooladmin/users/:userId/profile"
-          element={
-            <RequireAppUser allowedRoles={["SCHOOLADMIN"]}>
-              <SchoolAdminUserProfile />
-            </RequireAppUser>
-          }
-        />
-
-        {/* SCHOOLADMIN SECTIONS */}
-        <Route
-          path="/schooladmin/sections"
-          element={
-            <RequireAppUser allowedRoles={["SCHOOLADMIN"]}>
-              <SchoolAdminSectionManagement />
-            </RequireAppUser>
-          }
-        />
-
-        <Route
-          path="/schooladmin/sections/:sectionId/students"
-          element={
-            <RequireAppUser allowedRoles={["SCHOOLADMIN"]}>
-              <SchoolAdminSectionStudents />
-            </RequireAppUser>
-          }
-        />
-
-        {/* 👇 NEW SCHOOLADMIN STUDENT PROFILE ROUTE */}
-        <Route
-          path="/schooladmin/students/:studentId/profile"
-          element={
-            <RequireAppUser allowedRoles={["SCHOOLADMIN"]}>
-              <SchoolAdminStudentProfile />
-            </RequireAppUser>
-          }
-        />
-
-        {/* 👇 NEW SCHOOLADMIN CALENDAR ROUTE */}
-        <Route
-          path="/schooladmin/calendar"
-          element={
-            <RequireAppUser allowedRoles={["SCHOOLADMIN"]}>
-              <SchoolAdminCalendar />
-            </RequireAppUser>
-          }
-        />
-
-        {/* TEACHER AREA WITH SEPARATE ROUTES PER VIEW */}
+        {/* TEACHER AREA */}
         <Route
           path="/teacher/dashboard"
           element={
@@ -244,6 +179,24 @@ export default function AppRouter() {
           }
         />
 
+        {/* Teacher Unit Planning */}
+        <Route
+          path="/teacher/units/:sectionId/new"
+          element={
+            <RequireAppUser allowedRoles={["TEACHER"]}>
+              <TeacherUnitPlanPage mode="create" />
+            </RequireAppUser>
+          }
+        />
+        <Route
+          path="/teacher/units/:sectionId/:unitId"
+          element={
+            <RequireAppUser allowedRoles={["TEACHER"]}>
+              <TeacherUnitPlanPage mode="edit" />
+            </RequireAppUser>
+          }
+        />
+
         {/* GUARDIAN */}
         <Route
           path="/guardian/dashboard"
@@ -258,5 +211,34 @@ export default function AppRouter() {
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
     </BrowserRouter>
+  );
+}
+
+/**
+ * ✅ SCHOOLADMIN nested routes (correct)
+ * ✅ IMPORTANT: Unit Editor route is /schooladmin/units/:unitId
+ */
+function SchoolAdminRoutes() {
+  return (
+    <Routes>
+      <Route path="" element={<Navigate to="dashboard" replace />} />
+      <Route path="dashboard" element={<SchoolAdminDashboard />} />
+
+      <Route path="users" element={<SchoolAdminUserManagement />} />
+      <Route path="users/:userId/profile" element={<SchoolAdminUserProfile />} />
+
+      <Route path="sections" element={<SchoolAdminSectionManagement />} />
+      <Route path="sections/:sectionId/students" element={<SchoolAdminSectionStudents />} />
+      <Route path="sections/:sectionId/overview" element={<SchoolAdminSectionOverview />} />
+
+      {/* ✅ FIXED: editor route */}
+      <Route path="units/:unitId" element={<SchoolAdminUnitPlanPage />} />
+
+      <Route path="students/:studentId/profile" element={<SchoolAdminStudentProfile />} />
+      <Route path="calendar" element={<SchoolAdminCalendar />} />
+
+      {/* Unknown schooladmin path -> dashboard (NOT /login) */}
+      <Route path="*" element={<Navigate to="dashboard" replace />} />
+    </Routes>
   );
 }

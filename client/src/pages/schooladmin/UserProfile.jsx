@@ -1,7 +1,12 @@
 // src/pages/schooladmin/UserProfile.jsx
 import React, { useEffect, useState, useMemo } from "react";
 import { useAuth } from "react-oidc-context";
-import { useNavigate, useParams } from "react-router-dom";
+import {
+  useNavigate,
+  useParams,
+  useLocation,
+  useSearchParams,
+} from "react-router-dom";
 import {
   AppBar,
   Toolbar,
@@ -89,9 +94,7 @@ function buildAttendanceSummary(attendance) {
 
   attendanceSafe.forEach((a) => {
     const key = (a.status || "").toUpperCase();
-    if (counts[key] !== undefined) {
-      counts[key] += 1;
-    }
+    if (counts[key] !== undefined) counts[key] += 1;
   });
 
   const attendanceSummary = [
@@ -120,7 +123,7 @@ function formatDateOnly(value) {
   return d.toLocaleDateString();
 }
 
-// ---------- Timetable Grid ----------
+/* ---------- TIMETABLE GRID ---------- */
 
 function TimetableGrid({ items, blockTimes }) {
   const timetableByDayBlock = useMemo(() => {
@@ -171,9 +174,7 @@ function TimetableGrid({ items, blockTimes }) {
                 backgroundColor: "grey.50",
                 borderRight: (theme) => `1px solid ${theme.palette.divider}`,
                 borderBottom: (theme) => `1px solid ${theme.palette.divider}`,
-                "&:last-of-type": {
-                  borderRight: "none",
-                },
+                "&:last-of-type": { borderRight: "none" },
               }}
             >
               <Typography
@@ -186,6 +187,7 @@ function TimetableGrid({ items, blockTimes }) {
           ))}
         </TableRow>
       </TableHead>
+
       <TableBody>
         {BLOCK_NUMBERS.map((block) => {
           const timeLabel = blockTimes?.[block] || "";
@@ -211,6 +213,7 @@ function TimetableGrid({ items, blockTimes }) {
                   </Typography>
                 )}
               </TableCell>
+
               {DAYS_OF_WEEK.map((day) => {
                 const cellItems =
                   (timetableByDayBlock[day.value] || {})[block] || [];
@@ -224,9 +227,7 @@ function TimetableGrid({ items, blockTimes }) {
                         `1px solid ${theme.palette.divider}`,
                       borderBottom: (theme) =>
                         `1px solid ${theme.palette.divider}`,
-                      "&:last-of-type": {
-                        borderRight: "none",
-                      },
+                      "&:last-of-type": { borderRight: "none" },
                     }}
                   >
                     {cellItems.length === 0 ? (
@@ -286,11 +287,12 @@ function TimetableGrid({ items, blockTimes }) {
   );
 }
 
-// --------------------------------------------------------------------
+/* ---------- MAIN PAGE ---------- */
 
 export default function SchoolAdminUserProfile() {
   const auth = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { userId } = useParams();
 
   const [profile, setProfile] = useState(null);
@@ -313,8 +315,16 @@ export default function SchoolAdminUserProfile() {
     return DEFAULT_BLOCK_TIMES;
   });
 
-  const stored = localStorage.getItem("app_user");
-  const appUser = stored ? JSON.parse(stored) : null;
+  const appUser = useMemo(() => {
+    try {
+      if (typeof window === "undefined") return null;
+      const stored = localStorage.getItem("app_user");
+      return stored ? JSON.parse(stored) : null;
+    } catch (e) {
+      return null;
+    }
+  }, []);
+
   const fullName = appUser?.full_name || "School Admin";
   const school = appUser?.school || appUser?.tenant_name || "My School";
   const avatarUrl = appUser?.avatar_url || "";
@@ -333,7 +343,8 @@ export default function SchoolAdminUserProfile() {
         const res = await fetch(url, {
           headers: { Authorization: `Bearer ${token}` },
         });
-        const data = await res.json();
+
+        const data = await res.json().catch(() => ({}));
 
         if (!res.ok) {
           throw new Error(data.error || "Failed to load profile");
@@ -380,7 +391,26 @@ export default function SchoolAdminUserProfile() {
   };
 
   const handleBack = () => {
-    navigate("/schooladmin/users");
+    // Keep list state (role/page/search/year) if coming from UserManagement
+    const from = searchParams.get("from") || "";
+    if (from) {
+      navigate(from);
+      return;
+    }
+
+    const role = searchParams.get("role");
+    const page = searchParams.get("page");
+    const search = searchParams.get("search");
+    const year = searchParams.get("year");
+
+    const sp = new URLSearchParams();
+    if (role) sp.set("role", role);
+    if (page) sp.set("page", page);
+    if (search) sp.set("search", search);
+    if (year) sp.set("year", year);
+
+    const qs = sp.toString();
+    navigate(qs ? `/schooladmin/users?${qs}` : "/schooladmin/users");
   };
 
   if (loading) {
@@ -494,7 +524,7 @@ export default function SchoolAdminUserProfile() {
   }
 
   const { user, role } = profile;
-  const roleUpper = (role || user.role || "").toUpperCase();
+  const roleUpper = (role || user?.role || "").toUpperCase();
 
   const isStudent = roleUpper === "STUDENT";
   const isGuardian = roleUpper === "GUARDIAN";
@@ -616,21 +646,21 @@ export default function SchoolAdminUserProfile() {
           >
             <Stack direction="row" spacing={2} alignItems="center">
               <Avatar
-                src={user.avatar_url || undefined}
+                src={user?.avatar_url || undefined}
                 sx={{ width: 72, height: 72 }}
               >
-                {!user.avatar_url && user.full_name
+                {!user?.avatar_url && user?.full_name
                   ? user.full_name.charAt(0)
                   : null}
               </Avatar>
               <Box>
                 <Typography variant="h5" sx={{ mb: 0.5 }}>
-                  {user.full_name || user.email}
+                  {user?.full_name || user?.email || "-"}
                 </Typography>
                 <Stack direction="row" spacing={1} alignItems="center">
                   <Chip
                     size="small"
-                    label={roleUpper}
+                    label={roleUpper || "-"}
                     color={
                       isStudent
                         ? "primary"
@@ -644,17 +674,17 @@ export default function SchoolAdminUserProfile() {
                   />
                   <Chip
                     size="small"
-                    label={user.is_active ? "Active" : "Inactive"}
-                    color={user.is_active ? "success" : "default"}
+                    label={user?.is_active ? "Active" : "Inactive"}
+                    color={user?.is_active ? "success" : "default"}
                     variant="outlined"
                   />
                 </Stack>
                 <Typography variant="body2" sx={{ mt: 0.5, opacity: 0.8 }}>
-                  {user.email}
+                  {user?.email || "-"}
                 </Typography>
                 <Typography variant="caption" sx={{ opacity: 0.7 }}>
                   Joined:{" "}
-                  {user.created_at
+                  {user?.created_at
                     ? new Date(user.created_at).toLocaleString()
                     : "-"}
                 </Typography>
@@ -681,24 +711,19 @@ export default function SchoolAdminUserProfile() {
             blockTimes={blockTimes}
           />
         )}
+
         {!isStudent && !isGuardian && !isTeacher && (
-          <Paper
-            elevation={2}
-            sx={{
-              p: 3,
-              borderRadius: 3,
-            }}
-          >
+          <Paper elevation={2} sx={{ p: 3, borderRadius: 3 }}>
             <Typography variant="h6" sx={{ mb: 1 }}>
               User Details
             </Typography>
             <Divider sx={{ mb: 2 }} />
             <Typography variant="body2">
-              Full Name: {user.full_name || "-"}
+              Full Name: {user?.full_name || "-"}
             </Typography>
-            <Typography variant="body2">Email: {user.email || "-"}</Typography>
+            <Typography variant="body2">Email: {user?.email || "-"}</Typography>
             <Typography variant="body2">
-              Role: {(user.role || "").toUpperCase()}
+              Role: {(user?.role || "").toUpperCase() || "-"}
             </Typography>
           </Paper>
         )}
@@ -722,8 +747,11 @@ export default function SchoolAdminUserProfile() {
   );
 }
 
+/* ---------- STUDENT PROFILE SECTION ---------- */
+
 function StudentProfileSection({ profile, navigate, blockTimes }) {
   const auth = useAuth();
+  const location = useLocation();
 
   const {
     student,
@@ -741,6 +769,7 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
     buildAttendanceSummary(attendance);
 
   const rawHealthProfile = health_profile || healthProfileAlt || null;
+
   const incidentsSource = incident_reports || health_incidents;
   const healthIncidentsSafe = Array.isArray(incidentsSource)
     ? incidentsSource
@@ -780,6 +809,7 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
   const [incidentDialogOpen, setIncidentDialogOpen] = useState(false);
   const [incidentSaving, setIncidentSaving] = useState(false);
   const [editingIncident, setEditingIncident] = useState(null);
+
   const emptyIncident = {
     incident_date: "",
     incident_type: "",
@@ -790,6 +820,7 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
     follow_up: "",
     location: "",
   };
+
   const [incidentForm, setIncidentForm] = useState(emptyIncident);
 
   const [timetableItems, setTimetableItems] = useState([]);
@@ -818,10 +849,8 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
             headers: { Authorization: `Bearer ${token}` },
           }
         );
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || "Failed to load timetable");
-        }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "Failed to load timetable");
         setTimetableItems(data.items || []);
       } catch (err) {
         console.error("Student timetable load error:", err);
@@ -834,7 +863,7 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
     loadTimetable();
   }, [auth.isAuthenticated, auth.user, student]);
 
-  // Load incidents list from new backend endpoint
+  // Load incidents list from backend endpoint
   useEffect(() => {
     if (
       !auth.isAuthenticated ||
@@ -859,9 +888,7 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
           }
         );
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new Error(data.error || "Failed to load incidents");
-        }
+        if (!res.ok) throw new Error(data.error || "Failed to load incidents");
         if (!cancelled) {
           const list = Array.isArray(data.incidents) ? data.incidents : [];
           setIncidents(list);
@@ -872,9 +899,7 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
           setIncidentsError(err.message || "Failed to load incidents");
         }
       } finally {
-        if (!cancelled) {
-          setIncidentsLoading(false);
-        }
+        if (!cancelled) setIncidentsLoading(false);
       }
     }
 
@@ -886,7 +911,8 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
   }, [auth.isAuthenticated, auth.user, student]);
 
   const goToUserProfile = (id) => {
-    navigate(`/schooladmin/users/${id}/profile`);
+    const from = `${location.pathname}${location.search}`;
+    navigate(`/schooladmin/users/${id}/profile?from=${encodeURIComponent(from)}`);
   };
 
   // ------- Health profile handlers -------
@@ -935,10 +961,7 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
       );
 
       const data = await res.json().catch(() => ({}));
-
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to save health profile");
-      }
+      if (!res.ok) throw new Error(data.error || "Failed to save health profile");
 
       const updated = data.health_profile || data;
       setHealthProfile(updated);
@@ -963,7 +986,7 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
     setIncidentForm({
       ...emptyIncident,
       incident_date: new Date().toISOString().slice(0, 10),
-      severity: "LOW", // default
+      severity: "LOW",
     });
     setIncidentDialogOpen(true);
   };
@@ -1025,9 +1048,7 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
       });
 
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to save incident");
-      }
+      if (!res.ok) throw new Error(data.error || "Failed to save incident");
 
       const updated = data.incident || data;
 
@@ -1043,12 +1064,8 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
         return next
           .slice()
           .sort((a, b) => {
-            const da = a.incident_date
-              ? new Date(a.incident_date).getTime()
-              : 0;
-            const db = b.incident_date
-              ? new Date(b.incident_date).getTime()
-              : 0;
+            const da = a.incident_date ? new Date(a.incident_date).getTime() : 0;
+            const db = b.incident_date ? new Date(b.incident_date).getTime() : 0;
             return db - da;
           });
       });
@@ -1075,9 +1092,7 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
         `${API_BASE}/schooladmin/students/${student.student_id}/incidents/${incident.incident_id}`,
         {
           method: "DELETE",
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
+          headers: { Authorization: `Bearer ${token}` },
         }
       );
 
@@ -1115,24 +1130,18 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
         `${API_BASE}/schooladmin/sections/${enrollment.section_id}/students/${student.student_id}`,
         {
           method: "DELETE",
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
+          headers: { Authorization: `Bearer ${token}` },
         }
       );
 
       const data = await res.json().catch(() => ({}));
-
-      if (!res.ok) {
+      if (!res.ok)
         throw new Error(data.error || "Failed to remove student from class");
-      }
 
-      // Remove from local enrollments list
       setEnrollmentsState((prev) =>
         prev.filter((e) => e.enrollment_id !== enrollment.enrollment_id)
       );
 
-      // Also remove related timetable blocks from local timetable
       setTimetableItems((prev) =>
         prev.filter((item) => item.section_id !== enrollment.section_id)
       );
@@ -1392,8 +1401,7 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
                           width: 12,
                           height: 12,
                           borderRadius: "50%",
-                          bgcolor:
-                            ATTENDANCE_COLORS[item.name] || "grey.500",
+                          bgcolor: ATTENDANCE_COLORS[item.name] || "grey.500",
                         }}
                       />
                       <Typography variant="body2">
@@ -1401,9 +1409,7 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
                         <strong>
                           {item.value} (
                           {totalAttendance
-                            ? Math.round(
-                                (item.value / totalAttendance) * 100
-                              )
+                            ? Math.round((item.value / totalAttendance) * 100)
                             : 0}
                           %)
                         </strong>
@@ -1472,16 +1478,14 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
             <LocalHospitalIcon fontSize="small" />
             <Typography variant="h6">Health Profile</Typography>
           </Stack>
-          <Stack direction="row" spacing={1}>
-            <Button
-              size="small"
-              variant="contained"
-              onClick={handleStartHealthEdit}
-              disabled={healthSaving}
-            >
-              {healthProfile ? "Edit" : "Add"}
-            </Button>
-          </Stack>
+          <Button
+            size="small"
+            variant="contained"
+            onClick={handleStartHealthEdit}
+            disabled={healthSaving}
+          >
+            {healthProfile ? "Edit" : "Add"}
+          </Button>
         </Stack>
         <Divider sx={{ mb: 2 }} />
 
@@ -1504,10 +1508,7 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
                 label="Medical Conditions"
                 value={healthForm.medical_conditions}
                 onChange={(e) =>
-                  handleHealthFieldChange(
-                    "medical_conditions",
-                    e.target.value
-                  )
+                  handleHealthFieldChange("medical_conditions", e.target.value)
                 }
                 fullWidth
                 size="small"
@@ -1558,9 +1559,7 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
                 <TextField
                   label="Notes"
                   value={healthForm.notes}
-                  onChange={(e) =>
-                    handleHealthFieldChange("notes", e.target.value)
-                  }
+                  onChange={(e) => handleHealthFieldChange("notes", e.target.value)}
                   fullWidth
                   size="small"
                   multiline
@@ -1642,9 +1641,7 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
               <Typography variant="caption" sx={{ opacity: 0.7 }}>
                 Notes
               </Typography>
-              <Typography variant="body2">
-                {healthProfile.notes || "-"}
-              </Typography>
+              <Typography variant="body2">{healthProfile.notes || "-"}</Typography>
             </Box>
           </Box>
         )}
@@ -1716,9 +1713,7 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
                   <TableCell>
                     {h.recorded_by_name
                       ? `${h.recorded_by_name}${
-                          h.recorded_by_email
-                            ? ` (${h.recorded_by_email})`
-                            : ""
+                          h.recorded_by_email ? ` (${h.recorded_by_email})` : ""
                         }`
                       : "-"}
                   </TableCell>
@@ -1787,7 +1782,6 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
                 size="small"
               />
 
-              {/* Severity dropdown: LOW / MEDIUM / HIGH */}
               <FormControl fullWidth size="small">
                 <InputLabel id="incident-severity-label">Severity</InputLabel>
                 <Select
@@ -1849,10 +1843,7 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
             </Stack>
           </DialogContent>
           <DialogActions>
-            <Button
-              onClick={handleCloseIncidentDialog}
-              disabled={incidentSaving}
-            >
+            <Button onClick={handleCloseIncidentDialog} disabled={incidentSaving}>
               Cancel
             </Button>
             <Button
@@ -1869,11 +1860,11 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
   );
 }
 
-
 /* ---------- GUARDIAN PROFILE SECTION ---------- */
 
 function GuardianProfileSection({ profile, navigate }) {
   const auth = useAuth();
+  const location = useLocation();
 
   const {
     guardian,
@@ -1895,7 +1886,6 @@ function GuardianProfileSection({ profile, navigate }) {
 
   const hasMultipleStudents = students.length > 1;
 
-  // Ensure we always have a selected student when students list changes
   useEffect(() => {
     if (!selectedStudentId && students.length > 0) {
       setSelectedStudentId(students[0].student_id);
@@ -1905,7 +1895,6 @@ function GuardianProfileSection({ profile, navigate }) {
   const selectedStudent =
     students.find((s) => s.student_id === selectedStudentId) || students[0];
 
-  // Filter data for the selected student (or keep "all" when no selection)
   const filteredEnrollments =
     selectedStudent && students.length > 0
       ? enrollments.filter((e) => e.student_id === selectedStudent.student_id)
@@ -1935,10 +1924,10 @@ function GuardianProfileSection({ profile, navigate }) {
   );
 
   const goToUserProfile = (id) => {
-    navigate(`/schooladmin/users/${id}/profile`);
+    const from = `${location.pathname}${location.search}`;
+    navigate(`/schooladmin/users/${id}/profile?from=${encodeURIComponent(from)}`);
   };
 
-  // Load health profile for the selected child
   useEffect(() => {
     if (!selectedStudentId || !auth.isAuthenticated || !auth.user) {
       setHealthProfile(null);
@@ -1957,9 +1946,7 @@ function GuardianProfileSection({ profile, navigate }) {
         const res = await fetch(
           `${API_BASE}/schooladmin/students/${selectedStudentId}/health-profile`,
           {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
+            headers: { Authorization: `Bearer ${token}` },
           }
         );
 
@@ -1978,7 +1965,6 @@ function GuardianProfileSection({ profile, navigate }) {
         }
 
         if (!cancelled) {
-          // Support either { health_profile: row } or raw row
           setHealthProfile(data.health_profile || data);
         }
       } catch (err) {
@@ -1987,9 +1973,7 @@ function GuardianProfileSection({ profile, navigate }) {
           setHealthError(err.message || "Failed to load health profile");
         }
       } finally {
-        if (!cancelled) {
-          setHealthLoading(false);
-        }
+        if (!cancelled) setHealthLoading(false);
       }
     }
 
@@ -2002,7 +1986,6 @@ function GuardianProfileSection({ profile, navigate }) {
 
   return (
     <Stack spacing={3}>
-      {/* GUARDIAN CORE INFO */}
       <Paper elevation={2} sx={{ p: 2.5, borderRadius: 3 }}>
         <Typography variant="h6" sx={{ mb: 1 }}>
           Guardian Information
@@ -2015,17 +1998,12 @@ function GuardianProfileSection({ profile, navigate }) {
           </Typography>
         ) : (
           <>
-            <Typography variant="body2">
-              Phone: {guardian.phone || "-"}
-            </Typography>
-            <Typography variant="body2">
-              Address: {guardian.address || "-"}
-            </Typography>
+            <Typography variant="body2">Phone: {guardian.phone || "-"}</Typography>
+            <Typography variant="body2">Address: {guardian.address || "-"}</Typography>
           </>
         )}
       </Paper>
 
-      {/* CHILDREN TABLE */}
       <Paper elevation={2} sx={{ p: 2.5, borderRadius: 3 }}>
         <Typography variant="h6" sx={{ mb: 1 }}>
           Children / Linked Students
@@ -2066,7 +2044,6 @@ function GuardianProfileSection({ profile, navigate }) {
         )}
       </Paper>
 
-      {/* CHILD SELECTOR FOR MULTIPLE CHILDREN */}
       {students.length > 0 && (
         <Paper elevation={2} sx={{ p: 2.5, borderRadius: 3 }}>
           <Stack
@@ -2112,7 +2089,6 @@ function GuardianProfileSection({ profile, navigate }) {
         </Paper>
       )}
 
-      {/* CLASSES & TEACHERS FOR SELECTED CHILD */}
       <Paper elevation={2} sx={{ p: 2.5, borderRadius: 3 }}>
         <Typography variant="h6" sx={{ mb: 1 }}>
           Classes & Teachers
@@ -2150,7 +2126,6 @@ function GuardianProfileSection({ profile, navigate }) {
       </Paper>
 
       <Stack direction={{ xs: "column", md: "row" }} spacing={3}>
-        {/* ATTENDANCE FOR SELECTED CHILD */}
         <Paper elevation={2} sx={{ p: 2.5, flex: 1, borderRadius: 3 }}>
           <Typography variant="h6" sx={{ mb: 1 }}>
             Attendance
@@ -2237,7 +2212,6 @@ function GuardianProfileSection({ profile, navigate }) {
           )}
         </Paper>
 
-        {/* GRADES FOR SELECTED CHILD */}
         <Paper elevation={2} sx={{ p: 2.5, flex: 1, borderRadius: 3 }}>
           <Typography variant="h6" sx={{ mb: 1 }}>
             Recent Grades
@@ -2279,7 +2253,6 @@ function GuardianProfileSection({ profile, navigate }) {
         </Paper>
       </Stack>
 
-      {/* HEALTH PROFILE FOR SELECTED CHILD */}
       <Paper elevation={2} sx={{ p: 2.5, borderRadius: 3 }}>
         <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
           <LocalHospitalIcon fontSize="small" />
@@ -2348,23 +2321,18 @@ function GuardianProfileSection({ profile, navigate }) {
               <Typography variant="caption" sx={{ opacity: 0.7 }}>
                 Genotype
               </Typography>
-              <Typography variant="body2">
-                {healthProfile.genotype || "-"}
-              </Typography>
+              <Typography variant="body2">{healthProfile.genotype || "-"}</Typography>
             </Box>
             <Box sx={{ gridColumn: { xs: "span 1", md: "span 2" } }}>
               <Typography variant="caption" sx={{ opacity: 0.7 }}>
                 Notes
               </Typography>
-              <Typography variant="body2">
-                {healthProfile.notes || "-"}
-              </Typography>
+              <Typography variant="body2">{healthProfile.notes || "-"}</Typography>
             </Box>
           </Box>
         )}
       </Paper>
 
-      {/* INCIDENT REPORTS FOR SELECTED CHILD */}
       <Paper elevation={2} sx={{ p: 2.5, borderRadius: 3 }}>
         <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
           <LocalHospitalIcon fontSize="small" />
@@ -2445,10 +2413,8 @@ function TeacherProfileSection({ profile, userId, blockTimes }) {
             headers: { Authorization: `Bearer ${token}` },
           }
         );
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || "Failed to load timetable");
-        }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "Failed to load timetable");
         setTimetableItems(data.items || []);
       } catch (err) {
         console.error("Teacher timetable load error:", err);
@@ -2463,7 +2429,6 @@ function TeacherProfileSection({ profile, userId, blockTimes }) {
 
   return (
     <Stack spacing={3}>
-      {/* Timetable */}
       <Paper elevation={2} sx={{ p: 0, borderRadius: 3 }}>
         <Accordion
           disableGutters

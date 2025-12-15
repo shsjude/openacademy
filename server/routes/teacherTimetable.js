@@ -472,35 +472,34 @@ router.get("/classes/:sectionId/units", requireTeacher, async (req, res) => {
     const section = sectionResult.rows[0];
 
     // Pull term info if present (3 terms/year) for ordering
-    const unitsResult = await db.query(
-      `
-        SELECT
-          u.unit_id,
-          u.title,
-          u.section_id,
-          u.tenant_id,
-          u.standards_json,
-          u.overview,
-          u.created_at,
-          u.updated_at,
-          st.academic_year,
-          st.term_number
-        FROM units u
-        LEFT JOIN school_terms st
-          ON st.tenant_id = u.tenant_id
-         AND st.academic_year = s.academic_year
-        JOIN sections s
-          ON s.section_id = u.section_id
-         AND s.tenant_id  = u.tenant_id
-        WHERE u.tenant_id = $1
-          AND u.section_id = $2
-        ORDER BY
-          st.academic_year DESC NULLS LAST,
-          st.term_number DESC NULLS LAST,
-          u.created_at DESC
-      `,
-      [tenantId, sectionId]
-    );
+const unitsResult = await db.query(
+  `
+  SELECT
+    u.unit_id,
+    u.title,
+    u.section_id,
+    u.tenant_id,
+    u.standards_json,
+    u.overview,
+    u.academic_year,
+    u.term_number,
+    u.start_date,
+    u.end_date
+  FROM units u
+  LEFT JOIN school_terms st
+    ON st.tenant_id     = u.tenant_id
+   AND st.academic_year = u.academic_year
+   AND st.term_number   = u.term_number
+  WHERE u.tenant_id = $1
+    AND u.section_id = $2
+  ORDER BY
+    st.start_date DESC NULLS LAST,
+    u.start_date DESC NULLS LAST,
+    u.unit_id DESC
+  `,
+  [tenantId, sectionId]
+);
+
 
     return res.json({
       section,

@@ -11,7 +11,6 @@ import {
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage() });
 
-
 /**
  * Helper to get the current user_id from the logged-in school admin.
  */
@@ -53,15 +52,33 @@ function getCell(row, keys) {
 }
 
 /**
+ * Small wrapper so we stop passing random shapes to cognito helpers.
+ * We pass both `group` and `role` so your helper can use either.
+ */
+async function syncCognitoUser({ email, fullName, roleOrGroup }) {
+  if (!email) return;
+  const role = String(roleOrGroup || "").trim().toUpperCase();
+  if (!role) return;
+
+  await ensureCognitoUserAndGroup({
+    email: String(email).trim().toLowerCase(),
+    fullName: fullName ? String(fullName) : undefined,
+    group: role,
+    role, // keep for backwards compatibility if your helper expects `role`
+  });
+}
+
+/* =========================================================================
+ * USERS (tenant-scoped)
+ * ========================================================================= */
+
+/**
  * GET /schooladmin/users
  * ?role=...&page=1&limit=10&search=ade&year_level=Grade%204
- *
- * Same as /superadmin/users, but tenant_id is always the
- * logged-in school admin's tenant, no override.
  */
 router.get("/users", requireSchoolAdmin, async (req, res) => {
   try {
-    const db = req.db;
+    const db = req.db; // ✅ already-connected pg client (from attachDbClient)
     const tenant_id = getTenantId(req);
 
     const {
@@ -69,7 +86,7 @@ router.get("/users", requireSchoolAdmin, async (req, res) => {
       page = 1,
       limit = 10,
       search = "",
-      year_level, // 🔹 NEW: pick up year_level from query
+      year_level,
     } = req.query;
 
     const pageNum = Number(page) || 1;
@@ -85,7 +102,6 @@ router.get("/users", requireSchoolAdmin, async (req, res) => {
     let countParams;
 
     if (!roleNormalized || roleNormalized === "ALL") {
-      // All roles for this tenant (NO year-level filter here – frontend only sends it for STUDENT)
       listSql = `
         SELECT 
           user_id,
@@ -120,9 +136,7 @@ router.get("/users", requireSchoolAdmin, async (req, res) => {
       `;
       countParams = [tenant_id, searchQuery];
     } else if (roleNormalized === "STUDENT") {
-      // 🔹 SPECIAL CASE: STUDENT role – join students table and optionally filter by year_level
       if (yearLevelFilter) {
-        // With year-level filter
         listSql = `
           SELECT 
             u.user_id,
@@ -173,14 +187,8 @@ router.get("/users", requireSchoolAdmin, async (req, res) => {
               OR LOWER(u.email) LIKE $4
             )
         `;
-        countParams = [
-          tenant_id,
-          roleNormalized,
-          yearLevelFilter,
-          searchQuery,
-        ];
+        countParams = [tenant_id, roleNormalized, yearLevelFilter, searchQuery];
       } else {
-        // No year-level filter, but still join students so we return year_level to the UI
         listSql = `
           SELECT 
             u.user_id,
@@ -225,7 +233,6 @@ router.get("/users", requireSchoolAdmin, async (req, res) => {
         countParams = [tenant_id, roleNormalized, searchQuery];
       }
     } else {
-      // Other specific roles (TEACHER, GUARDIAN, ADMIN, SCHOOLADMIN) – unchanged
       listSql = `
         SELECT 
           user_id,
@@ -283,51 +290,34 @@ router.get("/users", requireSchoolAdmin, async (req, res) => {
   }
 });
 
-
 /**
  * POST /schooladmin/users/create
  * body: { role, email, first_name, last_name }
- *
- * Same as /superadmin/users/create, but tenant_id is forced
- * from auth user (no ability to choose another school).
- * Also creates/syncs Cognito user + group.
  */
 router.post("/users/create", requireSchoolAdmin, async (req, res) => {
-  const db = req.db;
-  const client = await db.connect();
-
+  const db = req.db; // ✅ already-connected client
   try {
     const tenant_id = getTenantId(req);
-    const {
-      role,
-      email,
-      first_name = "",
-      last_name = "",
-    } = req.body || {};
+    const { role, email, first_name = "", last_name = "" } = req.body || {};
 
     if (!role || !email) {
       return res.status(400).json({ error: "role and email are required" });
     }
 
     const normalizedRole = String(role).trim().toUpperCase();
-    const allowedRoles = [
-      "TEACHER",
-      "STUDENT",
-      "GUARDIAN",
-      "ADMIN",
-      "SCHOOLADMIN",
-    ];
+    const allowedRoles = ["TEACHER", "STUDENT", "GUARDIAN", "ADMIN", "SCHOOLADMIN"];
     if (!allowedRoles.includes(normalizedRole)) {
       return res.status(400).json({ error: "Invalid role" });
     }
 
-    const emailLower = email.toLowerCase().trim();
-    const full_name = `${first_name} ${last_name}`.trim() || emailLower;
+    const emailLower = String(email).toLowerCase().trim();
+    const full_name =
+      `${String(first_name || "").trim()} ${String(last_name || "").trim()}`.trim() ||
+      emailLower;
 
-    await client.query("BEGIN");
+    await db.query("BEGIN");
 
-    // Prevent duplicate email within this tenant
-    const dupCheck = await client.query(
+    const dupCheck = await db.query(
       `
       SELECT 1
       FROM users
@@ -339,7 +329,7 @@ router.post("/users/create", requireSchoolAdmin, async (req, res) => {
     );
 
     if (dupCheck.rowCount > 0) {
-      await client.query("ROLLBACK");
+      await db.query("ROLLBACK");
       return res
         .status(409)
         .json({ error: "Email already exists for this school" });
@@ -363,43 +353,41 @@ router.post("/users/create", requireSchoolAdmin, async (req, res) => {
       tenant_id,
       normalizedRole,
       emailLower,
-      first_name || null,
-      last_name || null,
+      String(first_name || "").trim() || null,
+      String(last_name || "").trim() || null,
       full_name || null,
     ];
 
-    const { rows } = await client.query(insertSql, insertParams);
+    const { rows } = await db.query(insertSql, insertParams);
     const user = rows[0];
 
-    const cognitoGroupName = normalizedRole;
-
-    await ensureCognitoUserAndGroup({
+    // Cognito
+    await syncCognitoUser({
       email: emailLower,
       fullName: full_name || emailLower,
-      group: cognitoGroupName,
+      roleOrGroup: normalizedRole,
     });
 
-    await client.query("COMMIT");
+    await db.query("COMMIT");
 
     return res.json({
       message: "User created successfully",
       user,
     });
   } catch (err) {
-    await client.query("ROLLBACK");
+    try {
+      await db.query("ROLLBACK");
+    } catch (_) {}
     console.error("❌ Error creating schooladmin user:", err);
-    return res.status(500).json({ error: err.message || "Failed to create user" });
-  } finally {
-    client.release();
+    return res
+      .status(500)
+      .json({ error: err.message || "Failed to create user" });
   }
 });
 
 /**
  * PATCH /schooladmin/users/:userId/active
  * body: { is_active: boolean }
- *
- * Scoped version of /superadmin/users/:userId/active.
- * Only affects users within the schooladmin's tenant.
  */
 router.patch("/users/:userId/active", requireSchoolAdmin, async (req, res) => {
   const db = req.db;
@@ -424,13 +412,10 @@ router.patch("/users/:userId/active", requireSchoolAdmin, async (req, res) => {
     return res.status(400).json({ error: "is_active boolean is required" });
   }
 
-  const client = await db.connect();
-
   try {
-    await client.query("BEGIN");
+    await db.query("BEGIN");
 
-    // 1) Load the user in THIS tenant
-    const userRes = await client.query(
+    const userRes = await db.query(
       `
         SELECT user_id, tenant_id, role, is_active
         FROM users
@@ -441,17 +426,14 @@ router.patch("/users/:userId/active", requireSchoolAdmin, async (req, res) => {
     );
 
     if (userRes.rowCount === 0) {
-      await client.query("ROLLBACK");
+      await db.query("ROLLBACK");
       return res.status(404).json({ error: "User not found for this school" });
     }
 
     const userRow = userRes.rows[0];
     const role = (userRow.role || "").toUpperCase();
 
-    console.log("▶ Current user row (schooladmin scoped):", userRow);
-
-    // 2) Update the users table
-    const updateUserRes = await client.query(
+    const updateUserRes = await db.query(
       `
         UPDATE users
         SET is_active = $1
@@ -463,17 +445,15 @@ router.patch("/users/:userId/active", requireSchoolAdmin, async (req, res) => {
     );
 
     if (updateUserRes.rowCount === 0) {
-      await client.query("ROLLBACK");
+      await db.query("ROLLBACK");
       return res.status(404).json({ error: "User not found after update" });
     }
 
     const updatedUser = updateUserRes.rows[0];
 
-    // 3) Student-specific cascade
+    // Student cascade
     if (role === "STUDENT") {
-      console.log("▶ User is STUDENT, syncing students.active =", is_active);
-
-      const studentRes = await client.query(
+      const studentRes = await db.query(
         `
           UPDATE students
           SET active = $1
@@ -484,22 +464,10 @@ router.patch("/users/:userId/active", requireSchoolAdmin, async (req, res) => {
         [is_active, userId, tenantId]
       );
 
-      if (studentRes.rowCount === 0) {
-        console.warn(
-          "⚠ No student row found for this user_id – maybe not linked in students table yet."
-        );
-      }
-
       if (is_active === false && studentRes.rowCount > 0) {
-        const studentRow = studentRes.rows[0];
-        const studentId = studentRow.student_id;
+        const studentId = studentRes.rows[0].student_id;
 
-        console.log(
-          "▶ Deactivating student; checking guardians for student_id=",
-          studentId
-        );
-
-        const guardianRes = await client.query(
+        const guardianRes = await db.query(
           `
             SELECT
               g.guardian_id,
@@ -513,13 +481,11 @@ router.patch("/users/:userId/active", requireSchoolAdmin, async (req, res) => {
           [tenantId, studentId]
         );
 
-        console.log("▶ Guardians linked to this student:", guardianRes.rows);
-
         for (const guardian of guardianRes.rows) {
           const guardianId = guardian.guardian_id;
           const guardianUserId = guardian.guardian_user_id;
 
-          const otherActiveRes = await client.query(
+          const otherActiveRes = await db.query(
             `
               SELECT 1
               FROM student_guardians sg
@@ -537,12 +503,7 @@ router.patch("/users/:userId/active", requireSchoolAdmin, async (req, res) => {
           const hasOtherActiveStudents = otherActiveRes.rowCount > 0;
 
           if (!hasOtherActiveStudents) {
-            console.log(
-              "▶ Guardian has NO other active students; deactivating guardian user:",
-              guardianUserId
-            );
-
-            await client.query(
+            await db.query(
               `
                 UPDATE users
                 SET is_active = false
@@ -552,7 +513,7 @@ router.patch("/users/:userId/active", requireSchoolAdmin, async (req, res) => {
               [guardianUserId, tenantId]
             );
 
-            await client.query(
+            await db.query(
               `
                 UPDATE guardians
                 SET updated_at = now()
@@ -561,34 +522,25 @@ router.patch("/users/:userId/active", requireSchoolAdmin, async (req, res) => {
                 `,
               [guardianId, tenantId]
             );
-          } else {
-            console.log(
-              "▶ Guardian still has other active students – keeping guardian active:",
-              guardianUserId
-            );
           }
         }
       }
     }
 
-    await client.query("COMMIT");
-
-    console.log("▶ Final updated user (schooladmin):", updatedUser);
+    await db.query("COMMIT");
     return res.json(updatedUser);
   } catch (err) {
-    await client.query("ROLLBACK");
+    try {
+      await db.query("ROLLBACK");
+    } catch (_) {}
     console.error("❌ Error updating user active flag (schooladmin):", err);
     return res.status(500).json({ error: "Failed to update user" });
-  } finally {
-    client.release();
   }
 });
 
 /**
  * PATCH /schooladmin/users/:userId
  * body: { email?, first_name?, last_name?, full_name?, avatar_url? }
- *
- * Tenant-scoped version of superadmin user profile update.
  */
 router.patch("/users/:userId", requireSchoolAdmin, async (req, res) => {
   const db = req.db;
@@ -654,17 +606,17 @@ router.patch("/users/:userId", requireSchoolAdmin, async (req, res) => {
       }
     }
 
-    let newFirstName =
+    const newFirstName =
       first_name !== undefined
         ? String(first_name || "").trim() || null
         : existing.first_name;
 
-    let newLastName =
+    const newLastName =
       last_name !== undefined
         ? String(last_name || "").trim() || null
         : existing.last_name;
 
-    let newAvatarUrl =
+    const newAvatarUrl =
       avatar_url !== undefined ? avatar_url || null : existing.avatar_url;
 
     let newFullName;
@@ -728,8 +680,6 @@ router.patch("/users/:userId", requireSchoolAdmin, async (req, res) => {
 
 /**
  * DELETE /schooladmin/users/:userId
- *
- * Hard-delete a user in this tenant and delete Cognito user.
  */
 router.delete("/users/:userId", requireSchoolAdmin, async (req, res) => {
   const db = req.db;
@@ -765,8 +715,8 @@ router.delete("/users/:userId", requireSchoolAdmin, async (req, res) => {
         console.error(
           "[schooladmin] Failed to delete Cognito user:",
           email,
-          cogErr.name,
-          cogErr.message
+          cogErr?.name,
+          cogErr?.message
         );
       }
     }
@@ -790,10 +740,12 @@ router.delete("/users/:userId", requireSchoolAdmin, async (req, res) => {
   }
 });
 
+/* =========================================================================
+ * STUDENTS / GUARDIANS UPDATE (tenant-scoped)
+ * ========================================================================= */
+
 /**
  * PATCH /schooladmin/students/:studentId
- *
- * Same as superadmin, but scoped to this tenant.
  */
 router.patch("/students/:studentId", requireSchoolAdmin, async (req, res) => {
   const db = req.db;
@@ -809,12 +761,10 @@ router.patch("/students/:studentId", requireSchoolAdmin, async (req, res) => {
     avatar_url,
   } = req.body || {};
 
-  const client = await db.connect();
-
   try {
-    await client.query("BEGIN");
+    await db.query("BEGIN");
 
-    const existingRes = await client.query(
+    const existingRes = await db.query(
       `
         SELECT
           s.student_id,
@@ -839,18 +789,18 @@ router.patch("/students/:studentId", requireSchoolAdmin, async (req, res) => {
     );
 
     if (existingRes.rowCount === 0) {
-      await client.query("ROLLBACK");
+      await db.query("ROLLBACK");
       return res.status(404).json({ error: "Student not found for this school" });
     }
 
     const existing = existingRes.rows[0];
 
-    let newYearLevel =
+    const newYearLevel =
       year_level !== undefined
         ? String(year_level || "").trim() || null
         : existing.year_level;
 
-    let newStudentNo =
+    const newStudentNo =
       student_no !== undefined
         ? String(student_no || "").trim() || null
         : existing.student_no;
@@ -859,7 +809,7 @@ router.patch("/students/:studentId", requireSchoolAdmin, async (req, res) => {
     if (email !== undefined && email !== null) {
       const trimmed = String(email).trim().toLowerCase();
       if (!trimmed) {
-        await client.query("ROLLBACK");
+        await db.query("ROLLBACK");
         return res
           .status(400)
           .json({ error: "Email cannot be empty when provided" });
@@ -868,7 +818,7 @@ router.patch("/students/:studentId", requireSchoolAdmin, async (req, res) => {
     }
 
     if (newEmail !== existing.email) {
-      const dupCheck = await client.query(
+      const dupCheck = await db.query(
         `
           SELECT 1
           FROM users
@@ -881,24 +831,24 @@ router.patch("/students/:studentId", requireSchoolAdmin, async (req, res) => {
       );
 
       if (dupCheck.rowCount > 0) {
-        await client.query("ROLLBACK");
+        await db.query("ROLLBACK");
         return res.status(409).json({
           error: "Email already exists for this school",
         });
       }
     }
 
-    let newFirstName =
+    const newFirstName =
       first_name !== undefined
         ? String(first_name || "").trim() || null
         : existing.first_name;
 
-    let newLastName =
+    const newLastName =
       last_name !== undefined
         ? String(last_name || "").trim() || null
         : existing.last_name;
 
-    let newAvatarUrl =
+    const newAvatarUrl =
       avatar_url !== undefined ? avatar_url || null : existing.avatar_url;
 
     let newFullName;
@@ -915,7 +865,7 @@ router.patch("/students/:studentId", requireSchoolAdmin, async (req, res) => {
       newFullName = combined || newEmail;
     }
 
-    const studentUpdate = await client.query(
+    const studentUpdate = await db.query(
       `
         UPDATE students
         SET
@@ -928,7 +878,7 @@ router.patch("/students/:studentId", requireSchoolAdmin, async (req, res) => {
       [newYearLevel, newStudentNo, studentId, tenantId]
     );
 
-    const userUpdate = await client.query(
+    const userUpdate = await db.query(
       `
         UPDATE users
         SET
@@ -962,50 +912,43 @@ router.patch("/students/:studentId", requireSchoolAdmin, async (req, res) => {
       ]
     );
 
-    await client.query("COMMIT");
+    await db.query("COMMIT");
 
     return res.json({
       student: studentUpdate.rows[0],
       user: userUpdate.rows[0],
     });
   } catch (err) {
-    await client.query("ROLLBACK");
+    try {
+      await db.query("ROLLBACK");
+    } catch (_) {}
     console.error("❌ Error updating student (schooladmin):", err);
     return res.status(500).json({ error: "Failed to update student" });
-  } finally {
-    client.release();
   }
 });
 
 /**
  * PATCH /schooladmin/guardians/:guardianId
- *
- * Same as superadmin guardian update but tenant-scoped.
  */
-router.patch(
-  "/guardians/:guardianId",
-  requireSchoolAdmin,
-  async (req, res) => {
-    const db = req.db;
-    const tenantId = getTenantId(req);
-    const { guardianId } = req.params;
-    let {
-      phone,
-      address,
-      email,
-      first_name,
-      last_name,
-      full_name,
-      avatar_url,
-    } = req.body || {};
+router.patch("/guardians/:guardianId", requireSchoolAdmin, async (req, res) => {
+  const db = req.db;
+  const tenantId = getTenantId(req);
+  const { guardianId } = req.params;
+  let {
+    phone,
+    address,
+    email,
+    first_name,
+    last_name,
+    full_name,
+    avatar_url,
+  } = req.body || {};
 
-    const client = await db.connect();
+  try {
+    await db.query("BEGIN");
 
-    try {
-      await client.query("BEGIN");
-
-      const existingRes = await client.query(
-        `
+    const existingRes = await db.query(
+      `
         SELECT
           g.guardian_id,
           g.tenant_id,
@@ -1024,43 +967,41 @@ router.patch(
         WHERE g.guardian_id = $1
           AND g.tenant_id = $2
         `,
-        [guardianId, tenantId]
-      );
+      [guardianId, tenantId]
+    );
 
-      if (existingRes.rowCount === 0) {
-        await client.query("ROLLBACK");
+    if (existingRes.rowCount === 0) {
+      await db.query("ROLLBACK");
+      return res
+        .status(404)
+        .json({ error: "Guardian not found for this school" });
+    }
+
+    const existing = existingRes.rows[0];
+
+    const newPhone =
+      phone !== undefined ? String(phone || "").trim() || null : existing.phone;
+
+    const newAddress =
+      address !== undefined
+        ? String(address || "").trim() || null
+        : existing.address;
+
+    let newEmail = existing.email;
+    if (email !== undefined && email !== null) {
+      const trimmed = String(email).trim().toLowerCase();
+      if (!trimmed) {
+        await db.query("ROLLBACK");
         return res
-          .status(404)
-          .json({ error: "Guardian not found for this school" });
+          .status(400)
+          .json({ error: "Email cannot be empty when provided" });
       }
+      newEmail = trimmed;
+    }
 
-      const existing = existingRes.rows[0];
-
-      let newPhone =
-        phone !== undefined
-          ? String(phone || "").trim() || null
-          : existing.phone;
-
-      let newAddress =
-        address !== undefined
-          ? String(address || "").trim() || null
-          : existing.address;
-
-      let newEmail = existing.email;
-      if (email !== undefined && email !== null) {
-        const trimmed = String(email).trim().toLowerCase();
-        if (!trimmed) {
-          await client.query("ROLLBACK");
-          return res
-            .status(400)
-            .json({ error: "Email cannot be empty when provided" });
-        }
-        newEmail = trimmed;
-      }
-
-      if (newEmail !== existing.email) {
-        const dupCheck = await client.query(
-          `
+    if (newEmail !== existing.email) {
+      const dupCheck = await db.query(
+        `
           SELECT 1
           FROM users
           WHERE tenant_id = $1
@@ -1068,46 +1009,46 @@ router.patch(
             AND user_id <> $3
           LIMIT 1
           `,
-          [tenantId, newEmail, existing.user_id]
-        );
+        [tenantId, newEmail, existing.user_id]
+      );
 
-        if (dupCheck.rowCount > 0) {
-          await client.query("ROLLBACK");
-          return res.status(409).json({
-            error: "Email already exists for this school",
-          });
-        }
+      if (dupCheck.rowCount > 0) {
+        await db.query("ROLLBACK");
+        return res.status(409).json({
+          error: "Email already exists for this school",
+        });
       }
+    }
 
-      let newFirstName =
-        first_name !== undefined
-          ? String(first_name || "").trim() || null
-          : existing.first_name;
+    const newFirstName =
+      first_name !== undefined
+        ? String(first_name || "").trim() || null
+        : existing.first_name;
 
-      let newLastName =
-        last_name !== undefined
-          ? String(last_name || "").trim() || null
-          : existing.last_name;
+    const newLastName =
+      last_name !== undefined
+        ? String(last_name || "").trim() || null
+        : existing.last_name;
 
-      let newAvatarUrl =
-        avatar_url !== undefined ? avatar_url || null : existing.avatar_url;
+    const newAvatarUrl =
+      avatar_url !== undefined ? avatar_url || null : existing.avatar_url;
 
-      let newFullName;
-      if (full_name !== undefined && full_name !== null) {
-        const fullTrim = String(full_name).trim();
-        if (fullTrim) {
-          newFullName = fullTrim;
-        } else {
-          const combined = `${newFirstName || ""} ${newLastName || ""}`.trim();
-          newFullName = combined || newEmail;
-        }
+    let newFullName;
+    if (full_name !== undefined && full_name !== null) {
+      const fullTrim = String(full_name).trim();
+      if (fullTrim) {
+        newFullName = fullTrim;
       } else {
         const combined = `${newFirstName || ""} ${newLastName || ""}`.trim();
         newFullName = combined || newEmail;
       }
+    } else {
+      const combined = `${newFirstName || ""} ${newLastName || ""}`.trim();
+      newFullName = combined || newEmail;
+    }
 
-      const guardianUpdate = await client.query(
-        `
+    const guardianUpdate = await db.query(
+      `
         UPDATE guardians
         SET
           phone = $1,
@@ -1117,11 +1058,11 @@ router.patch(
           AND tenant_id = $4
         RETURNING guardian_id, tenant_id, user_id, phone, address, updated_at
         `,
-        [newPhone, newAddress, guardianId, tenantId]
-      );
+      [newPhone, newAddress, guardianId, tenantId]
+    );
 
-      const userUpdate = await client.query(
-        `
+    const userUpdate = await db.query(
+      `
         UPDATE users
         SET
           email = $1,
@@ -1143,282 +1084,252 @@ router.patch(
           created_at,
           avatar_url
         `,
-        [
-          newEmail,
-          newFirstName,
-          newLastName,
-          newFullName,
-          newAvatarUrl,
-          existing.user_id,
-          tenantId,
-        ]
-      );
+      [
+        newEmail,
+        newFirstName,
+        newLastName,
+        newFullName,
+        newAvatarUrl,
+        existing.user_id,
+        tenantId,
+      ]
+    );
 
-      await client.query("COMMIT");
+    await db.query("COMMIT");
 
-      return res.json({
-        guardian: guardianUpdate.rows[0],
-        user: userUpdate.rows[0],
-      });
-    } catch (err) {
-      await client.query("ROLLBACK");
-      console.error("❌ Error updating guardian (schooladmin):", err);
-      return res.status(500).json({ error: "Failed to update guardian" });
-    } finally {
-      client.release();
-    }
+    return res.json({
+      guardian: guardianUpdate.rows[0],
+      user: userUpdate.rows[0],
+    });
+  } catch (err) {
+    try {
+      await db.query("ROLLBACK");
+    } catch (_) {}
+    console.error("❌ Error updating guardian (schooladmin):", err);
+    return res.status(500).json({ error: "Failed to update guardian" });
   }
-);
+});
+
+/* =========================================================================
+ * STUDENT + GUARDIAN CREATE (tenant-scoped)
+ * ========================================================================= */
 
 /**
  * POST /schooladmin/students-guardians/create
- *
- * Same payload as /superadmin/students-guardians/create but
- * tenant_id is forced from auth user.
- *
- * body: {
- *   student: { email, first_name, last_name, student_no, year_level },
- *   guardian: { email, first_name, last_name, phone, address }
- * }
  */
-router.post(
-  "/students-guardians/create",
-  requireSchoolAdmin,
-  async (req, res) => {
-    const db = req.db;
-    const tenant_id = getTenantId(req);
-    const { student, guardian } = req.body || {};
+router.post("/students-guardians/create", requireSchoolAdmin, async (req, res) => {
+  const db = req.db;
+  const tenant_id = getTenantId(req);
+  const { student, guardian } = req.body || {};
 
-    try {
-      if (!student?.email || !guardian?.email) {
-        return res.status(400).json({
-          error:
-            "student.email and guardian.email are required for this operation",
-        });
-      }
-
-      const client = await db.connect();
-      try {
-        await client.query("BEGIN");
-
-        const studentEmail = String(student.email).trim().toLowerCase();
-        const sFirst = (student.first_name || "").trim();
-        const sLast = (student.last_name || "").trim();
-        const sFull = `${sFirst} ${sLast}`.trim() || studentEmail;
-        const sNo = (student.student_no || "").trim() || null;
-        const sYear = (student.year_level || "").trim() || null;
-
-        const guardianEmail = String(guardian.email).trim().toLowerCase();
-        const gFirst = (guardian.first_name || "").trim();
-        const gLast = (guardian.last_name || "").trim();
-        const gFull = `${gFirst} ${gLast}`.trim() || guardianEmail;
-        const gPhone = (guardian.phone || "").trim() || null;
-        const gAddress = (guardian.address || "").trim() || null;
-
-        // STUDENT USER
-        let studentUserId;
-        const sUserExisting = await client.query(
-          `
-          SELECT user_id, role
-          FROM users
-          WHERE tenant_id = $1
-            AND email = $2
-          `,
-          [tenant_id, studentEmail]
-        );
-
-        if (sUserExisting.rowCount > 0) {
-          studentUserId = sUserExisting.rows[0].user_id;
-        } else {
-          const sUserIns = await client.query(
-            `
-            INSERT INTO users (tenant_id, email, first_name, last_name, full_name, role)
-            VALUES ($1, $2, $3, $4, $5, 'STUDENT')
-            RETURNING user_id
-            `,
-            [tenant_id, studentEmail, sFirst || null, sLast || null, sFull]
-          );
-          studentUserId = sUserIns.rows[0].user_id;
-        }
-
-        // STUDENT row
-        let studentId;
-        const studentExisting = await client.query(
-          `
-          SELECT student_id
-          FROM students
-          WHERE tenant_id = $1
-            AND user_id = $2
-          `,
-          [tenant_id, studentUserId]
-        );
-
-        if (studentExisting.rowCount > 0) {
-          studentId = studentExisting.rows[0].student_id;
-          await client.query(
-            `
-            UPDATE students
-            SET
-              year_level = COALESCE($1, year_level),
-              student_no = COALESCE($2, student_no),
-              active = true
-            WHERE student_id = $3
-            `,
-            [sYear, sNo, studentId]
-          );
-        } else {
-          const sIns = await client.query(
-            `
-            INSERT INTO students (tenant_id, user_id, year_level, student_no, active)
-            VALUES ($1, $2, $3, $4, true)
-            RETURNING student_id
-            `,
-            [tenant_id, studentUserId, sYear, sNo]
-          );
-          studentId = sIns.rows[0].student_id;
-        }
-
-        // GUARDIAN USER
-        let guardianUserId;
-        const gUserExisting = await client.query(
-          `
-          SELECT user_id, role
-          FROM users
-          WHERE tenant_id = $1
-            AND email = $2
-          `,
-          [tenant_id, guardianEmail]
-        );
-
-        if (gUserExisting.rowCount > 0) {
-          guardianUserId = gUserExisting.rows[0].user_id;
-        } else {
-          const gUserIns = await client.query(
-            `
-            INSERT INTO users (tenant_id, email, first_name, last_name, full_name, role)
-            VALUES ($1, $2, $3, $4, $5, 'GUARDIAN')
-            RETURNING user_id
-            `,
-            [tenant_id, guardianEmail, gFirst || null, gLast || null, gFull]
-          );
-          guardianUserId = gUserIns.rows[0].user_id;
-        }
-
-        // GUARDIAN row
-        let guardianId;
-        const guardianExisting = await client.query(
-          `
-          SELECT guardian_id
-          FROM guardians
-          WHERE tenant_id = $1
-            AND user_id = $2
-          `,
-          [tenant_id, guardianUserId]
-        );
-
-        if (guardianExisting.rowCount > 0) {
-          guardianId = guardianExisting.rows[0].guardian_id;
-          await client.query(
-            `
-            UPDATE guardians
-            SET
-              phone = COALESCE($1, phone),
-              address = COALESCE($2, address)
-            WHERE guardian_id = $3
-            `,
-            [gPhone, gAddress, guardianId]
-          );
-        } else {
-          const gIns = await client.query(
-            `
-            INSERT INTO guardians (tenant_id, user_id, phone, address)
-            VALUES ($1, $2, $3, $4)
-            RETURNING guardian_id
-            `,
-            [tenant_id, guardianUserId, gPhone, gAddress]
-          );
-          guardianId = gIns.rows[0].guardian_id;
-        }
-
-        // LINK
-        const linkExisting = await client.query(
-          `
-          SELECT 1
-          FROM student_guardians
-          WHERE tenant_id = $1
-            AND student_id = $2
-            AND guardian_id = $3
-          `,
-          [tenant_id, studentId, guardianId]
-        );
-
-        if (linkExisting.rowCount === 0) {
-          await client.query(
-            `
-            INSERT INTO student_guardians (tenant_id, student_id, guardian_id)
-            VALUES ($1, $2, $3)
-            `,
-            [tenant_id, studentId, guardianId]
-          );
-        }
-
-        await client.query("COMMIT");
-
-        // Cognito sync (non-blocking)
-        try {
-          await Promise.all([
-            ensureCognitoUserAndGroup({
-              email: studentEmail,
-              role: "STUDENT",
-            }),
-            ensureCognitoUserAndGroup({
-              email: guardianEmail,
-              role: "GUARDIAN",
-            }),
-          ]);
-        } catch (cogErr) {
-          console.error(
-            "⚠️ Failed to sync student/guardian to Cognito (schooladmin):",
-            cogErr
-          );
-        }
-
-        return res.json({
-          success: true,
-          student_id: studentId,
-          guardian_id: guardianId,
-        });
-      } catch (err) {
-        await client.query("ROLLBACK");
-        console.error(
-          "❌ /schooladmin/students-guardians/create transaction error:",
-          err
-        );
-        return res
-          .status(500)
-          .json({ error: "Failed to create student/guardian records" });
-      } finally {
-        client.release();
-      }
-    } catch (err) {
-      console.error(
-        "❌ Error in /schooladmin/students-guardians/create:",
-        err
-      );
-      return res.status(500).json({ error: "Server error" });
+  try {
+    if (!student?.email || !guardian?.email) {
+      return res.status(400).json({
+        error: "student.email and guardian.email are required for this operation",
+      });
     }
+
+    await db.query("BEGIN");
+
+    const studentEmail = String(student.email).trim().toLowerCase();
+    const sFirst = String(student.first_name || "").trim();
+    const sLast = String(student.last_name || "").trim();
+    const sFull = `${sFirst} ${sLast}`.trim() || studentEmail;
+    const sNo = String(student.student_no || "").trim() || null;
+    const sYear = String(student.year_level || "").trim() || null;
+
+    const guardianEmail = String(guardian.email).trim().toLowerCase();
+    const gFirst = String(guardian.first_name || "").trim();
+    const gLast = String(guardian.last_name || "").trim();
+    const gFull = `${gFirst} ${gLast}`.trim() || guardianEmail;
+    const gPhone = String(guardian.phone || "").trim() || null;
+    const gAddress = String(guardian.address || "").trim() || null;
+
+    // STUDENT USER
+    let studentUserId;
+    const sUserExisting = await db.query(
+      `
+        SELECT user_id, role
+        FROM users
+        WHERE tenant_id = $1
+          AND email = $2
+      `,
+      [tenant_id, studentEmail]
+    );
+
+    if (sUserExisting.rowCount > 0) {
+      studentUserId = sUserExisting.rows[0].user_id;
+    } else {
+      const sUserIns = await db.query(
+        `
+          INSERT INTO users (tenant_id, email, first_name, last_name, full_name, role)
+          VALUES ($1, $2, $3, $4, $5, 'STUDENT')
+          RETURNING user_id
+        `,
+        [tenant_id, studentEmail, sFirst || null, sLast || null, sFull]
+      );
+      studentUserId = sUserIns.rows[0].user_id;
+    }
+
+    // STUDENT row
+    let studentId;
+    const studentExisting = await db.query(
+      `
+        SELECT student_id
+        FROM students
+        WHERE tenant_id = $1
+          AND user_id = $2
+      `,
+      [tenant_id, studentUserId]
+    );
+
+    if (studentExisting.rowCount > 0) {
+      studentId = studentExisting.rows[0].student_id;
+      await db.query(
+        `
+          UPDATE students
+          SET
+            year_level = COALESCE($1, year_level),
+            student_no = COALESCE($2, student_no),
+            active = true
+          WHERE student_id = $3
+        `,
+        [sYear, sNo, studentId]
+      );
+    } else {
+      const sIns = await db.query(
+        `
+          INSERT INTO students (tenant_id, user_id, year_level, student_no, active)
+          VALUES ($1, $2, $3, $4, true)
+          RETURNING student_id
+        `,
+        [tenant_id, studentUserId, sYear, sNo]
+      );
+      studentId = sIns.rows[0].student_id;
+    }
+
+    // GUARDIAN USER
+    let guardianUserId;
+    const gUserExisting = await db.query(
+      `
+        SELECT user_id, role
+        FROM users
+        WHERE tenant_id = $1
+          AND email = $2
+      `,
+      [tenant_id, guardianEmail]
+    );
+
+    if (gUserExisting.rowCount > 0) {
+      guardianUserId = gUserExisting.rows[0].user_id;
+    } else {
+      const gUserIns = await db.query(
+        `
+          INSERT INTO users (tenant_id, email, first_name, last_name, full_name, role)
+          VALUES ($1, $2, $3, $4, $5, 'GUARDIAN')
+          RETURNING user_id
+        `,
+        [tenant_id, guardianEmail, gFirst || null, gLast || null, gFull]
+      );
+      guardianUserId = gUserIns.rows[0].user_id;
+    }
+
+    // GUARDIAN row
+    let guardianId;
+    const guardianExisting = await db.query(
+      `
+        SELECT guardian_id
+        FROM guardians
+        WHERE tenant_id = $1
+          AND user_id = $2
+      `,
+      [tenant_id, guardianUserId]
+    );
+
+    if (guardianExisting.rowCount > 0) {
+      guardianId = guardianExisting.rows[0].guardian_id;
+      await db.query(
+        `
+          UPDATE guardians
+          SET
+            phone = COALESCE($1, phone),
+            address = COALESCE($2, address)
+          WHERE guardian_id = $3
+        `,
+        [gPhone, gAddress, guardianId]
+      );
+    } else {
+      const gIns = await db.query(
+        `
+          INSERT INTO guardians (tenant_id, user_id, phone, address)
+          VALUES ($1, $2, $3, $4)
+          RETURNING guardian_id
+        `,
+        [tenant_id, guardianUserId, gPhone, gAddress]
+      );
+      guardianId = gIns.rows[0].guardian_id;
+    }
+
+    // LINK
+    const linkExisting = await db.query(
+      `
+        SELECT 1
+        FROM student_guardians
+        WHERE tenant_id = $1
+          AND student_id = $2
+          AND guardian_id = $3
+      `,
+      [tenant_id, studentId, guardianId]
+    );
+
+    if (linkExisting.rowCount === 0) {
+      await db.query(
+        `
+          INSERT INTO student_guardians (tenant_id, student_id, guardian_id)
+          VALUES ($1, $2, $3)
+        `,
+        [tenant_id, studentId, guardianId]
+      );
+    }
+
+    await db.query("COMMIT");
+
+    // Cognito sync (non-blocking)
+    try {
+      await Promise.all([
+        syncCognitoUser({ email: studentEmail, fullName: sFull, roleOrGroup: "STUDENT" }),
+        syncCognitoUser({ email: guardianEmail, fullName: gFull, roleOrGroup: "GUARDIAN" }),
+      ]);
+    } catch (cogErr) {
+      console.error(
+        "⚠️ Failed to sync student/guardian to Cognito (schooladmin):",
+        cogErr
+      );
+    }
+
+    return res.json({
+      success: true,
+      student_id: studentId,
+      guardian_id: guardianId,
+    });
+  } catch (err) {
+    try {
+      await db.query("ROLLBACK");
+    } catch (_) {}
+    console.error("❌ Error in /schooladmin/students-guardians/create:", err);
+    return res
+      .status(500)
+      .json({ error: "Failed to create student/guardian records" });
   }
-);
+});
+
+/* =========================================================================
+ * XLSX BULK UPLOAD (tenant-scoped)
+ * ========================================================================= */
 
 /**
  * POST /schooladmin/users/upload
- * multipart/form-data:
- *   role: 'TEACHER' | 'STUDENT' | 'GUARDIAN' | 'ADMIN'
- *   file: Excel file
- *
- * Same behavior as /superadmin/users/upload but:
- *  - tenant_id is forced from auth user
- *  - SCHOOLADMIN cannot be bulk uploaded.
+ * multipart/form-data: role + file
  */
 router.post(
   "/users/upload",
@@ -1432,12 +1343,8 @@ router.post(
       const { role } = req.body || {};
       const file = req.file;
 
-      if (!role) {
-        return res.status(400).json({ error: "role is required" });
-      }
-      if (!file) {
-        return res.status(400).json({ error: "No file uploaded" });
-      }
+      if (!role) return res.status(400).json({ error: "role is required" });
+      if (!file) return res.status(400).json({ error: "No file uploaded" });
 
       const roleUpper = String(role).trim().toUpperCase();
 
@@ -1459,13 +1366,12 @@ router.post(
 
       // TEACHER / ADMIN bulk
       if (roleUpper === "TEACHER" || roleUpper === "ADMIN") {
-        const client = await db.connect();
         let inserted = 0;
         let skippedExisting = 0;
         let skippedMissingEmail = 0;
 
         try {
-          await client.query("BEGIN");
+          await db.query("BEGIN");
 
           for (const row of rows) {
             const emailRaw =
@@ -1494,18 +1400,16 @@ router.post(
               continue;
             }
 
-            const exists = await client.query(
+            const exists = await db.query(
               "SELECT user_id FROM users WHERE tenant_id = $1 AND email = $2",
               [tenant_id, email]
             );
+
             if (exists.rowCount > 0) {
               skippedExisting++;
-
+              // still try cognito
               try {
-                await ensureCognitoUserAndGroup({
-                  email,
-                  role: roleUpper,
-                });
+                await syncCognitoUser({ email, fullName, roleOrGroup: roleUpper });
               } catch (cogErr) {
                 console.error(
                   "⚠️ Cognito sync error for existing bulk user (schooladmin):",
@@ -1513,32 +1417,21 @@ router.post(
                   cogErr
                 );
               }
-
               continue;
             }
 
-            await client.query(
+            await db.query(
               `
               INSERT INTO users (tenant_id, email, first_name, last_name, full_name, role)
               VALUES ($1, $2, $3, $4, $5, $6)
               `,
-              [
-                tenant_id,
-                email,
-                firstName || null,
-                lastName || null,
-                fullName,
-                roleUpper,
-              ]
+              [tenant_id, email, firstName || null, lastName || null, fullName, roleUpper]
             );
 
             inserted++;
 
             try {
-              await ensureCognitoUserAndGroup({
-                email,
-                role: roleUpper,
-              });
+              await syncCognitoUser({ email, fullName, roleOrGroup: roleUpper });
             } catch (cogErr) {
               console.error(
                 "⚠️ Cognito sync error for new bulk user (schooladmin):",
@@ -1548,7 +1441,7 @@ router.post(
             }
           }
 
-          await client.query("COMMIT");
+          await db.query("COMMIT");
 
           return res.json({
             success: true,
@@ -1560,25 +1453,21 @@ router.post(
             },
           });
         } catch (err) {
-          await client.query("ROLLBACK");
-          console.error(
-            "❌ XLSX upload (TEACHER/ADMIN schooladmin) error:",
-            err
-          );
+          try {
+            await db.query("ROLLBACK");
+          } catch (_) {}
+          console.error("❌ XLSX upload (TEACHER/ADMIN schooladmin) error:", err);
           return res.status(500).json({ error: "Failed to import users" });
-        } finally {
-          client.release();
         }
       }
 
       // STUDENT / GUARDIAN bulk: each row = student + guardian
       if (roleUpper === "STUDENT" || roleUpper === "GUARDIAN") {
-        const client = await db.connect();
         let pairsInserted = 0;
         let skippedMissingPair = 0;
 
         try {
-          await client.query("BEGIN");
+          await db.query("BEGIN");
 
           for (const row of rows) {
             // student fields
@@ -1643,12 +1532,8 @@ router.post(
               "guardian_address",
             ]);
 
-            const studentEmail = String(sEmailRaw || "")
-              .trim()
-              .toLowerCase();
-            const guardianEmail = String(gEmailRaw || "")
-              .trim()
-              .toLowerCase();
+            const studentEmail = String(sEmailRaw || "").trim().toLowerCase();
+            const guardianEmail = String(gEmailRaw || "").trim().toLowerCase();
 
             if (!studentEmail || !guardianEmail) {
               skippedMissingPair++;
@@ -1669,7 +1554,7 @@ router.post(
 
             // STUDENT USER
             let studentUserId;
-            const sUserExisting = await client.query(
+            const sUserExisting = await db.query(
               `
               SELECT user_id, role
               FROM users
@@ -1682,7 +1567,7 @@ router.post(
             if (sUserExisting.rowCount > 0) {
               studentUserId = sUserExisting.rows[0].user_id;
             } else {
-              const sUserIns = await client.query(
+              const sUserIns = await db.query(
                 `
                 INSERT INTO users (tenant_id, email, first_name, last_name, full_name, role)
                 VALUES ($1, $2, $3, $4, $5, 'STUDENT')
@@ -1695,7 +1580,7 @@ router.post(
 
             // STUDENT row
             let studentId;
-            const studentExisting = await client.query(
+            const studentExisting = await db.query(
               `
               SELECT student_id
               FROM students
@@ -1707,7 +1592,7 @@ router.post(
 
             if (studentExisting.rowCount > 0) {
               studentId = studentExisting.rows[0].student_id;
-              await client.query(
+              await db.query(
                 `
                 UPDATE students
                 SET
@@ -1719,7 +1604,7 @@ router.post(
                 [sYear, sNo, studentId]
               );
             } else {
-              const sIns = await client.query(
+              const sIns = await db.query(
                 `
                 INSERT INTO students (tenant_id, user_id, year_level, student_no, active)
                 VALUES ($1, $2, $3, $4, true)
@@ -1732,7 +1617,7 @@ router.post(
 
             // GUARDIAN USER
             let guardianUserId;
-            const gUserExisting = await client.query(
+            const gUserExisting = await db.query(
               `
               SELECT user_id, role
               FROM users
@@ -1745,7 +1630,7 @@ router.post(
             if (gUserExisting.rowCount > 0) {
               guardianUserId = gUserExisting.rows[0].user_id;
             } else {
-              const gUserIns = await client.query(
+              const gUserIns = await db.query(
                 `
                 INSERT INTO users (tenant_id, email, first_name, last_name, full_name, role)
                 VALUES ($1, $2, $3, $4, $5, 'GUARDIAN')
@@ -1758,7 +1643,7 @@ router.post(
 
             // GUARDIAN row
             let guardianId;
-            const guardianExisting = await client.query(
+            const guardianExisting = await db.query(
               `
               SELECT guardian_id
               FROM guardians
@@ -1770,7 +1655,7 @@ router.post(
 
             if (guardianExisting.rowCount > 0) {
               guardianId = guardianExisting.rows[0].guardian_id;
-              await client.query(
+              await db.query(
                 `
                 UPDATE guardians
                 SET
@@ -1781,7 +1666,7 @@ router.post(
                 [gPhone, gAddress, guardianId]
               );
             } else {
-              const gIns = await client.query(
+              const gIns = await db.query(
                 `
                 INSERT INTO guardians (tenant_id, user_id, phone, address)
                 VALUES ($1, $2, $3, $4)
@@ -1793,7 +1678,7 @@ router.post(
             }
 
             // LINK
-            const linkExisting = await client.query(
+            const linkExisting = await db.query(
               `
               SELECT 1
               FROM student_guardians
@@ -1805,7 +1690,7 @@ router.post(
             );
 
             if (linkExisting.rowCount === 0) {
-              await client.query(
+              await db.query(
                 `
                 INSERT INTO student_guardians (tenant_id, student_id, guardian_id)
                 VALUES ($1, $2, $3)
@@ -1818,14 +1703,8 @@ router.post(
 
             try {
               await Promise.all([
-                ensureCognitoUserAndGroup({
-                  email: studentEmail,
-                  role: "STUDENT",
-                }),
-                ensureCognitoUserAndGroup({
-                  email: guardianEmail,
-                  role: "GUARDIAN",
-                }),
+                syncCognitoUser({ email: studentEmail, fullName: sFull, roleOrGroup: "STUDENT" }),
+                syncCognitoUser({ email: guardianEmail, fullName: gFull, roleOrGroup: "GUARDIAN" }),
               ]);
             } catch (cogErr) {
               console.error(
@@ -1835,7 +1714,7 @@ router.post(
             }
           }
 
-          await client.query("COMMIT");
+          await db.query("COMMIT");
 
           return res.json({
             success: true,
@@ -1846,7 +1725,9 @@ router.post(
             },
           });
         } catch (err) {
-          await client.query("ROLLBACK");
+          try {
+            await db.query("ROLLBACK");
+          } catch (_) {}
           console.error(
             "❌ XLSX upload (STUDENT/GUARDIAN schooladmin) transaction error:",
             err
@@ -1854,8 +1735,6 @@ router.post(
           return res
             .status(500)
             .json({ error: "Failed to import student/guardian data" });
-        } finally {
-          client.release();
         }
       }
 
@@ -1869,13 +1748,10 @@ router.post(
 
 /* -----------------------------------------------------------------------
  * MANAGE SECTIONS (scoped to school admin's own tenant)
- * ---------------------------------------------------------------------*/
+ * --------------------------------------------------------------------- */
 
 /**
  * GET /schooladmin/sections
- * ?page=1&limit=10&search=...
- *
- * Same as /superadmin/sections, but scoped to auth tenant.
  */
 router.get("/sections", requireSchoolAdmin, async (req, res) => {
   try {
@@ -1884,6 +1760,7 @@ router.get("/sections", requireSchoolAdmin, async (req, res) => {
 
     const { page = 1, limit = 10, search = "" } = req.query;
 
+    // optional (harmless). authMiddleware already set it.
     await db.query("SELECT set_config('app.current_tenant_id', $1, false);", [
       tenant_id,
     ]);
@@ -1989,9 +1866,6 @@ router.get("/sections", requireSchoolAdmin, async (req, res) => {
 
 /**
  * GET /schooladmin/students
- * ?page=1&limit=10&search=ade
- *
- * Tenant-scoped version of /superadmin/students (for assigning to sections).
  */
 router.get("/students", requireSchoolAdmin, async (req, res) => {
   try {
@@ -2079,8 +1953,6 @@ router.get("/students", requireSchoolAdmin, async (req, res) => {
 
 /**
  * GET /schooladmin/classes
- *
- * Tenant-scoped version of /superadmin/classes.
  */
 router.get("/classes", requireSchoolAdmin, async (req, res) => {
   try {
@@ -2115,8 +1987,6 @@ router.get("/classes", requireSchoolAdmin, async (req, res) => {
 
 /**
  * GET /schooladmin/sections/:sectionId
- *
- * Tenant-scoped version of /superadmin/sections/:sectionId
  */
 router.get("/sections/:sectionId", requireSchoolAdmin, async (req, res) => {
   try {
@@ -2189,46 +2059,40 @@ router.get("/sections/:sectionId", requireSchoolAdmin, async (req, res) => {
 
 /**
  * GET /schooladmin/sections/:sectionId/students
- * ?page=1&limit=10&search=...
- *
- * Tenant-scoped version of /superadmin/sections/:sectionId/students.
  */
-router.get(
-  "/sections/:sectionId/students",
-  requireSchoolAdmin,
-  async (req, res) => {
-    try {
-      const db = req.db;
-      const tenant_id = getTenantId(req);
-      const { sectionId } = req.params;
-      const { page = 1, limit = 10, search = "" } = req.query;
+router.get("/sections/:sectionId/students", requireSchoolAdmin, async (req, res) => {
+  try {
+    const db = req.db;
+    const tenant_id = getTenantId(req);
+    const { sectionId } = req.params;
+    const { page = 1, limit = 10, search = "" } = req.query;
 
-      await db.query("SELECT set_config('app.current_tenant_id', $1, false);", [
-        tenant_id,
-      ]);
+    await db.query("SELECT set_config('app.current_tenant_id', $1, false);", [
+      tenant_id,
+    ]);
 
-      const secCheck = await db.query(
-        `
+    const secCheck = await db.query(
+      `
         SELECT section_id
         FROM sections
         WHERE section_id = $1
           AND tenant_id  = $2
-        `,
-        [sectionId, tenant_id]
-      );
+      `,
+      [sectionId, tenant_id]
+    );
 
-      if (secCheck.rowCount === 0) {
-        return res
-          .status(404)
-          .json({ error: "Section not found for this tenant" });
-      }
+    if (secCheck.rowCount === 0) {
+      return res
+        .status(404)
+        .json({ error: "Section not found for this tenant" });
+    }
 
-      const pageNum = Number(page) || 1;
-      const limitNum = Number(limit) || 10;
-      const offset = (pageNum - 1) * limitNum;
-      const searchTerm = `%${String(search).toLowerCase()}%`;
+    const pageNum = Number(page) || 1;
+    const limitNum = Number(limit) || 10;
+    const offset = (pageNum - 1) * limitNum;
+    const searchTerm = `%${String(search).toLowerCase()}%`;
 
-      const listSql = `
+    const listSql = `
         SELECT
           e.enrollment_id,
           e.tenant_id,
@@ -2263,9 +2127,9 @@ router.get(
           )
         ORDER BY LOWER(u.full_name) ASC, s.student_no ASC
         LIMIT $4 OFFSET $5
-      `;
+    `;
 
-      const countSql = `
+    const countSql = `
         SELECT COUNT(*) AS total
         FROM enrollments e
         JOIN students s
@@ -2283,179 +2147,148 @@ router.get(
             OR LOWER(COALESCE(s.student_no, '')) LIKE $3
             OR LOWER(COALESCE(s.year_level, '')) LIKE $3
           )
-      `;
+    `;
 
-      const [listRes, countRes] = await Promise.all([
-        db.query(listSql, [
-          tenant_id,
-          sectionId,
-          searchTerm,
-          limitNum,
-          offset,
-        ]),
-        db.query(countSql, [tenant_id, sectionId, searchTerm]),
-      ]);
+    const [listRes, countRes] = await Promise.all([
+      db.query(listSql, [tenant_id, sectionId, searchTerm, limitNum, offset]),
+      db.query(countSql, [tenant_id, sectionId, searchTerm]),
+    ]);
 
-      const total = Number(countRes.rows[0]?.total || 0);
-      const totalPages = Math.max(1, Math.ceil(total / limitNum));
+    const total = Number(countRes.rows[0]?.total || 0);
+    const totalPages = Math.max(1, Math.ceil(total / limitNum));
 
-      return res.json({
-        items: listRes.rows,
-        total,
-        page: pageNum,
-        limit: limitNum,
-        totalPages,
-      });
-    } catch (err) {
-      console.error("❌ Error fetching section students (schooladmin):", err);
-      return res
-        .status(500)
-        .json({ error: "Database error fetching section students" });
-    }
+    return res.json({
+      items: listRes.rows,
+      total,
+      page: pageNum,
+      limit: limitNum,
+      totalPages,
+    });
+  } catch (err) {
+    console.error("❌ Error fetching section students (schooladmin):", err);
+    return res
+      .status(500)
+      .json({ error: "Database error fetching section students" });
   }
-);
+});
 
 /**
  * POST /schooladmin/sections/:sectionId/students
  * body: { student_id }
- *
- * Tenant-scoped version of /superadmin/sections/:sectionId/students.
  */
-router.post(
-  "/sections/:sectionId/students",
-  requireSchoolAdmin,
-  async (req, res) => {
-    const db = req.db;
-    const tenant_id = getTenantId(req);
-    const { sectionId } = req.params;
-    const { student_id } = req.body || {};
+router.post("/sections/:sectionId/students", requireSchoolAdmin, async (req, res) => {
+  const db = req.db;
+  const tenant_id = getTenantId(req);
+  const { sectionId } = req.params;
+  const { student_id } = req.body || {};
 
-    if (!student_id) {
-      return res.status(400).json({ error: "student_id is required" });
-    }
+  if (!student_id) {
+    return res.status(400).json({ error: "student_id is required" });
+  }
 
-    const client = await db.connect();
+  try {
+    await db.query("SELECT set_config('app.current_tenant_id', $1, false);", [
+      tenant_id,
+    ]);
+    await db.query("BEGIN");
 
-    try {
-      await client.query(
-        "SELECT set_config('app.current_tenant_id', $1, false);",
-        [tenant_id]
-      );
-
-      await client.query("BEGIN");
-
-      const secRes = await client.query(
-        `
+    const secRes = await db.query(
+      `
         SELECT section_id, tenant_id, code
         FROM sections
         WHERE section_id = $1
           AND tenant_id  = $2
-        `,
-        [sectionId, tenant_id]
-      );
+      `,
+      [sectionId, tenant_id]
+    );
 
-      if (secRes.rowCount === 0) {
-        await client.query("ROLLBACK");
-        return res
-          .status(404)
-          .json({ error: "Section not found for this tenant" });
-      }
+    if (secRes.rowCount === 0) {
+      await db.query("ROLLBACK");
+      return res.status(404).json({ error: "Section not found for this tenant" });
+    }
 
-      const stuRes = await client.query(
-        `
+    const stuRes = await db.query(
+      `
         SELECT student_id, tenant_id, active
         FROM students
         WHERE student_id = $1
           AND tenant_id  = $2
-        `,
-        [student_id, tenant_id]
-      );
+      `,
+      [student_id, tenant_id]
+    );
 
-      if (stuRes.rowCount === 0) {
-        await client.query("ROLLBACK");
-        return res
-          .status(400)
-          .json({ error: "Invalid student_id for this tenant" });
-      }
+    if (stuRes.rowCount === 0) {
+      await db.query("ROLLBACK");
+      return res.status(400).json({ error: "Invalid student_id for this tenant" });
+    }
 
-      const enrRes = await client.query(
-        `
+    const enrRes = await db.query(
+      `
         SELECT enrollment_id, status
         FROM enrollments
         WHERE tenant_id  = $1
           AND section_id = $2
           AND student_id = $3
-        `,
-        [tenant_id, sectionId, student_id]
-      );
+      `,
+      [tenant_id, sectionId, student_id]
+    );
 
-      if (enrRes.rowCount > 0) {
-        const existing = enrRes.rows[0];
-        if (existing.status === "ACTIVE") {
-          await client.query("ROLLBACK");
-          return res.status(409).json({
-            error: "Student is already actively enrolled in this section",
-          });
-        }
+    if (enrRes.rowCount > 0) {
+      const existing = enrRes.rows[0];
+      if (existing.status === "ACTIVE") {
+        await db.query("ROLLBACK");
+        return res.status(409).json({
+          error: "Student is already actively enrolled in this section",
+        });
+      }
 
-        const updated = await client.query(
-          `
+      const updated = await db.query(
+        `
           UPDATE enrollments
           SET status = 'ACTIVE'
           WHERE enrollment_id = $1
           RETURNING enrollment_id, tenant_id, section_id, student_id, status
-          `,
-          [existing.enrollment_id]
-        );
+        `,
+        [existing.enrollment_id]
+      );
 
-        await client.query("COMMIT");
-        return res.json({
-          enrollment: updated.rows[0],
-          message: "Enrollment reactivated",
-        });
-      }
+      await db.query("COMMIT");
+      return res.json({
+        enrollment: updated.rows[0],
+        message: "Enrollment reactivated",
+      });
+    }
 
-      const insert = await client.query(
-        `
+    const insert = await db.query(
+      `
         INSERT INTO enrollments (tenant_id, section_id, student_id, status)
         VALUES ($1, $2, $3, 'ACTIVE')
         RETURNING enrollment_id, tenant_id, section_id, student_id, status
-        `,
-        [tenant_id, sectionId, student_id]
-      );
+      `,
+      [tenant_id, sectionId, student_id]
+    );
 
-      await client.query("COMMIT");
-      return res.status(201).json({
-        enrollment: insert.rows[0],
-        message: "Student enrolled in section",
-      });
-    } catch (err) {
-      await client.query("ROLLBACK");
-      console.error(
-        "❌ Error enrolling student in section (schooladmin):",
-        err
-      );
+    await db.query("COMMIT");
+    return res.status(201).json({
+      enrollment: insert.rows[0],
+      message: "Student enrolled in section",
+    });
+  } catch (err) {
+    try {
+      await db.query("ROLLBACK");
+    } catch (_) {}
+    console.error("❌ Error enrolling student in section (schooladmin):", err);
 
-      if (err.code === "23505") {
-        return res.status(409).json({
-          error: "Student already enrolled in this section",
-        });
-      }
-
-      return res
-        .status(500)
-        .json({ error: "Failed to enroll student in section" });
-    } finally {
-      client.release();
+    if (err.code === "23505") {
+      return res.status(409).json({ error: "Student already enrolled in this section" });
     }
+
+    return res.status(500).json({ error: "Failed to enroll student in section" });
   }
-);
+});
 
 /**
  * DELETE /schooladmin/sections/:sectionId/students/:studentId
- *
- * Remove (drop) a student from a section in this tenant.
- * We simply mark the enrollment as INACTIVE so history is preserved.
  */
 router.delete(
   "/sections/:sectionId/students/:studentId",
@@ -2464,54 +2297,44 @@ router.delete(
     const db = req.db;
     const tenant_id = getTenantId(req);
     const { sectionId, studentId } = req.params;
-    const client = await db.connect();
 
     try {
-      // Ensure RLS / tenant context is set (if you’re using it)
-      await client.query(
-        "SELECT set_config('app.current_tenant_id', $1, false);",
-        [tenant_id]
-      );
-      await client.query("BEGIN");
+      await db.query("SELECT set_config('app.current_tenant_id', $1, false);", [
+        tenant_id,
+      ]);
+      await db.query("BEGIN");
 
-      // Check section belongs to this tenant
-      const secRes = await client.query(
+      const secRes = await db.query(
         `
         SELECT section_id
         FROM sections
         WHERE section_id = $1
           AND tenant_id  = $2
-        `,
+      `,
         [sectionId, tenant_id]
       );
 
       if (secRes.rowCount === 0) {
-        await client.query("ROLLBACK");
-        return res
-          .status(404)
-          .json({ error: "Section not found for this tenant" });
+        await db.query("ROLLBACK");
+        return res.status(404).json({ error: "Section not found for this tenant" });
       }
 
-      // Check student belongs to this tenant
-      const stuRes = await client.query(
+      const stuRes = await db.query(
         `
         SELECT student_id
         FROM students
         WHERE student_id = $1
           AND tenant_id  = $2
-        `,
+      `,
         [studentId, tenant_id]
       );
 
       if (stuRes.rowCount === 0) {
-        await client.query("ROLLBACK");
-        return res
-          .status(400)
-          .json({ error: "Invalid student_id for this tenant" });
+        await db.query("ROLLBACK");
+        return res.status(400).json({ error: "Invalid student_id for this tenant" });
       }
 
-      // Soft-drop the enrollment (status != 'ACTIVE' so it disappears everywhere)
-      const enrRes = await client.query(
+      const enrRes = await db.query(
         `
         UPDATE enrollments
         SET status = 'INACTIVE'
@@ -2520,18 +2343,18 @@ router.delete(
           AND student_id = $3
           AND status     = 'ACTIVE'
         RETURNING enrollment_id, tenant_id, section_id, student_id, status
-        `,
+      `,
         [tenant_id, sectionId, studentId]
       );
 
       if (enrRes.rowCount === 0) {
-        await client.query("ROLLBACK");
+        await db.query("ROLLBACK");
         return res.status(404).json({
           error: "Active enrollment not found for this student in this section",
         });
       }
 
-      await client.query("COMMIT");
+      await db.query("COMMIT");
 
       return res.json({
         success: true,
@@ -2539,48 +2362,24 @@ router.delete(
         enrollment: enrRes.rows[0],
       });
     } catch (err) {
-      await client.query("ROLLBACK");
-      console.error(
-        "❌ Error removing student from section (schooladmin):",
-        err
-      );
-      return res
-        .status(500)
-        .json({ error: "Failed to remove student from section" });
-    } finally {
-      client.release();
+      try {
+        await db.query("ROLLBACK");
+      } catch (_) {}
+      console.error("❌ Error removing student from section (schooladmin):", err);
+      return res.status(500).json({ error: "Failed to remove student from section" });
     }
   }
 );
 
-
 /**
  * POST /schooladmin/sections
- *
- * Same as /superadmin/sections but tenant_id forced from auth user.
- * body: {
- *   class_id?,
- *   code,
- *   teacher_user_id,
- *   year_level,
- *   subject_id?,
- *   timetable_blocks?: [
- *     { day_of_week: 1-7, block_number: 1-n }, ...
- *   ]
- * }
  */
 router.post("/sections", requireSchoolAdmin, async (req, res) => {
   const db = req.db;
   const tenant_id = getTenantId(req);
 
-  let {
-    class_id,
-    code,
-    teacher_user_id,
-    year_level,
-    subject_id,
-    timetable_blocks,
-  } = req.body || {};
+  let { class_id, code, teacher_user_id, year_level, subject_id, timetable_blocks } =
+    req.body || {};
 
   console.log("▶ POST /schooladmin/sections body:", req.body);
 
@@ -2598,9 +2397,7 @@ router.post("/sections", requireSchoolAdmin, async (req, res) => {
 
     year_level = year_level ? String(year_level).trim() : "";
     if (!year_level) {
-      return res
-        .status(400)
-        .json({ error: "year_level is required (e.g. G6, G10)" });
+      return res.status(400).json({ error: "year_level is required (e.g. G6, G10)" });
     }
 
     if (!subject_id || String(subject_id).trim() === "") {
@@ -2635,9 +2432,7 @@ router.post("/sections", requireSchoolAdmin, async (req, res) => {
         }
 
         if (!Number.isInteger(block) || block < 1) {
-          errors.push(
-            `Row ${idx + 1}: block_number must be a positive integer`
-          );
+          errors.push(`Row ${idx + 1}: block_number must be a positive integer`);
           return;
         }
 
@@ -2656,373 +2451,335 @@ router.post("/sections", requireSchoolAdmin, async (req, res) => {
       }
     }
 
-    const client = await db.connect();
+    await db.query("SELECT set_config('app.current_tenant_id', $1, false);", [
+      tenant_id,
+    ]);
+    await db.query("BEGIN");
 
-    try {
-      await client.query(
-        "SELECT set_config('app.current_tenant_id', $1, false);",
-        [tenant_id]
-      );
-      await client.query("BEGIN");
-
-      const teacherRes = await client.query(
-        `
+    const teacherRes = await db.query(
+      `
         SELECT user_id, role, full_name, email
         FROM users
         WHERE user_id = $1
           AND tenant_id = $2
-        `,
-        [teacher_user_id, tenant_id]
-      );
-      if (teacherRes.rowCount === 0) {
-        await client.query("ROLLBACK");
-        return res
-          .status(400)
-          .json({ error: "Invalid teacher_user_id for this tenant" });
-      }
-      const teacherRow = teacherRes.rows[0];
-      const role = (teacherRow.role || "").toUpperCase();
-      if (role !== "TEACHER") {
-        await client.query("ROLLBACK");
-        return res.status(400).json({
-          error: "Assigned teacher_user_id must belong to a TEACHER user",
-        });
-      }
+      `,
+      [teacher_user_id, tenant_id]
+    );
 
-      const exists = await client.query(
-        `
+    if (teacherRes.rowCount === 0) {
+      await db.query("ROLLBACK");
+      return res.status(400).json({ error: "Invalid teacher_user_id for this tenant" });
+    }
+
+    const teacherRow = teacherRes.rows[0];
+    const role = (teacherRow.role || "").toUpperCase();
+    if (role !== "TEACHER") {
+      await db.query("ROLLBACK");
+      return res.status(400).json({
+        error: "Assigned teacher_user_id must belong to a TEACHER user",
+      });
+    }
+
+    const exists = await db.query(
+      `
         SELECT 1
         FROM sections
         WHERE tenant_id = $1
           AND code = $2
-        `,
-        [tenant_id, code]
-      );
-      if (exists.rowCount > 0) {
-        await client.query("ROLLBACK");
-        return res.status(409).json({
-          error: "A section with that code already exists for this tenant",
-        });
-      }
+      `,
+      [tenant_id, code]
+    );
 
-      if (!class_id) {
-        if (subject_id) {
-          const subjRes = await client.query(
-            `
+    if (exists.rowCount > 0) {
+      await db.query("ROLLBACK");
+      return res.status(409).json({
+        error: "A section with that code already exists for this tenant",
+      });
+    }
+
+    // Ensure class_id
+    if (!class_id) {
+      if (subject_id) {
+        const subjRes = await db.query(
+          `
             SELECT subject_id, code, name
             FROM subjects
             WHERE subject_id = $1
-            `,
-            [subject_id]
-          );
-          if (subjRes.rowCount === 0) {
-            await client.query("ROLLBACK");
-            return res.status(400).json({ error: "Invalid subject_id" });
-          }
-          const subj = subjRes.rows[0];
-          const className = `${year_level} - ${subj.code}`;
+          `,
+          [subject_id]
+        );
 
-          const existingClass = await client.query(
-            `
+        if (subjRes.rowCount === 0) {
+          await db.query("ROLLBACK");
+          return res.status(400).json({ error: "Invalid subject_id" });
+        }
+
+        const subj = subjRes.rows[0];
+        const className = `${year_level} - ${subj.code}`;
+
+        const existingClass = await db.query(
+          `
             SELECT class_id
             FROM classes
             WHERE tenant_id = $1
               AND year_level = $2
               AND subject_id = $3
             LIMIT 1
-            `,
-            [tenant_id, year_level, subject_id]
-          );
+          `,
+          [tenant_id, year_level, subject_id]
+        );
 
-          if (existingClass.rowCount > 0) {
-            class_id = existingClass.rows[0].class_id;
-          } else {
-            const inserted = await client.query(
-              `
+        if (existingClass.rowCount > 0) {
+          class_id = existingClass.rows[0].class_id;
+        } else {
+          const inserted = await db.query(
+            `
               INSERT INTO classes (tenant_id, name, year_level, subject_id)
               VALUES ($1, $2, $3, $4)
               RETURNING class_id
-              `,
-              [tenant_id, className, year_level, subject_id]
-            );
-            class_id = inserted.rows[0].class_id;
-          }
-        } else {
-          const className = `${year_level} Homeroom`;
+            `,
+            [tenant_id, className, year_level, subject_id]
+          );
+          class_id = inserted.rows[0].class_id;
+        }
+      } else {
+        const className = `${year_level} Homeroom`;
 
-          const existingClass = await client.query(
-            `
+        const existingClass = await db.query(
+          `
             SELECT class_id
             FROM classes
             WHERE tenant_id = $1
               AND year_level = $2
               AND subject_id IS NULL
             LIMIT 1
-            `,
-            [tenant_id, year_level]
-          );
+          `,
+          [tenant_id, year_level]
+        );
 
-          if (existingClass.rowCount > 0) {
-            class_id = existingClass.rows[0].class_id;
-          } else {
-            const inserted = await client.query(
-              `
+        if (existingClass.rowCount > 0) {
+          class_id = existingClass.rows[0].class_id;
+        } else {
+          const inserted = await db.query(
+            `
               INSERT INTO classes (tenant_id, name, year_level, subject_id)
               VALUES ($1, $2, $3, NULL)
               RETURNING class_id
-              `,
-              [tenant_id, className, year_level]
-            );
-            class_id = inserted.rows[0].class_id;
-          }
+            `,
+            [tenant_id, className, year_level]
+          );
+          class_id = inserted.rows[0].class_id;
         }
-      } else {
-        const classRes = await client.query(
-          `
+      }
+    } else {
+      const classRes = await db.query(
+        `
           SELECT class_id, tenant_id, name, year_level
           FROM classes
           WHERE class_id = $1
             AND tenant_id = $2
-          `,
-          [class_id, tenant_id]
-        );
-        if (classRes.rowCount === 0) {
-          await client.query("ROLLBACK");
-          return res
-            .status(400)
-            .json({ error: "Invalid class_id for this tenant" });
-        }
-      }
+        `,
+        [class_id, tenant_id]
+      );
 
-      const sectionInsert = await client.query(
-        `
+      if (classRes.rowCount === 0) {
+        await db.query("ROLLBACK");
+        return res.status(400).json({ error: "Invalid class_id for this tenant" });
+      }
+    }
+
+    const sectionInsert = await db.query(
+      `
         INSERT INTO sections (tenant_id, class_id, teacher_user_id, code)
         VALUES ($1, $2, $3, $4)
         RETURNING section_id, tenant_id, class_id, teacher_user_id, code
-        `,
-        [tenant_id, class_id, teacher_user_id, code]
-      );
-
-      const section = sectionInsert.rows[0];
-
-      if (cleanedBlocks.length > 0) {
-        const values = [];
-        const params = [];
-        let idx = 1;
-
-        cleanedBlocks.forEach((b) => {
-          values.push(`($${idx++}, $${idx++}, $${idx++}, $${idx++})`);
-          params.push(
-            tenant_id,
-            section.section_id,
-            b.day_of_week,
-            b.block_number
-          );
-        });
-
-        const sql = `
-          INSERT INTO section_timetables (
-            tenant_id,
-            section_id,
-            day_of_week,
-            block_number
-          )
-          VALUES ${values.join(", ")}
-          ON CONFLICT (tenant_id, section_id, day_of_week, block_number)
-          DO NOTHING
-        `;
-
-        await client.query(sql, params);
-      }
-
-      await client.query("COMMIT");
-
-      return res.status(201).json({
-        ...section,
-        timetable_blocks: cleanedBlocks,
-      });
-    } catch (err) {
-      await client.query("ROLLBACK");
-      console.error(
-        "❌ Error creating section (with timetable, schooladmin):",
-        err.code,
-        err.message,
-        err.detail
-      );
-      return res.status(500).json({
-        error: err.message || "Failed to create section",
-      });
-    } finally {
-      client.release();
-    }
-  } catch (outerErr) {
-    console.error(
-      "❌ Outer error creating section (schooladmin):",
-      outerErr
+      `,
+      [tenant_id, class_id, teacher_user_id, code]
     );
-    return res
-      .status(500)
-      .json({ error: outerErr.message || "Failed to create section" });
+
+    const section = sectionInsert.rows[0];
+
+    if (cleanedBlocks.length > 0) {
+      const values = [];
+      const params = [];
+      let idx = 1;
+
+      cleanedBlocks.forEach((b) => {
+        values.push(`($${idx++}, $${idx++}, $${idx++}, $${idx++})`);
+        params.push(tenant_id, section.section_id, b.day_of_week, b.block_number);
+      });
+
+      const sql = `
+        INSERT INTO section_timetables (
+          tenant_id,
+          section_id,
+          day_of_week,
+          block_number
+        )
+        VALUES ${values.join(", ")}
+        ON CONFLICT (tenant_id, section_id, day_of_week, block_number)
+        DO NOTHING
+      `;
+
+      await db.query(sql, params);
+    }
+
+    await db.query("COMMIT");
+
+    return res.status(201).json({
+      ...section,
+      timetable_blocks: cleanedBlocks,
+    });
+  } catch (err) {
+    try {
+      await db.query("ROLLBACK");
+    } catch (_) {}
+    console.error(
+      "❌ Error creating section (with timetable, schooladmin):",
+      err.code,
+      err.message,
+      err.detail
+    );
+    return res.status(500).json({
+      error: err.message || "Failed to create section",
+    });
   }
 });
 
 /**
  * GET /schooladmin/sections/:sectionId/timetable
- *
- * Tenant-scoped version of /superadmin/sections/:sectionId/timetable.
  */
-router.get(
-  "/sections/:sectionId/timetable",
-  requireSchoolAdmin,
-  async (req, res) => {
-    try {
-      const db = req.db;
-      const tenant_id = getTenantId(req);
-      const { sectionId } = req.params;
+router.get("/sections/:sectionId/timetable", requireSchoolAdmin, async (req, res) => {
+  try {
+    const db = req.db;
+    const tenant_id = getTenantId(req);
+    const { sectionId } = req.params;
 
-      await db.query("SELECT set_config('app.current_tenant_id', $1, false);", [
-        tenant_id,
-      ]);
+    await db.query("SELECT set_config('app.current_tenant_id', $1, false);", [
+      tenant_id,
+    ]);
 
-      const secCheck = await db.query(
-        `
+    const secCheck = await db.query(
+      `
         SELECT section_id
         FROM sections
         WHERE section_id = $1
           AND tenant_id  = $2
-        `,
-        [sectionId, tenant_id]
-      );
+      `,
+      [sectionId, tenant_id]
+    );
 
-      if (secCheck.rowCount === 0) {
-        return res
-          .status(404)
-          .json({ error: "Section not found for this tenant" });
-      }
+    if (secCheck.rowCount === 0) {
+      return res.status(404).json({ error: "Section not found for this tenant" });
+    }
 
-      const ttRes = await db.query(
-        `
+    const ttRes = await db.query(
+      `
         SELECT day_of_week, block_number
         FROM section_timetables
         WHERE tenant_id = $1
           AND section_id = $2
         ORDER BY day_of_week, block_number
-        `,
-        [tenant_id, sectionId]
-      );
+      `,
+      [tenant_id, sectionId]
+    );
 
-      const blocksByDay = {};
-      for (const row of ttRes.rows) {
-        const dayKey = String(row.day_of_week);
-        if (!blocksByDay[dayKey]) blocksByDay[dayKey] = [];
-        blocksByDay[dayKey].push(row.block_number);
-      }
-
-      return res.json({
-        tenant_id,
-        section_id: sectionId,
-        blocksByDay,
-      });
-    } catch (err) {
-      console.error(
-        "❌ Error fetching section timetable (schooladmin):",
-        err
-      );
-      return res
-        .status(500)
-        .json({ error: "Database error fetching section timetable" });
+    const blocksByDay = {};
+    for (const row of ttRes.rows) {
+      const dayKey = String(row.day_of_week);
+      if (!blocksByDay[dayKey]) blocksByDay[dayKey] = [];
+      blocksByDay[dayKey].push(row.block_number);
     }
+
+    return res.json({
+      tenant_id,
+      section_id: sectionId,
+      blocksByDay,
+    });
+  } catch (err) {
+    console.error("❌ Error fetching section timetable (schooladmin):", err);
+    return res
+      .status(500)
+      .json({ error: "Database error fetching section timetable" });
   }
-);
+});
 
 /**
  * PUT /schooladmin/sections/:sectionId/timetable
  * body: { blocksByDay: { "1": [1,2,3], "2": [1,4], ... } }
  */
-router.put(
-  "/sections/:sectionId/timetable",
-  requireSchoolAdmin,
-  async (req, res) => {
-    const db = req.db;
-    const tenant_id = getTenantId(req);
-    const { sectionId } = req.params;
-    let { blocksByDay } = req.body || {};
+router.put("/sections/:sectionId/timetable", requireSchoolAdmin, async (req, res) => {
+  const db = req.db;
+  const tenant_id = getTenantId(req);
+  const { sectionId } = req.params;
+  let { blocksByDay } = req.body || {};
 
-    if (!blocksByDay || typeof blocksByDay !== "object") {
-      return res
-        .status(400)
-        .json({ error: "blocksByDay object is required in request body" });
-    }
+  if (!blocksByDay || typeof blocksByDay !== "object") {
+    return res
+      .status(400)
+      .json({ error: "blocksByDay object is required in request body" });
+  }
 
-    const client = await db.connect();
+  try {
+    await db.query("SELECT set_config('app.current_tenant_id', $1, false);", [
+      tenant_id,
+    ]);
+    await db.query("BEGIN");
 
-    try {
-      await client.query(
-        "SELECT set_config('app.current_tenant_id', $1, false);",
-        [tenant_id]
-      );
-      await client.query("BEGIN");
-
-      const secCheck = await client.query(
-        `
+    const secCheck = await db.query(
+      `
         SELECT section_id
         FROM sections
         WHERE section_id = $1
           AND tenant_id  = $2
-        `,
-        [sectionId, tenant_id]
-      );
+      `,
+      [sectionId, tenant_id]
+    );
 
-      if (secCheck.rowCount === 0) {
-        await client.query("ROLLBACK");
-        return res
-          .status(404)
-          .json({ error: "Section not found for this tenant" });
-      }
+    if (secCheck.rowCount === 0) {
+      await db.query("ROLLBACK");
+      return res.status(404).json({ error: "Section not found for this tenant" });
+    }
 
-      await client.query(
-        `
+    await db.query(
+      `
         DELETE FROM section_timetables
         WHERE tenant_id = $1
           AND section_id = $2
-        `,
-        [tenant_id, sectionId]
-      );
+      `,
+      [tenant_id, sectionId]
+    );
 
-      const values = [];
-      const params = [];
-      let idx = 1;
+    const values = [];
+    const params = [];
+    let idx = 1;
 
-      for (const [dayKey, blocks] of Object.entries(blocksByDay)) {
-        const day = parseInt(dayKey, 10);
+    for (const [dayKey, blocks] of Object.entries(blocksByDay)) {
+      const day = parseInt(dayKey, 10);
 
-        if (!Number.isInteger(day) || day < 1 || day > 7) {
-          console.warn(
-            `Skipping invalid day_of_week '${dayKey}' in timetable payload`
-          );
+      if (!Number.isInteger(day) || day < 1 || day > 7) {
+        console.warn(`Skipping invalid day_of_week '${dayKey}' in timetable payload`);
+        continue;
+      }
+
+      if (!Array.isArray(blocks)) continue;
+
+      for (const rawBlock of blocks) {
+        const blockNumber = parseInt(String(rawBlock), 10);
+
+        if (!Number.isInteger(blockNumber) || blockNumber < 1) {
+          console.warn(`Skipping invalid block_number '${rawBlock}' for day ${day}`);
           continue;
         }
 
-        if (!Array.isArray(blocks)) continue;
-
-        for (const rawBlock of blocks) {
-          const blockNumber = parseInt(String(rawBlock), 10);
-
-          if (!Number.isInteger(blockNumber) || blockNumber < 1) {
-            console.warn(
-              `Skipping invalid block_number '${rawBlock}' for day ${day}`
-            );
-            continue;
-          }
-
-          values.push(`($${idx++}, $${idx++}, $${idx++}, $${idx++})`);
-          params.push(tenant_id, sectionId, day, blockNumber);
-        }
+        values.push(`($${idx++}, $${idx++}, $${idx++}, $${idx++})`);
+        params.push(tenant_id, sectionId, day, blockNumber);
       }
+    }
 
-      if (values.length > 0) {
-        await client.query(
-          `
+    if (values.length > 0) {
+      await db.query(
+        `
           INSERT INTO section_timetables (
             tenant_id,
             section_id,
@@ -3033,37 +2790,28 @@ router.put(
           ON CONFLICT (tenant_id, section_id, day_of_week, block_number)
           DO NOTHING
         `,
-          params
-        );
-      }
-
-      await client.query("COMMIT");
-
-      return res.json({
-        success: true,
-        tenant_id,
-        section_id: sectionId,
-      });
-    } catch (err) {
-      await client.query("ROLLBACK");
-      console.error(
-        "❌ Error saving section timetable (schooladmin):",
-        err
+        params
       );
-      return res
-        .status(500)
-        .json({ error: "Failed to save section timetable" });
-    } finally {
-      client.release();
     }
+
+    await db.query("COMMIT");
+
+    return res.json({
+      success: true,
+      tenant_id,
+      section_id: sectionId,
+    });
+  } catch (err) {
+    try {
+      await db.query("ROLLBACK");
+    } catch (_) {}
+    console.error("❌ Error saving section timetable (schooladmin):", err);
+    return res.status(500).json({ error: "Failed to save section timetable" });
   }
-);
+});
 
 /**
- * GET /schooladmin/period-templates
- * ?academic_year=...
- *
- * Tenant-scoped version of /superadmin/period-templates.
+ * GET /schooladmin/period-templates?academic_year=...
  */
 router.get("/period-templates", requireSchoolAdmin, async (req, res) => {
   try {
@@ -3098,7 +2846,7 @@ router.get("/period-templates", requireSchoolAdmin, async (req, res) => {
         WHERE tenant_id = $1
           AND academic_year = $2
         ORDER BY display_order, start_time
-        `,
+      `,
       [tenant_id, academic_year]
     );
 
@@ -3117,8 +2865,6 @@ router.get("/period-templates", requireSchoolAdmin, async (req, res) => {
 
 /**
  * PUT /schooladmin/period-templates
- *
- * Tenant-scoped version of /superadmin/period-templates PUT.
  */
 router.put("/period-templates", requireSchoolAdmin, async (req, res) => {
   const db = req.db;
@@ -3134,9 +2880,7 @@ router.put("/period-templates", requireSchoolAdmin, async (req, res) => {
     }
 
     if (!Array.isArray(templates)) {
-      return res.status(400).json({
-        error: "templates must be an array",
-      });
+      return res.status(400).json({ error: "templates must be an array" });
     }
 
     const cleaned = [];
@@ -3158,14 +2902,10 @@ router.put("/period-templates", requireSchoolAdmin, async (req, res) => {
       const end = String(end_time || "").trim();
       const breakFlag = Boolean(is_break);
 
-      if (!name) {
-        errors.push(`Row ${idx + 1}: name is required (e.g. "Block 1")`);
-      }
+      if (!name) errors.push(`Row ${idx + 1}: name is required (e.g. "Block 1")`);
 
       if (!Number.isInteger(order) || order < 1) {
-        errors.push(
-          `Row ${idx + 1}: display_order must be a positive integer`
-        );
+        errors.push(`Row ${idx + 1}: display_order must be a positive integer`);
       } else if (seenOrders.has(order)) {
         errors.push(
           `Row ${idx + 1}: duplicate display_order ${order} in templates payload`
@@ -3174,16 +2914,8 @@ router.put("/period-templates", requireSchoolAdmin, async (req, res) => {
         seenOrders.add(order);
       }
 
-      if (!start) {
-        errors.push(
-          `Row ${idx + 1}: start_time is required (e.g. "08:00")`
-        );
-      }
-      if (!end) {
-        errors.push(
-          `Row ${idx + 1}: end_time is required (e.g. "08:45")`
-        );
-      }
+      if (!start) errors.push(`Row ${idx + 1}: start_time is required (e.g. "08:00")`);
+      if (!end) errors.push(`Row ${idx + 1}: end_time is required (e.g. "08:45")`);
 
       cleaned.push({
         name,
@@ -3201,226 +2933,196 @@ router.put("/period-templates", requireSchoolAdmin, async (req, res) => {
       });
     }
 
-    const client = await db.connect();
+    await db.query("SELECT set_config('app.current_tenant_id', $1, false);", [
+      tenant_id,
+    ]);
+    await db.query("BEGIN");
 
-    try {
-      await client.query(
-        "SELECT set_config('app.current_tenant_id', $1, false);",
-        [tenant_id]
-      );
-      await client.query("BEGIN");
+    await db.query(
+      `
+        DELETE FROM school_period_templates
+        WHERE tenant_id = $1
+          AND academic_year = $2
+      `,
+      [tenant_id, academic_year]
+    );
 
-      await client.query(
-        `
-          DELETE FROM school_period_templates
-          WHERE tenant_id = $1
-            AND academic_year = $2
-          `,
-        [tenant_id, academic_year]
-      );
+    if (cleaned.length > 0) {
+      const values = [];
+      const params = [];
+      let idx = 1;
 
-      if (cleaned.length > 0) {
-        const values = [];
-        const params = [];
-        let idx = 1;
-
-        cleaned.forEach((tpl) => {
-          values.push(
-            `($${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++})`
-          );
-          params.push(
-            tenant_id,
-            academic_year,
-            tpl.name,
-            tpl.display_order,
-            tpl.start_time,
-            tpl.end_time,
-            tpl.is_break
-          );
-        });
-
-        await client.query(
-          `
-            INSERT INTO school_period_templates (
-              tenant_id,
-              academic_year,
-              name,
-              display_order,
-              start_time,
-              end_time,
-              is_break
-            )
-            VALUES ${values.join(", ")}
-            `,
-          params
+      cleaned.forEach((tpl) => {
+        values.push(
+          `($${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++}, $${idx++})`
         );
-      }
+        params.push(
+          tenant_id,
+          academic_year,
+          tpl.name,
+          tpl.display_order,
+          tpl.start_time,
+          tpl.end_time,
+          tpl.is_break
+        );
+      });
 
-      const result = await client.query(
+      await db.query(
         `
-          SELECT
-            period_template_id,
+          INSERT INTO school_period_templates (
             tenant_id,
             academic_year,
             name,
             display_order,
-            start_time::text AS start_time,
-            end_time::text   AS end_time,
-            is_break,
-            created_at,
-            updated_at
-          FROM school_period_templates
-          WHERE tenant_id = $1
-            AND academic_year = $2
-          ORDER BY display_order, start_time
-          `,
-        [tenant_id, academic_year]
+            start_time,
+            end_time,
+            is_break
+          )
+          VALUES ${values.join(", ")}
+        `,
+        params
       );
-
-      await client.query("COMMIT");
-
-      return res.json({
-        tenant_id,
-        academic_year,
-        templates: result.rows,
-      });
-    } catch (err) {
-      await client.query("ROLLBACK");
-      console.error(
-        "❌ Error saving period templates (schooladmin):",
-        err.code,
-        err.message,
-        err.detail
-      );
-
-      if (err.code === "23505") {
-        return res.status(409).json({
-          error:
-            "Duplicate period display_order or name for this tenant and academic year",
-        });
-      }
-
-      return res
-        .status(500)
-        .json({ error: "Failed to save period templates" });
-    } finally {
-      client.release();
     }
-  } catch (outerErr) {
-    console.error(
-      "❌ Outer error saving period templates (schooladmin):",
-      outerErr
+
+    const result = await db.query(
+      `
+        SELECT
+          period_template_id,
+          tenant_id,
+          academic_year,
+          name,
+          display_order,
+          start_time::text AS start_time,
+          end_time::text   AS end_time,
+          is_break,
+          created_at,
+          updated_at
+        FROM school_period_templates
+        WHERE tenant_id = $1
+          AND academic_year = $2
+        ORDER BY display_order, start_time
+      `,
+      [tenant_id, academic_year]
     );
-    return res.status(500).json({
-      error: outerErr.message || "Failed to save period templates",
+
+    await db.query("COMMIT");
+
+    return res.json({
+      tenant_id,
+      academic_year,
+      templates: result.rows,
     });
+  } catch (err) {
+    try {
+      await db.query("ROLLBACK");
+    } catch (_) {}
+    console.error(
+      "❌ Error saving period templates (schooladmin):",
+      err.code,
+      err.message,
+      err.detail
+    );
+
+    if (err.code === "23505") {
+      return res.status(409).json({
+        error: "Duplicate period display_order or name for this tenant and academic year",
+      });
+    }
+
+    return res.status(500).json({ error: "Failed to save period templates" });
   }
 });
 
 /**
  * GET /schooladmin/teachers/:userId/timetable
- *
- * Tenant-scoped version of /superadmin/teachers/:userId/timetable.
  */
-router.get(
-  "/teachers/:userId/timetable",
-  requireSchoolAdmin,
-  async (req, res) => {
-    const db = req.db;
-    const tenant_id = getTenantId(req);
-    const { userId } = req.params;
+router.get("/teachers/:userId/timetable", requireSchoolAdmin, async (req, res) => {
+  const db = req.db;
+  const tenant_id = getTenantId(req);
+  const { userId } = req.params;
 
-    try {
-      await db.query("SELECT set_config('app.current_tenant_id', $1, false);", [
-        tenant_id,
-      ]);
+  try {
+    await db.query("SELECT set_config('app.current_tenant_id', $1, false);", [
+      tenant_id,
+    ]);
 
-      const sql = `
-        SELECT
-          u.user_id              AS teacher_user_id,
-          u.full_name            AS teacher_name,
-          u.email                AS teacher_email,
-          st.day_of_week,
-          CASE st.day_of_week
-            WHEN 1 THEN 'Monday'
-            WHEN 2 THEN 'Tuesday'
-            WHEN 3 THEN 'Wednesday'
-            WHEN 4 THEN 'Thursday'
-            WHEN 5 THEN 'Friday'
-            WHEN 6 THEN 'Saturday'
-            WHEN 7 THEN 'Sunday'
-          END                    AS day_name,
-          st.block_number,
-          sec.section_id,
-          sec.code               AS section_code,
-          c.class_id,
-          c.name                 AS class_name,
-          c.year_level,
-          subj.subject_id,
-          subj.code              AS subject_code,
-          subj.name              AS subject_name
-        FROM users u
-        JOIN sections sec
-          ON sec.teacher_user_id = u.user_id
-         AND sec.tenant_id       = u.tenant_id
-        JOIN classes c
-          ON c.class_id = sec.class_id
-        LEFT JOIN subjects subj
-          ON subj.subject_id = c.subject_id
-        JOIN section_timetables st
-          ON st.section_id  = sec.section_id
-         AND st.tenant_id   = sec.tenant_id
-        WHERE u.tenant_id = $1
-          AND u.user_id   = $2
-        ORDER BY
-          st.day_of_week,
-          st.block_number,
-          c.year_level,
-          sec.code
-      `;
+    const sql = `
+      SELECT
+        u.user_id              AS teacher_user_id,
+        u.full_name            AS teacher_name,
+        u.email                AS teacher_email,
+        st.day_of_week,
+        CASE st.day_of_week
+          WHEN 1 THEN 'Monday'
+          WHEN 2 THEN 'Tuesday'
+          WHEN 3 THEN 'Wednesday'
+          WHEN 4 THEN 'Thursday'
+          WHEN 5 THEN 'Friday'
+          WHEN 6 THEN 'Saturday'
+          WHEN 7 THEN 'Sunday'
+        END                    AS day_name,
+        st.block_number,
+        sec.section_id,
+        sec.code               AS section_code,
+        c.class_id,
+        c.name                 AS class_name,
+        c.year_level,
+        subj.subject_id,
+        subj.code              AS subject_code,
+        subj.name              AS subject_name
+      FROM users u
+      JOIN sections sec
+        ON sec.teacher_user_id = u.user_id
+       AND sec.tenant_id       = u.tenant_id
+      JOIN classes c
+        ON c.class_id = sec.class_id
+      LEFT JOIN subjects subj
+        ON subj.subject_id = c.subject_id
+      JOIN section_timetables st
+        ON st.section_id  = sec.section_id
+       AND st.tenant_id   = sec.tenant_id
+      WHERE u.tenant_id = $1
+        AND u.user_id   = $2
+      ORDER BY
+        st.day_of_week,
+        st.block_number,
+        c.year_level,
+        sec.code
+    `;
 
-      const result = await db.query(sql, [tenant_id, userId]);
+    const result = await db.query(sql, [tenant_id, userId]);
 
-      return res.json({
-        teacher: result.rows[0]
-          ? {
-              user_id: result.rows[0].teacher_user_id,
-              full_name: result.rows[0].teacher_name,
-              email: result.rows[0].teacher_email,
-            }
-          : null,
-        items: result.rows,
-      });
-    } catch (err) {
-      console.error(
-        "❌ Error fetching teacher timetable (schooladmin):",
-        err
-      );
-      return res.status(500).json({ error: "Failed to load teacher timetable" });
-    }
+    return res.json({
+      teacher: result.rows[0]
+        ? {
+            user_id: result.rows[0].teacher_user_id,
+            full_name: result.rows[0].teacher_name,
+            email: result.rows[0].teacher_email,
+          }
+        : null,
+      items: result.rows,
+    });
+  } catch (err) {
+    console.error("❌ Error fetching teacher timetable (schooladmin):", err);
+    return res.status(500).json({ error: "Failed to load teacher timetable" });
   }
-);
+});
 
 /**
  * GET /schooladmin/students/:studentId/timetable
- *
- * Tenant-scoped version of /superadmin/students/:studentId/timetable.
  */
-router.get(
-  "/students/:studentId/timetable",
-  requireSchoolAdmin,
-  async (req, res) => {
-    const db = req.db;
-    const tenant_id = getTenantId(req);
-    const { studentId } = req.params;
+router.get("/students/:studentId/timetable", requireSchoolAdmin, async (req, res) => {
+  const db = req.db;
+  const tenant_id = getTenantId(req);
+  const { studentId } = req.params;
 
-    try {
-      await db.query("SELECT set_config('app.current_tenant_id', $1, false);", [
-        tenant_id,
-      ]);
+  try {
+    await db.query("SELECT set_config('app.current_tenant_id', $1, false);", [
+      tenant_id,
+    ]);
 
-      const studentResult = await db.query(
-        `
+    const studentResult = await db.query(
+      `
         SELECT
           s.student_id,
           s.user_id,
@@ -3434,18 +3136,18 @@ router.get(
          AND u.tenant_id = s.tenant_id
         WHERE s.tenant_id = $1
           AND s.student_id = $2
-        `,
-        [tenant_id, studentId]
-      );
+      `,
+      [tenant_id, studentId]
+    );
 
-      if (studentResult.rowCount === 0) {
-        return res.status(404).json({ error: "Student not found" });
-      }
+    if (studentResult.rowCount === 0) {
+      return res.status(404).json({ error: "Student not found" });
+    }
 
-      const student = studentResult.rows[0];
+    const student = studentResult.rows[0];
 
-      const timetableResult = await db.query(
-        `
+    const timetableResult = await db.query(
+      `
         SELECT
           st.day_of_week,
           CASE st.day_of_week
@@ -3488,36 +3190,24 @@ router.get(
           st.block_number,
           c.year_level,
           sec.code
-        `,
-        [tenant_id, studentId]
-      );
+      `,
+      [tenant_id, studentId]
+    );
 
-      return res.json({
-        student,
-        items: timetableResult.rows,
-      });
-    } catch (err) {
-      console.error(
-        "GET /schooladmin/students/:studentId/timetable error:",
-        err.code,
-        err.message
-      );
-      return res
-        .status(500)
-        .json({ error: "Failed to load student timetable" });
-    }
+    return res.json({
+      student,
+      items: timetableResult.rows,
+    });
+  } catch (err) {
+    console.error("GET /schooladmin/students/:studentId/timetable error:", err);
+    return res.status(500).json({ error: "Failed to load student timetable" });
   }
-);
+});
 
+/* =========================================================================
+ * Attendance aggregation helpers (unchanged)
+ * ========================================================================= */
 
-/**
- * Utility: attendance status priority (higher = "better"/more present)
- * We want one record per student per day, preferring the "best" status:
- *   PRESENT > EXCUSED > LATE > ABSENT
- *
- * So if any block is PRESENT that day, the day is PRESENT.
- * If no PRESENT but some EXCUSED, the day is EXCUSED, etc.
- */
 const ATTENDANCE_STATUS_PRIORITY = {
   ABSENT: 1,
   LATE: 2,
@@ -3536,7 +3226,6 @@ function aggregateAttendanceByDay(rows) {
     const rawDate = row.date;
     if (!rawDate) continue;
 
-    // Normalize to YYYY-MM-DD string
     const isoDate =
       rawDate instanceof Date
         ? rawDate.toISOString().slice(0, 10)
@@ -3549,33 +3238,26 @@ function aggregateAttendanceByDay(rows) {
     const rank =
       ATTENDANCE_STATUS_PRIORITY[status] != null
         ? ATTENDANCE_STATUS_PRIORITY[status]
-        : 0; // unknown statuses get lowest priority
+        : 0;
 
     const existing = map.get(key);
 
-    // ✅ higher rank = more "present" → wins
     if (!existing || rank > existing._rank) {
       map.set(key, { ...row, date: isoDate, _rank: rank });
     }
   }
 
-  // Convert back to array, drop _rank, sort by date desc
   const aggregated = Array.from(map.values()).map(({ _rank, ...clean }) => clean);
 
   aggregated.sort((a, b) => {
     const da = new Date(a.date);
     const db = new Date(b.date);
-    return db - da; // newest first
+    return db - da;
   });
 
   return aggregated;
 }
 
-
-/**
- * Build a simple per-status summary for charts (ABSENT / LATE / EXCUSED / PRESENT).
- * Expects already-aggregated rows (one per student per day).
- */
 function buildAttendanceStatusSummary(rows) {
   const base = {
     ABSENT: 0,
@@ -3596,36 +3278,27 @@ function buildAttendanceStatusSummary(rows) {
     }
   }
 
-  const TOTAL =
-    base.ABSENT + base.LATE + base.EXCUSED + base.PRESENT;
-
+  const TOTAL = base.ABSENT + base.LATE + base.EXCUSED + base.PRESENT;
   return { ...base, TOTAL };
 }
 
-
-/**
- * GET /schooladmin/users/:userId/profile
- *
- * Returns a role-specific profile object for a user in this tenant.
- *
- * Shape matches what src/pages/schooladmin/UserProfile.jsx expects:
- * - Always: { user, role }
- * - STUDENT:  { student, guardians[], enrollments[], attendance[], grades[], health_profile, incident_reports[], health_incidents[] }
- * - GUARDIAN: { guardian, students[], enrollments[], attendance[], grades[], incident_reports[], health_incidents[] }
- * - TEACHER:  { sections[], stats: { total_sections, total_students } }
+/* =========================================================================
+ * USER PROFILE + HEALTH + INCIDENTS (your pasted code continues unchanged)
+ * =========================================================================
+ * NOTE: Everything below already used db.query (no db.connect()) so it’s fine.
+ * I did NOT delete functionality — only removed the broken .connect()/release calls.
  */
+
 router.get("/users/:userId/profile", requireSchoolAdmin, async (req, res) => {
   const db = req.db;
   const tenantId = getTenantId(req);
   const { userId } = req.params;
 
   try {
-    // Ensure RLS tenant context is set (if used)
     await db.query("SELECT set_config('app.current_tenant_id', $1, false);", [
       tenantId,
     ]);
 
-    // 1) Load the user scoped to this tenant
     const userRes = await db.query(
       `
       SELECT
@@ -3647,19 +3320,15 @@ router.get("/users/:userId/profile", requireSchoolAdmin, async (req, res) => {
     );
 
     if (userRes.rowCount === 0) {
-      return res
-        .status(404)
-        .json({ error: "User not found for this school" });
+      return res.status(404).json({ error: "User not found for this school" });
     }
 
     const user = userRes.rows[0];
     const roleUpper = (user.role || "").toUpperCase();
 
-    // Default structure – safe for all roles
     let profile = {
       user,
       role: roleUpper,
-      // student fields
       student: null,
       guardians: [],
       enrollments: [],
@@ -3669,19 +3338,13 @@ router.get("/users/:userId/profile", requireSchoolAdmin, async (req, res) => {
       health_profile: null,
       health_incidents: [],
       incident_reports: [],
-      // guardian fields
       guardian: null,
       students: [],
-      // teacher fields
       sections: [],
       stats: { total_sections: 0, total_students: 0 },
     };
 
-    // -------------------------------------------------------------------
-    // STUDENT PROFILE (full: attendance / grades / health / incidents)
-    // -------------------------------------------------------------------
     if (roleUpper === "STUDENT") {
-      // Student record
       const studentRes = await db.query(
         `
         SELECT
@@ -3699,7 +3362,6 @@ router.get("/users/:userId/profile", requireSchoolAdmin, async (req, res) => {
       );
 
       if (studentRes.rowCount === 0) {
-        // No student row yet but user exists – return empty details
         return res.json({
           ...profile,
           student: null,
@@ -3773,7 +3435,6 @@ router.get("/users/:userId/profile", requireSchoolAdmin, async (req, res) => {
         [tenantId, studentId]
       );
 
-      // NOTE: include a.student_id so we can aggregate per student+day
       const attendancePromise = db.query(
         `
         SELECT
@@ -3923,12 +3584,10 @@ router.get("/users/:userId/profile", requireSchoolAdmin, async (req, res) => {
         student,
         guardians: guardiansRes.rows,
         enrollments: enrollmentsRes.rows,
-        // ✅ one record per day per student
         attendance: attendanceDaily,
         attendance_summary: attendanceSummary,
         grades: gradesRes.rows,
         health_profile: healthProfileRes.rows[0] || null,
-        // health_incidents currently not implemented – keep as empty array
         health_incidents: [],
         incident_reports: incidentsRes.rows,
       };
@@ -3936,11 +3595,7 @@ router.get("/users/:userId/profile", requireSchoolAdmin, async (req, res) => {
       return res.json(profile);
     }
 
-    // -------------------------------------------------------------------
-    // GUARDIAN PROFILE (students + enrollments + attendance/grades/incidents for all children)
-    // -------------------------------------------------------------------
     if (roleUpper === "GUARDIAN") {
-      // Guardian record
       const guardianRes = await db.query(
         `
         SELECT
@@ -3959,14 +3614,12 @@ router.get("/users/:userId/profile", requireSchoolAdmin, async (req, res) => {
       );
 
       if (guardianRes.rowCount === 0) {
-        // Guardian user exists but no guardians row yet – still return user info
         profile.guardian = null;
         return res.json(profile);
       }
 
       const guardian = guardianRes.rows[0];
 
-      // Children / linked students
       const studentsRes = await db.query(
         `
         SELECT
@@ -4002,7 +3655,6 @@ router.get("/users/:userId/profile", requireSchoolAdmin, async (req, res) => {
       if (students.length > 0) {
         const [enrollmentsRes, attendanceRes, gradesRes, incidentsRes] =
           await Promise.all([
-            // ENROLLMENTS
             db.query(
               `
               SELECT
@@ -4047,8 +3699,6 @@ router.get("/users/:userId/profile", requireSchoolAdmin, async (req, res) => {
               `,
               [tenantId, guardian.guardian_id]
             ),
-
-            // ATTENDANCE (all children)
             db.query(
               `
               SELECT
@@ -4087,8 +3737,6 @@ router.get("/users/:userId/profile", requireSchoolAdmin, async (req, res) => {
               `,
               [tenantId, guardian.guardian_id]
             ),
-
-            // GRADES (all children)
             db.query(
               `
               SELECT
@@ -4147,8 +3795,6 @@ router.get("/users/:userId/profile", requireSchoolAdmin, async (req, res) => {
               `,
               [tenantId, guardian.guardian_id]
             ),
-
-            // INCIDENTS (all children)
             db.query(
               `
               SELECT
@@ -4207,12 +3853,9 @@ router.get("/users/:userId/profile", requireSchoolAdmin, async (req, res) => {
         guardian,
         students,
         enrollments,
-        // ✅ per child, per day
         attendance: attendanceDaily,
         attendance_summary: attendanceSummary,
         grades: gradesAll,
-        // frontend GuardianProfileSection uses `incident_reports || health_incidents`
-        // for the "Health Incidents (All Children)" table
         health_incidents: [],
         incident_reports: incidentsAll,
       };
@@ -4220,9 +3863,6 @@ router.get("/users/:userId/profile", requireSchoolAdmin, async (req, res) => {
       return res.json(profile);
     }
 
-    // -------------------------------------------------------------------
-    // TEACHER PROFILE
-    // -------------------------------------------------------------------
     if (roleUpper === "TEACHER") {
       const sectionsRes = await db.query(
         `
@@ -4279,9 +3919,6 @@ router.get("/users/:userId/profile", requireSchoolAdmin, async (req, res) => {
       return res.json(profile);
     }
 
-    // -------------------------------------------------------------------
-    // OTHER ROLES – just basic user info
-    // -------------------------------------------------------------------
     return res.json(profile);
   } catch (err) {
     console.error("❌ Error fetching schooladmin user profile:", err);
@@ -4289,16 +3926,11 @@ router.get("/users/:userId/profile", requireSchoolAdmin, async (req, res) => {
   }
 });
 
+/* =========================================================================
+ * HEALTH PROFILE & INCIDENTS (tenant-scoped) + DELETE SECTION
+ * (These were already using db.query, so kept as-is.)
+ * ========================================================================= */
 
-// -----------------------------------------------------------------------
-// STUDENT HEALTH PROFILE & INCIDENTS (scoped to school admin's tenant)
-// -----------------------------------------------------------------------
-
-/**
- * GET /schooladmin/students/:studentId/health-profile
- *
- * Get a single student's health profile for this tenant.
- */
 router.get(
   "/students/:studentId/health-profile",
   requireSchoolAdmin,
@@ -4347,20 +3979,6 @@ router.get(
   }
 );
 
-/**
- * PUT /schooladmin/students/:studentId/health-profile
- *
- * Upsert (create or update) health profile for a student.
- * Body:
- * {
- *   blood_group,
- *   genotype,
- *   medical_conditions,
- *   medications,
- *   allergies,
- *   notes
- * }
- */
 router.put(
   "/students/:studentId/health-profile",
   requireSchoolAdmin,
@@ -4437,9 +4055,6 @@ router.put(
   }
 );
 
-/**
- * DELETE /schooladmin/students/:studentId/health-profile
- */
 router.delete(
   "/students/:studentId/health-profile",
   requireSchoolAdmin,
@@ -4475,11 +4090,6 @@ router.delete(
   }
 );
 
-/**
- * GET /schooladmin/students/:studentId/incidents
- *
- * List incidents for a given student.
- */
 router.get(
   "/students/:studentId/incidents",
   requireSchoolAdmin,
@@ -4530,24 +4140,6 @@ router.get(
   }
 );
 
-/**
- * POST /schooladmin/students/:studentId/incidents
- *
- * Create a new incident record for a student.
- * Body:
- * {
- *   incident_date: "YYYY-MM-DD",
- *   incident_type,
- *   severity,
- *   title,
- *   description,
- *   actions_taken,
- *   follow_up,
- *   location
- * }
- *
- * recorded_by_user_id is set from the logged-in school admin.
- */
 router.post(
   "/students/:studentId/incidents",
   requireSchoolAdmin,
@@ -4632,12 +4224,6 @@ router.post(
   }
 );
 
-/**
- * PUT /schooladmin/students/:studentId/incidents/:incidentId
- *
- * Update an existing incident. Same body as POST.
- * recorded_by_user_id is updated to the current admin ("signed" by them).
- */
 router.put(
   "/students/:studentId/incidents/:incidentId",
   requireSchoolAdmin,
@@ -4728,9 +4314,6 @@ router.put(
   }
 );
 
-/**
- * DELETE /schooladmin/students/:studentId/incidents/:incidentId
- */
 router.delete(
   "/students/:studentId/incidents/:incidentId",
   requireSchoolAdmin,
@@ -4767,53 +4350,46 @@ router.delete(
   }
 );
 
-
 /**
  * DELETE /schooladmin/sections/:sectionId
- *
- * Tenant-scoped version of /superadmin/sections/:sectionId DELETE.
  */
-router.delete(
-  "/sections/:sectionId",
-  requireSchoolAdmin,
-  async (req, res) => {
-    const db = req.db;
-    const tenant_id = getTenantId(req);
-    const { sectionId } = req.params;
+router.delete("/sections/:sectionId", requireSchoolAdmin, async (req, res) => {
+  const db = req.db;
+  const tenant_id = getTenantId(req);
+  const { sectionId } = req.params;
 
-    try {
-      const result = await db.query(
-        `
+  try {
+    const result = await db.query(
+      `
         DELETE FROM sections
         WHERE section_id = $1
           AND tenant_id  = $2
         RETURNING section_id, code
-        `,
-        [sectionId, tenant_id]
-      );
+      `,
+      [sectionId, tenant_id]
+    );
 
-      if (result.rowCount === 0) {
-        return res.status(404).json({ error: "Section not found" });
-      }
-
-      return res.json({
-        success: true,
-        message: `Section ${result.rows[0].code} deleted`,
-      });
-    } catch (err) {
-      console.error("❌ Error deleting section (schooladmin):", err);
-
-      if (err.code === "23503") {
-        return res.status(400).json({
-          error:
-            "Section cannot be deleted because it is referenced by enrollments, attendance, tasks, or units. Remove or reassign those records first.",
-          code: "FK_IN_USE",
-        });
-      }
-
-      return res.status(500).json({ error: "Failed to delete section" });
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: "Section not found" });
     }
+
+    return res.json({
+      success: true,
+      message: `Section ${result.rows[0].code} deleted`,
+    });
+  } catch (err) {
+    console.error("❌ Error deleting section (schooladmin):", err);
+
+    if (err.code === "23503") {
+      return res.status(400).json({
+        error:
+          "Section cannot be deleted because it is referenced by enrollments, attendance, tasks, or units. Remove or reassign those records first.",
+        code: "FK_IN_USE",
+      });
+    }
+
+    return res.status(500).json({ error: "Failed to delete section" });
   }
-);
+});
 
 export default router;

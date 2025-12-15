@@ -1,13 +1,6 @@
-// src/pages/teacher/TeacherDashboard.jsx
-import React, {
-  useState,
-  useRef,
-  useEffect,
-  useMemo,
-  useCallback,
-} from "react";
+// client/src/pages/teacher/TeacherDashboard.jsx
+import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { Toolbar, Typography, Box, Button, Chip } from "@mui/material";
-
 import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
 
 import { useAuth } from "react-oidc-context";
@@ -215,7 +208,6 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
         setEvents(data.items || []);
       } catch (err) {
         console.error("Failed to load teacher calendar events:", err);
-        // non-fatal: calendar just shows empty if this fails
       } finally {
         setLoadingEvents(false);
       }
@@ -224,17 +216,12 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
     fetchEvents();
   }, [authHeaders, getMonthRange]);
 
-  // map events onto the same key format used by the grid (year-monthIndex+1-day)
   const eventsByDay = useMemo(() => {
     const map = {};
     events.forEach((evt) => {
       const d = new Date(evt.start_at);
       if (isNaN(d.getTime())) return;
-      const key = formatKey(
-        d.getFullYear(),
-        d.getMonth(), // 0-based
-        d.getDate()
-      );
+      const key = formatKey(d.getFullYear(), d.getMonth(), d.getDate());
       if (!map[key]) map[key] = [];
       map[key].push(evt);
     });
@@ -245,25 +232,13 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
   const tasks = [
     { title: "Quiz 1", date: formatKey(year, month, 8), color: "#90caf9" },
     { title: "Case Study", date: formatKey(year, month, 9), color: "#a5d6a7" },
-    {
-      title: "Lab Report 2",
-      date: formatKey(year, month, 10),
-      color: "#ef9a9a",
-    },
-    {
-      title: "Midterm Assignment",
-      date: formatKey(year, month, 11),
-      color: "#ffe082",
-    },
-    {
-      title: "Tournament",
-      date: formatKey(year, month, 14),
-      color: "#80cbc4",
-    },
+    { title: "Lab Report 2", date: formatKey(year, month, 10), color: "#ef9a9a" },
+    { title: "Midterm Assignment", date: formatKey(year, month, 11), color: "#ffe082" },
+    { title: "Tournament", date: formatKey(year, month, 14), color: "#80cbc4" },
   ];
   const upcomingCount = tasks.length;
 
-  // ===================== VIEW STATE (Dashboard / Classes / Timetable / Calendar / Attendance / Units) =====================
+  // ===================== VIEW STATE =====================
   const [activeView, setActiveView] = useState(initialView || "dashboard");
 
   // ===================== CLASSES DATA =====================
@@ -272,7 +247,6 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
   const [classesError, setClassesError] = useState("");
   const [classesLoaded, setClassesLoaded] = useState(false);
 
-  // selected class is now hydrated from localStorage
   const [selectedClassId, setSelectedClassId] = useState(() => {
     return localStorage.getItem(LS_SELECTED_CLASS_ID) || null;
   });
@@ -281,30 +255,25 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
   const [classDetailLoading, setClassDetailLoading] = useState(false);
   const [classDetailError, setClassDetailError] = useState("");
 
-  const fetchClasses = useCallback(
-    async () => {
-      if (!authHeaders) return;
-      try {
-        setClassesLoading(true);
-        setClassesError("");
-        const res = await fetch(`${API_BASE}/teacher/classes`, {
-          headers: authHeaders,
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || "Failed to load classes");
-        }
-        setClasses(data.items || []);
-        setClassesLoaded(true);
-      } catch (err) {
-        console.error("Failed to load teacher classes:", err);
-        setClassesError(err.message || "Failed to load classes");
-      } finally {
-        setClassesLoading(false);
-      }
-    },
-    [authHeaders]
-  );
+  const fetchClasses = useCallback(async () => {
+    if (!authHeaders) return;
+    try {
+      setClassesLoading(true);
+      setClassesError("");
+      const res = await fetch(`${API_BASE}/teacher/classes`, {
+        headers: authHeaders,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to load classes");
+      setClasses(data.items || []);
+      setClassesLoaded(true);
+    } catch (err) {
+      console.error("Failed to load teacher classes:", err);
+      setClassesError(err.message || "Failed to load classes");
+    } finally {
+      setClassesLoading(false);
+    }
+  }, [authHeaders]);
 
   const fetchClassDetail = useCallback(
     async (sectionId) => {
@@ -314,14 +283,10 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
         setClassDetailError("");
         const res = await fetch(
           `${API_BASE}/teacher/classes/${encodeURIComponent(sectionId)}`,
-          {
-            headers: authHeaders,
-          }
+          { headers: authHeaders }
         );
         const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || "Failed to load class detail");
-        }
+        if (!res.ok) throw new Error(data.error || "Failed to load class detail");
         setClassDetail(data);
       } catch (err) {
         console.error("Failed to load teacher class detail:", err);
@@ -333,20 +298,13 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
     [authHeaders]
   );
 
-  // load classes once when authenticated
   useEffect(() => {
-    if (authHeaders && !classesLoaded) {
-      fetchClasses();
-    }
+    if (authHeaders && !classesLoaded) fetchClasses();
   }, [authHeaders, classesLoaded, fetchClasses]);
 
-  // persist selected class in localStorage
   useEffect(() => {
-    if (selectedClassId) {
-      localStorage.setItem(LS_SELECTED_CLASS_ID, selectedClassId);
-    } else {
-      localStorage.removeItem(LS_SELECTED_CLASS_ID);
-    }
+    if (selectedClassId) localStorage.setItem(LS_SELECTED_CLASS_ID, selectedClassId);
+    else localStorage.removeItem(LS_SELECTED_CLASS_ID);
   }, [selectedClassId]);
 
   // ===================== ATTENDANCE (hook) =====================
@@ -374,19 +332,12 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
         setUnitsError("");
 
         const res = await fetch(
-          `${API_BASE}/teacher/classes/${encodeURIComponent(
-            sectionId
-          )}/units`,
-          {
-            headers: authHeaders,
-          }
+          `${API_BASE}/teacher/classes/${encodeURIComponent(sectionId)}/units`,
+          { headers: authHeaders }
         );
         const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || "Failed to load units");
-        }
+        if (!res.ok) throw new Error(data.error || "Failed to load units");
 
-        // units already ordered by most recent term/year in backend
         setUnits(data.units || []);
       } catch (err) {
         console.error("Failed to load units:", err);
@@ -407,36 +358,28 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
   const [timetableAcademicYear, setTimetableAcademicYear] = useState(null);
   const [timetableTermNumber, setTimetableTermNumber] = useState(null);
 
-  const fetchTimetable = useCallback(
-    async () => {
-      if (!authHeaders) return;
-      try {
-        setTimetableLoading(true);
-        setTimetableError("");
-        const res = await fetch(`${API_BASE}/teacher/timetable`, {
-          headers: authHeaders,
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || "Failed to load timetable");
-        }
-        setTimetableSlots(data.items || []);
-        setTimetableAcademicYear(data.academic_year || null);
-        setTimetableTermNumber(
-          data.term_number === undefined ? null : data.term_number
-        );
-        setTimetableLoaded(true);
-      } catch (err) {
-        console.error("Failed to load teacher timetable:", err);
-        setTimetableError(err.message || "Failed to load timetable");
-      } finally {
-        setTimetableLoading(false);
-      }
-    },
-    [authHeaders]
-  );
+  const fetchTimetable = useCallback(async () => {
+    if (!authHeaders) return;
+    try {
+      setTimetableLoading(true);
+      setTimetableError("");
+      const res = await fetch(`${API_BASE}/teacher/timetable`, {
+        headers: authHeaders,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to load timetable");
+      setTimetableSlots(data.items || []);
+      setTimetableAcademicYear(data.academic_year || null);
+      setTimetableTermNumber(data.term_number === undefined ? null : data.term_number);
+      setTimetableLoaded(true);
+    } catch (err) {
+      console.error("Failed to load teacher timetable:", err);
+      setTimetableError(err.message || "Failed to load timetable");
+    } finally {
+      setTimetableLoading(false);
+    }
+  }, [authHeaders]);
 
-  // auto-load timetable whenever view is timetable and not loaded yet
   useEffect(() => {
     if (authHeaders && activeView === "timetable" && !timetableLoaded) {
       fetchTimetable();
@@ -463,13 +406,11 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
   const handleTimetableSlotClick = useCallback(
     (slot) => {
       if (!slot || !slot.section_id) return;
-      // navigate to the classes route so reload keeps you there
       navigate("/teacher/classes");
       setActiveView("classes");
       setSelectedClassId(slot.section_id);
       const todayIso = new Date().toISOString().slice(0, 10);
       setAttendanceDate(todayIso);
-      // data loads are handled by the hydration useEffect above
     },
     [navigate, setAttendanceDate]
   );
@@ -478,7 +419,6 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
   const handleViewChange = (view) => {
     setActiveView(view);
 
-    // update URL so reload stays on the same logical page
     switch (view) {
       case "classes":
         navigate("/teacher/classes");
@@ -499,17 +439,13 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
         break;
     }
 
-    if (view === "classes" && !classesLoaded) {
-      fetchClasses();
-    }
-    // timetable is auto-fetched via useEffect when activeView === "timetable"
+    if (view === "classes" && !classesLoaded) fetchClasses();
   };
 
   const handleSelectClass = (sectionId) => {
     setSelectedClassId(sectionId);
     setActiveView("classes");
     navigate("/teacher/classes");
-    // data loads are handled by the hydration useEffect
   };
 
   // ===================== SIDEBAR (MOBILE) =====================
@@ -525,15 +461,7 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
   const selectedSection = classDetail?.section || null;
 
   return (
-    <Box
-      sx={{
-        minHeight: "100vh",
-        display: "flex",
-        flexDirection: "column",
-        backgroundColor: (theme) => theme.palette.grey[50],
-      }}
-    >
-      {/* ===================== TOP APP BAR (separate component) ===================== */}
+    <Box sx={{ minHeight: "100vh", display: "flex", flexDirection: "column", backgroundColor: (theme) => theme.palette.grey[50] }}>
       <TeacherTopBar
         brandName={BRAND_NAME}
         school={school}
@@ -551,19 +479,9 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
         onToggleSidebar={() => setSidebarMobileOpen((prev) => !prev)}
       />
 
-      {/* Reserve space for fixed AppBar */}
       <Toolbar />
 
-      {/* ===================== BODY: SIDE NAV + MAIN CONTENT ===================== */}
-      <Box
-        sx={{
-          flexGrow: 1,
-          display: "flex",
-          alignItems: "stretch",
-          pb: 3,
-        }}
-      >
-        {/* ---------- SIDE NAVIGATION (component) ---------- */}
+      <Box sx={{ flexGrow: 1, display: "flex", alignItems: "stretch", pb: 3 }}>
         <TeacherSidebar
           activeView={activeView}
           onViewChange={handleViewChange}
@@ -577,60 +495,21 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
           onCloseMobile={() => setSidebarMobileOpen(false)}
         />
 
-        {/* ---------- MAIN CONTENT ---------- */}
-        <Box
-          sx={{
-            flexGrow: 1,
-            px: { xs: 2.5, md: 4 },
-            pt: { xs: 2, md: 3 },
-            pb: 4,
-          }}
-        >
+        <Box sx={{ flexGrow: 1, px: { xs: 2.5, md: 4 }, pt: { xs: 2, md: 3 }, pb: 4 }}>
           <Box sx={{ maxWidth: 1200, mx: "auto" }}>
-            {/* QUICK CONTEXT HEADER */}
-            <Box
-              sx={{
-                mb: 3,
-                display: "flex",
-                flexDirection: { xs: "column", md: "row" },
-                justifyContent: "space-between",
-                alignItems: { xs: "flex-start", md: "center" },
-                gap: 2.5,
-              }}
-            >
+            <Box sx={{ mb: 3, display: "flex", flexDirection: { xs: "column", md: "row" }, justifyContent: "space-between", alignItems: { xs: "flex-start", md: "center" }, gap: 2.5 }}>
               <Box>
                 <Typography variant="h5" sx={{ fontWeight: 600, mb: 0.25 }}>
                   Welcome back, {fullName}
                 </Typography>
-                <Typography
-                  variant="body2"
-                  sx={{ color: "text.secondary", fontSize: 13 }}
-                >
+                <Typography variant="body2" sx={{ color: "text.secondary", fontSize: 13 }}>
                   Today is <strong>{formattedToday}</strong>.
                 </Typography>
               </Box>
             </Box>
 
-            {/* QUICK ACTION BUTTONS */}
-            <Box
-              sx={{
-                display: "flex",
-                gap: 1.5,
-                mb: 4,
-                flexWrap: "wrap",
-                alignItems: "center",
-              }}
-            >
-              <Chip
-                label="Today"
-                icon={<CalendarMonthIcon />}
-                variant="outlined"
-                sx={{
-                  borderRadius: 999,
-                  fontSize: 13,
-                  px: 1,
-                }}
-              />
+            <Box sx={{ display: "flex", gap: 1.5, mb: 4, flexWrap: "wrap", alignItems: "center" }}>
+              <Chip label="Today" icon={<CalendarMonthIcon />} variant="outlined" sx={{ borderRadius: 999, fontSize: 13, px: 1 }} />
 
               <Button
                 variant={activeView === "classes" ? "contained" : "outlined"}
@@ -648,11 +527,7 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
                 Timetable
               </Button>
               <Button
-                variant={
-                  activeView === "calendar" || activeView === "dashboard"
-                    ? "contained"
-                    : "outlined"
-                }
+                variant={activeView === "calendar" || activeView === "dashboard" ? "contained" : "outlined"}
                 sx={{ borderRadius: 999, px: 2.5, fontSize: 13 }}
                 onClick={() => handleViewChange("calendar")}
               >
@@ -674,16 +549,11 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
               >
                 Units
               </Button>
-              <Button
-                variant="contained"
-                color="success"
-                sx={{ borderRadius: 999, px: 2.8, fontSize: 13 }}
-              >
+              <Button variant="contained" color="success" sx={{ borderRadius: 999, px: 2.8, fontSize: 13 }}>
                 Create New Task
               </Button>
             </Box>
 
-            {/* VIEW-SPECIFIC CONTENT */}
             {(activeView === "dashboard" || activeView === "calendar") && (
               <DashboardGrid
                 today={today}
@@ -715,6 +585,9 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
                 unitsError={unitsError}
                 tasks={tasks}
                 onGoToAttendance={() => handleViewChange("attendance")}
+                onGoToUnits={() => handleViewChange("units")}
+                authHeaders={authHeaders} // ✅ REQUIRED for SUPERADMIN dropdown fetches
+                onUnitsChanged={() => selectedClassId && fetchUnitsForClass(selectedClassId)} // ✅ refresh list after save
               />
             )}
 
@@ -736,6 +609,9 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
                 unitsError={unitsError}
                 tasks={tasks}
                 onGoToAttendance={() => handleViewChange("attendance")}
+                onGoToUnits={() => handleViewChange("units")}
+                authHeaders={authHeaders} // ✅ REQUIRED for SUPERADMIN dropdown fetches
+                onUnitsChanged={() => selectedClassId && fetchUnitsForClass(selectedClassId)} // ✅ refresh list after save
               />
             )}
 
@@ -769,7 +645,6 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
         </Box>
       </Box>
 
-      {/* ===================== FOOTER ===================== */}
       <Box
         sx={{
           py: 2.5,
