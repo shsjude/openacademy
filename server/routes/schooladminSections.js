@@ -1934,6 +1934,7 @@ router.get("/sections/:sectionId/overview", requireSchoolAdmin, async (req, res)
   }
 });
 
+
 /**
  * GET /schooladmin/sections/:sectionId/tasks?page&limit&search
  * Used by SectionOverview.jsx
@@ -1943,7 +1944,28 @@ router.get("/sections/:sectionId/tasks", requireSchoolAdmin, async (req, res) =>
   const tenantId = getTenantId(req);
   const { sectionId } = req.params;
 
-  const { pageNum, limitNum, offset, searchTerm } = parsePaginationAndSearch(req.query);
+  // --- hard guard: avoid "::uuid" crash ---
+  const UUID_RE =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if (!UUID_RE.test(String(sectionId || ""))) {
+    return res.status(400).json({ error: "Invalid sectionId" });
+  }
+
+  // --- pagination + search (safe defaults) ---
+  const pageNumRaw = Number(req.query.page);
+  const limitNumRaw = Number(req.query.limit);
+
+  const pageNum = Number.isFinite(pageNumRaw) && pageNumRaw > 0 ? Math.floor(pageNumRaw) : 1;
+  const limitNum =
+    Number.isFinite(limitNumRaw) && limitNumRaw > 0 ? Math.min(Math.floor(limitNumRaw), 100) : 20;
+
+  const offset = (pageNum - 1) * limitNum;
+
+  const rawSearch = (req.query.search ?? "").toString().trim();
+  // Always a valid LIKE/ILIKE pattern (never undefined)
+  const searchPattern = rawSearch
+    ? `%${rawSearch.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_")}%`
+    : `%`;
 
   try {
     await setCurrentTenant(db, tenantId);
@@ -1951,6 +1973,7 @@ router.get("/sections/:sectionId/tasks", requireSchoolAdmin, async (req, res) =>
     // Ensure section exists for this tenant
     await ensureSectionForTenant(db, sectionId, tenantId);
 
+    // ✅ tasks table has NO updated_at in your schema, so do NOT reference it
     const listRes = await db.query(
       `
       SELECT
@@ -1959,19 +1982,23 @@ router.get("/sections/:sectionId/tasks", requireSchoolAdmin, async (req, res) =>
         t.type,
         t.weight,
         t.due_at,
-        t.updated_at,
-        t.created_at
+        t.created_at,
+        t.unit_id,
+        t.standard_id,
+        t.strand_id
       FROM tasks t
       WHERE t.tenant_id = $1
         AND t.section_id = $2::uuid
         AND (
-          LOWER(COALESCE(t.title,'')) LIKE $3
-          OR LOWER(COALESCE(t.type,'')) LIKE $3
+          COALESCE(t.title,'') ILIKE $3 ESCAPE '\\'
+          OR COALESCE(t.type,'')  ILIKE $3 ESCAPE '\\'
         )
-      ORDER BY COALESCE(t.updated_at, t.created_at) DESC NULLS LAST
+      ORDER BY
+        COALESCE(t.due_at, t.created_at) DESC NULLS LAST,
+        t.created_at DESC
       LIMIT $4 OFFSET $5
       `,
-      [tenantId, sectionId, searchTerm, limitNum, offset]
+      [tenantId, sectionId, searchPattern, limitNum, offset]
     );
 
     const countRes = await db.query(
@@ -1981,11 +2008,11 @@ router.get("/sections/:sectionId/tasks", requireSchoolAdmin, async (req, res) =>
       WHERE t.tenant_id = $1
         AND t.section_id = $2::uuid
         AND (
-          LOWER(COALESCE(t.title,'')) LIKE $3
-          OR LOWER(COALESCE(t.type,'')) LIKE $3
+          COALESCE(t.title,'') ILIKE $3 ESCAPE '\\'
+          OR COALESCE(t.type,'')  ILIKE $3 ESCAPE '\\'
         )
       `,
-      [tenantId, sectionId, searchTerm]
+      [tenantId, sectionId, searchPattern]
     );
 
     return res.json(

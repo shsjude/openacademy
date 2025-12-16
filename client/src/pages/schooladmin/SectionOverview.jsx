@@ -1,5 +1,5 @@
 // C:\Users\otunb\openacademy\client\src\pages\schooladmin\SectionOverview.jsx
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState, useRef } from "react";
 import { useAuth } from "react-oidc-context";
 import { useNavigate, useParams } from "react-router-dom";
 
@@ -22,6 +22,9 @@ import {
   Chip,
   IconButton,
   Tooltip,
+  AppBar,
+  Toolbar,
+  Avatar,
 } from "@mui/material";
 
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
@@ -31,6 +34,8 @@ import EditIcon from "@mui/icons-material/Edit";
 import AssignmentIcon from "@mui/icons-material/Assignment";
 import AutoStoriesIcon from "@mui/icons-material/AutoStories";
 import PsychologyIcon from "@mui/icons-material/Psychology";
+import SchoolIcon from "@mui/icons-material/School";
+import WorkspacePremiumIcon from "@mui/icons-material/WorkspacePremium";
 
 const API_BASE = process.env.REACT_APP_API_URL || "http://localhost:3001";
 
@@ -134,7 +139,9 @@ Fix: ensure REACT_APP_API_URL points to http://localhost:3001 AND your backend r
 
   if (!json) {
     const msg = isHtml
-      ? `Unexpected HTML response from server (expected JSON). Endpoint: ${prettyEndpointHint(endpoint)}`
+      ? `Unexpected HTML response from server (expected JSON). Endpoint: ${prettyEndpointHint(
+          endpoint
+        )}`
       : `Empty/invalid JSON response from server. Endpoint: ${prettyEndpointHint(endpoint)}`;
     if (typeof onError === "function") onError(msg);
     // eslint-disable-next-line no-console
@@ -169,9 +176,7 @@ Fix route/mount path on server or adjust client path.`;
 
     const msg =
       msgFromJson ||
-      (isHtml
-        ? `PDF endpoint returned HTML. Status ${res.status}.`
-        : `PDF fetch failed (${res.status}).`);
+      (isHtml ? `PDF endpoint returned HTML. Status ${res.status}.` : `PDF fetch failed (${res.status}).`);
 
     if (res.status === 401 || res.status === 403) {
       if (typeof onError === "function") onError("Session expired. Please login again.");
@@ -215,7 +220,104 @@ export default function SectionOverview() {
     appUser = null;
   }
 
+  const fullName = appUser?.full_name || "School Admin";
   const school = appUser?.school || appUser?.tenant_name || appUser?.tenant_code || "My School";
+
+  // --- Match SchoolAdminDashboard topbar UX (avatar upload + logout) ---
+  const [avatarUrl, setAvatarUrl] = useState(appUser?.avatar_url || "");
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const fileInputRef = useRef(null);
+
+  const handleLogout = async () => {
+    const clientId = "20ona6d57d8e8u12bluk4thfhl";
+    const logoutUri = `${window.location.origin}/login`;
+    const cognitoDomain = "https://af-south-1iz8novkik.auth.af-south-1.amazoncognito.com";
+
+    try {
+      localStorage.removeItem("app_user");
+
+      if (auth && typeof auth.removeUser === "function") {
+        await auth.removeUser();
+      } else {
+        const prefix = "oidc.user:";
+        try {
+          Object.keys(sessionStorage).forEach((key) => {
+            if (key.startsWith(prefix)) sessionStorage.removeItem(key);
+          });
+          Object.keys(localStorage).forEach((key) => {
+            if (key.startsWith(prefix)) localStorage.removeItem(key);
+          });
+        } catch (e) {
+          // eslint-disable-next-line no-console
+          console.warn("Failed to clear OIDC storage", e);
+        }
+      }
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error("Error during local logout:", err);
+    } finally {
+    window.location.href = `${cognitoDomain}/logout?client_id=${clientId}&logout_uri=${encodeURIComponent(
+  logoutUri
+)}`;
+
+    }
+  };
+
+  const handleAvatarClick = () => {
+    if (fileInputRef.current && !uploadingAvatar) fileInputRef.current.click();
+  };
+
+  const handleAvatarSelected = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    try {
+      if (!file.type.startsWith("image/")) {
+        alert("Please select an image file (JPG, PNG, or WEBP).");
+        event.target.value = "";
+        return;
+      }
+
+      if (file.size > 2 * 1024 * 1024) {
+        alert("Please select an image smaller than 2MB.");
+        event.target.value = "";
+        return;
+      }
+
+      if (!auth?.user?.id_token) {
+        alert("You are not authenticated.");
+        event.target.value = "";
+        return;
+      }
+
+      setUploadingAvatar(true);
+
+      const formData = new FormData();
+      formData.append("avatar", file);
+
+      const res = await fetch(`${API_BASE}/auth/me/avatar`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${auth.user.id_token}` },
+        body: formData,
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to upload avatar");
+
+      if (data.avatar_url) {
+        setAvatarUrl(data.avatar_url);
+        const updatedUser = { ...(appUser || {}), avatar_url: data.avatar_url };
+        localStorage.setItem("app_user", JSON.stringify(updatedUser));
+      }
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error("Avatar upload failed:", err);
+      alert(err.message || "Failed to upload avatar");
+    } finally {
+      setUploadingAvatar(false);
+      event.target.value = "";
+    }
+  };
 
   const [loading, setLoading] = useState(false);
   const [section, setSection] = useState(null);
@@ -361,11 +463,6 @@ export default function SectionOverview() {
   const handleBack = () => navigate("/schooladmin/sections");
   const handleViewStudents = () => navigate(`/schooladmin/sections/${sectionId}/students`);
 
-  /**
-   * ✅ EDIT IN SAME TAB (no window.open)
-   * Backend expects /schooladmin/units/:unitId
-   * We pass sectionId via querystring for Back navigation.
-   */
   const openUnitEdit = (unitId) => {
     if (!auth.isAuthenticated || !auth.user) {
       setError("You are not authenticated. Please login again.");
@@ -394,9 +491,6 @@ export default function SectionOverview() {
     });
   };
 
-  /**
-   * ✅ TASK EDIT IN SAME TAB
-   */
   const openTaskEdit = (taskId) => {
     if (!auth.isAuthenticated || !auth.user) {
       setError("You are not authenticated. Please login again.");
@@ -412,90 +506,188 @@ export default function SectionOverview() {
         minHeight: "100vh",
         display: "flex",
         flexDirection: "column",
-        backgroundColor: (t) => t.palette.grey[50],
+        backgroundColor: (theme) => theme.palette.grey[50],
       }}
     >
-      <Box sx={{ flexGrow: 1, px: { xs: 2.5, md: 4 }, pt: { xs: 2, md: 3 }, pb: 4 }}>
+      {/* TOP BAR (match SchoolAdminDashboard vibe) */}
+      <AppBar position="static" color="primary" elevation={3}>
+        <Toolbar>
+          {/* LEFT: BRAND */}
+          <Stack direction="row" spacing={1.5} alignItems="center" sx={{ flexGrow: 1 }}>
+            <Avatar
+              sx={{
+                width: 36,
+                height: 36,
+                bgcolor: "common.white",
+                color: "primary.main",
+              }}
+            >
+              <SchoolIcon />
+            </Avatar>
+            <Box>
+              <Typography variant="h6" sx={{ lineHeight: 1.2 }}>
+                SkoolHarbor
+              </Typography>
+              <Typography variant="caption" sx={{ opacity: 0.85 }}>
+                School: {school}
+              </Typography>
+            </Box>
+          </Stack>
+
+          {/* RIGHT: USER INFO + AVATAR */}
+          <Stack direction="row" spacing={2} alignItems="center" sx={{ mr: { xs: 0, md: 1 } }}>
+            <Box sx={{ textAlign: "right" }}>
+              <Typography variant="body2">Welcome, {fullName}</Typography>
+              <Typography variant="caption" sx={{ opacity: 0.8 }}>
+                School Admin
+              </Typography>
+            </Box>
+
+            <Chip
+              size="small"
+              icon={<WorkspacePremiumIcon fontSize="small" />}
+              label="School Admin"
+              sx={{
+                bgcolor: "primary.light",
+                color: "primary.contrastText",
+              }}
+            />
+
+            {/* Hidden file input */}
+            <input
+              type="file"
+              accept="image/*"
+              ref={fileInputRef}
+              onChange={handleAvatarSelected}
+              style={{ display: "none" }}
+            />
+
+            {/* Avatar clickable for upload */}
+            <Box sx={{ position: "relative" }}>
+              <Avatar
+                src={avatarUrl || undefined}
+                sx={{
+                  width: 40,
+                  height: 40,
+                  cursor: uploadingAvatar ? "default" : "pointer",
+                  border: "2px solid rgba(255,255,255,0.85)",
+                  boxShadow: 2,
+                }}
+                onClick={handleAvatarClick}
+              >
+                {!avatarUrl && fullName ? fullName.charAt(0) : null}
+              </Avatar>
+
+              {uploadingAvatar && (
+                <Box
+                  sx={{
+                    position: "absolute",
+                    inset: 0,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    bgcolor: "rgba(0,0,0,0.35)",
+                    borderRadius: "50%",
+                  }}
+                >
+                  <CircularProgress size={22} color="inherit" />
+                </Box>
+              )}
+            </Box>
+          </Stack>
+
+          <Button color="inherit" onClick={handleLogout} sx={{ ml: 2 }}>
+            Logout
+          </Button>
+        </Toolbar>
+      </AppBar>
+
+      {/* MAIN CONTENT (match SchoolAdminDashboard spacing) */}
+      <Box sx={{ p: { xs: 3, md: 4 }, flexGrow: 1 }}>
         <Box sx={{ maxWidth: 1280, mx: "auto" }}>
-          {/* Header (TeacherUnitPlanPage style) */}
-          <Paper
-            elevation={3}
+          {/* Title row like dashboard */}
+          <Box
             sx={{
-              p: 2.25,
-              borderRadius: 3,
-              backgroundColor: "#ffffff",
-              border: "1px solid rgba(226,232,240,0.9)",
-              mb: 2.5,
+              mb: 3,
+              display: "flex",
+              flexDirection: { xs: "column", md: "row" },
+              justifyContent: "space-between",
+              alignItems: { xs: "flex-start", md: "center" },
+              gap: 2,
             }}
           >
-            <Stack
-              direction={{ xs: "column", md: "row" }}
-              spacing={2}
-              justifyContent="space-between"
-              alignItems={{ xs: "flex-start", md: "center" }}
-            >
-              <Stack direction="row" spacing={1.25} alignItems="center">
-                <IconButton
-                  onClick={handleBack}
-                  size="small"
-                  sx={{ border: (t) => `1px solid ${t.palette.divider}` }}
-                >
-                  <ArrowBackIcon fontSize="small" />
-                </IconButton>
-
-                <Box>
-                  <Typography variant="h6" sx={{ fontWeight: 800, lineHeight: 1.2 }}>
-                    {headerTitle}
-                  </Typography>
-                  <Typography variant="body2" sx={{ color: "text.secondary", fontSize: 13 }}>
-                    School: {school} • Units & Tasks Overview
-                  </Typography>
-                </Box>
-              </Stack>
-
-              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-                <Chip
-                  size="small"
-                  variant="outlined"
-                  label={`Units: ${counts.units || filteredUnits.length || 0}`}
-                  sx={{ borderRadius: 999 }}
-                />
-                <Chip
-                  size="small"
-                  variant="outlined"
-                  label={`Tasks: ${counts.tasks || 0}`}
-                  sx={{ borderRadius: 999 }}
-                />
+            <Box>
+              <Stack direction="row" spacing={1.25} alignItems="center" sx={{ mb: 0.5 }}>
                 <Button
-                  variant="contained"
-                  startIcon={<GroupIcon />}
+                  variant="outlined"
+                  startIcon={<ArrowBackIcon />}
+                  onClick={handleBack}
                   sx={{ borderRadius: 999, textTransform: "none" }}
-                  onClick={handleViewStudents}
                 >
-                  Students
+                  Back
                 </Button>
+
+                <Chip
+                  size="small"
+                  variant="outlined"
+                  label="Section Overview"
+                  sx={{ borderRadius: 999, fontWeight: 800 }}
+                />
               </Stack>
-            </Stack>
 
-            <Divider sx={{ my: 1.75 }} />
+              <Typography variant="h4" fontWeight="bold" sx={{ mb: 0.5, lineHeight: 1.2 }}>
+                {headerTitle}
+              </Typography>
 
-            {error && (
-              <Paper
-                elevation={0}
-                sx={{
-                  mt: 0.5,
-                  p: 1.25,
-                  borderRadius: 2,
-                  border: "1px solid rgba(239,68,68,0.35)",
-                  bgcolor: "rgba(254,242,242,0.8)",
-                }}
+              <Typography variant="body2" sx={{ opacity: 0.75, maxWidth: 720 }}>
+                Units & Tasks overview for this section within <strong>{school}</strong>.
+              </Typography>
+            </Box>
+
+            <Box
+              sx={{
+                px: 2.5,
+                py: 1.5,
+                borderRadius: 2,
+                border: (theme) => `1px solid ${theme.palette.divider}`,
+                backgroundColor: "background.paper",
+                minWidth: { xs: "100%", md: 320 },
+              }}
+            >
+              <Typography
+                variant="caption"
+                sx={{ textTransform: "uppercase", letterSpacing: 0.8, opacity: 0.7 }}
               >
-                <Typography color="error" variant="body2">
-                  {error}
-                </Typography>
-              </Paper>
-            )}
-          </Paper>
+                Quick context
+              </Typography>
+
+              <Stack direction="row" spacing={1} sx={{ mt: 0.75, flexWrap: "wrap" }}>
+                <Chip size="small" variant="outlined" label={`Units: ${counts.units || filteredUnits.length || 0}`} />
+                <Chip size="small" variant="outlined" label={`Tasks: ${counts.tasks || 0}`} />
+              </Stack>
+
+              <Typography variant="caption" sx={{ opacity: 0.8, display: "block", mt: 0.75 }}>
+                Use the buttons below to view students or manage units/tasks.
+              </Typography>
+            </Box>
+          </Box>
+
+          {error && (
+            <Paper
+              elevation={0}
+              sx={{
+                mb: 2.5,
+                p: 1.25,
+                borderRadius: 2,
+                border: "1px solid rgba(239,68,68,0.35)",
+                bgcolor: "rgba(254,242,242,0.8)",
+              }}
+            >
+              <Typography color="error" variant="body2">
+                {error}
+              </Typography>
+            </Paper>
+          )}
 
           {/* Overview card */}
           <Paper
@@ -519,30 +711,47 @@ export default function SectionOverview() {
               </Typography>
             ) : (
               <Stack spacing={1}>
-                <Stack direction="row" spacing={1.25} alignItems="center">
-                  <Box
-                    sx={{
-                      width: 36,
-                      height: 36,
-                      borderRadius: 2,
-                      bgcolor: "secondary.light",
-                      color: "secondary.contrastText",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
+                <Stack
+                  direction={{ xs: "column", sm: "row" }}
+                  spacing={1.25}
+                  alignItems={{ xs: "flex-start", sm: "center" }}
+                  justifyContent="space-between"
+                >
+                  <Stack direction="row" spacing={1.25} alignItems="center">
+                    <Box
+                      sx={{
+                        width: 36,
+                        height: 36,
+                        borderRadius: 2,
+                        bgcolor: "secondary.light",
+                        color: "secondary.contrastText",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      <PsychologyIcon fontSize="small" />
+                    </Box>
+
+                    <Box>
+                      <Typography variant="h6" sx={{ fontWeight: 800, lineHeight: 1.1 }}>
+                        {section.code} — {section.class_name || "Class"}{" "}
+                        {section.subject_name ? `(${section.subject_name})` : ""}
+                      </Typography>
+                      <Typography variant="body2" sx={{ color: "text.secondary", fontSize: 13 }}>
+                        Teacher: {section.teacher_name || "-"} • Students: {section.student_count || 0}
+                      </Typography>
+                    </Box>
+                  </Stack>
+
+                  <Button
+                    variant="contained"
+                    startIcon={<GroupIcon />}
+                    sx={{ borderRadius: 999, textTransform: "none" }}
+                    onClick={handleViewStudents}
                   >
-                    <PsychologyIcon fontSize="small" />
-                  </Box>
-                  <Box>
-                    <Typography variant="h6" sx={{ fontWeight: 800, lineHeight: 1.1 }}>
-                      {section.code} — {section.class_name || "Class"}{" "}
-                      {section.subject_name ? `(${section.subject_name})` : ""}
-                    </Typography>
-                    <Typography variant="body2" sx={{ color: "text.secondary", fontSize: 13 }}>
-                      Teacher: {section.teacher_name || "-"} • Students: {section.student_count || 0}
-                    </Typography>
-                  </Box>
+                    Students
+                  </Button>
                 </Stack>
 
                 <Stack direction="row" spacing={1} flexWrap="wrap" sx={{ pt: 0.5 }}>
@@ -576,12 +785,7 @@ export default function SectionOverview() {
               <Stack direction="row" spacing={1} alignItems="center">
                 <AutoStoriesIcon fontSize="small" />
                 <Typography sx={{ fontWeight: 900 }}>Units</Typography>
-                <Chip
-                  size="small"
-                  variant="outlined"
-                  label={`${filteredUnits.length} total`}
-                  sx={{ borderRadius: 999 }}
-                />
+                <Chip size="small" variant="outlined" label={`${filteredUnits.length} total`} sx={{ borderRadius: 999 }} />
               </Stack>
 
               <TextField
@@ -612,11 +816,13 @@ export default function SectionOverview() {
                   <Table size="small">
                     <TableHead>
                       <TableRow>
-                        <TableCell>Title</TableCell>
-                        <TableCell>Start</TableCell>
-                        <TableCell>End</TableCell>
-                        <TableCell>Updated</TableCell>
-                        <TableCell align="right">Actions</TableCell>
+                        <TableCell sx={{ fontWeight: 900 }}>Title</TableCell>
+                        <TableCell sx={{ fontWeight: 900 }}>Start</TableCell>
+                        <TableCell sx={{ fontWeight: 900 }}>End</TableCell>
+                        <TableCell sx={{ fontWeight: 900 }}>Updated</TableCell>
+                        <TableCell sx={{ fontWeight: 900 }} align="right">
+                          Actions
+                        </TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -678,7 +884,12 @@ export default function SectionOverview() {
               <Stack direction="row" spacing={1} alignItems="center">
                 <AssignmentIcon fontSize="small" />
                 <Typography sx={{ fontWeight: 900 }}>Tasks</Typography>
-                <Chip size="small" variant="outlined" label={`${counts.tasks || 0} total`} sx={{ borderRadius: 999 }} />
+                <Chip
+                  size="small"
+                  variant="outlined"
+                  label={`${counts.tasks || 0} total`}
+                  sx={{ borderRadius: 999 }}
+                />
               </Stack>
 
               <TextField
@@ -709,11 +920,13 @@ export default function SectionOverview() {
                   <Table size="small">
                     <TableHead>
                       <TableRow>
-                        <TableCell>Title</TableCell>
-                        <TableCell>Type</TableCell>
-                        <TableCell>Weight</TableCell>
-                        <TableCell>Due</TableCell>
-                        <TableCell align="right">Actions</TableCell>
+                        <TableCell sx={{ fontWeight: 900 }}>Title</TableCell>
+                        <TableCell sx={{ fontWeight: 900 }}>Type</TableCell>
+                        <TableCell sx={{ fontWeight: 900 }}>Weight</TableCell>
+                        <TableCell sx={{ fontWeight: 900 }}>Due</TableCell>
+                        <TableCell sx={{ fontWeight: 900 }} align="right">
+                          Actions
+                        </TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -752,18 +965,18 @@ export default function SectionOverview() {
         </Box>
       </Box>
 
-      {/* Footer (same vibe as teacher pages) */}
+      {/* FOOTER (exact dashboard vibe) */}
       <Box
         sx={{
           py: 2.5,
           textAlign: "center",
-          fontSize: "0.85rem",
-          color: "rgba(100, 116, 139, 0.9)",
           borderTop: (theme) => `1px solid ${theme.palette.divider}`,
           backgroundColor: "background.paper",
         }}
       >
-        © 2025 South Pacific Software Solutions Nigeria Limited.
+        <Typography variant="caption" sx={{ opacity: 0.7 }}>
+          © 2025 South Pacific Software Solutions Nigeria Limited. All rights reserved.
+        </Typography>
       </Box>
     </Box>
   );

@@ -1,8 +1,18 @@
-// src/pages/teacher/useTeacherAttendance.jsx
-import  { useState, useEffect, useCallback } from "react";
+//C:\Users\otunb\openacademy\client\src\pages\teacher\useTeacherAttendance.jsx
+import { useState, useEffect, useCallback } from "react";
 
 const API_BASE = process.env.REACT_APP_API_URL || "http://localhost:3001";
 const LS_ATTENDANCE_DATE = "teacher_attendance_date";
+
+async function readJsonSafe(res) {
+  const text = await res.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { raw: text };
+  }
+}
 
 export function useTeacherAttendance({ authHeaders, selectedClassId }) {
   const [attendanceDate, setAttendanceDate] = useState(() => {
@@ -12,6 +22,15 @@ export function useTeacherAttendance({ authHeaders, selectedClassId }) {
   const [attendanceRows, setAttendanceRows] = useState([]);
   const [attendanceLoading, setAttendanceLoading] = useState(false);
   const [attendanceError, setAttendanceError] = useState("");
+
+  // NEW: student search + profile state (optional for UI)
+  const [studentSearchLoading, setStudentSearchLoading] = useState(false);
+  const [studentSearchError, setStudentSearchError] = useState("");
+  const [studentSearchResults, setStudentSearchResults] = useState([]);
+
+  const [studentProfileLoading, setStudentProfileLoading] = useState(false);
+  const [studentProfileError, setStudentProfileError] = useState("");
+  const [studentProfile, setStudentProfile] = useState(null);
 
   // persist attendance date
   useEffect(() => {
@@ -37,34 +56,33 @@ export function useTeacherAttendance({ authHeaders, selectedClassId }) {
           `${API_BASE}/teacher/classes/${encodeURIComponent(
             sectionId
           )}/attendance?${params.toString()}`,
-          {
-            headers: authHeaders,
-          }
+          { headers: authHeaders }
         );
-        const data = await res.json();
+
+        const data = await readJsonSafe(res);
 
         if (!res.ok) {
-          throw new Error(data.error || "Failed to load attendance");
+          throw new Error(data?.error || "Failed to load attendance");
         }
 
         // Always sync the date from backend (normalized YYYY-MM-DD)
-        setAttendanceDate(data.date || date);
+        setAttendanceDate(data?.date || date);
 
         // If backend says it's not a class day, just show the message inline.
-        if (data.is_class_day === false) {
+        if (data?.is_class_day === false) {
           const msg =
-            data.message ||
+            data?.message ||
             "No class scheduled for this date; you can only take attendance on days when this class appears on the timetable.";
           setAttendanceRows([]);
           setAttendanceError(msg);
           return;
         }
 
-        setAttendanceRows(data.students || []);
+        setAttendanceRows(Array.isArray(data?.students) ? data.students : []);
         setAttendanceError("");
       } catch (err) {
         console.error("Failed to load attendance:", err);
-        setAttendanceError(err.message || "Failed to load attendance");
+        setAttendanceError(err?.message || "Failed to load attendance");
         setAttendanceRows([]);
       } finally {
         setAttendanceLoading(false);
@@ -119,10 +137,9 @@ export function useTeacherAttendance({ authHeaders, selectedClassId }) {
           }
         );
 
-        const data = await res.json();
+        const data = await readJsonSafe(res);
         if (!res.ok) {
-          // E.g. "No class scheduled for this date..."
-          throw new Error(data.error || "Failed to save attendance");
+          throw new Error(data?.error || "Failed to save attendance");
         }
 
         // Refresh rows after save so UI reflects latest DB state
@@ -130,7 +147,7 @@ export function useTeacherAttendance({ authHeaders, selectedClassId }) {
       } catch (err) {
         console.error("Failed to save attendance:", err);
         setAttendanceError(
-          err.message ||
+          err?.message ||
             "Failed to save attendance. If this date is not on the timetable, attendance cannot be taken."
         );
       } finally {
@@ -138,6 +155,102 @@ export function useTeacherAttendance({ authHeaders, selectedClassId }) {
       }
     },
     [authHeaders, selectedClassId, attendanceDate, fetchAttendance]
+  );
+
+  /**
+   * NEW: Student Search (for TeacherTopBar search box)
+   * - q: text typed by teacher
+   * - limit: optional
+   */
+  const searchStudents = useCallback(
+    async ({ q, limit = 25 } = {}) => {
+      if (!authHeaders) return [];
+      const term = (q || "").trim();
+      if (!term) {
+        setStudentSearchResults([]);
+        setStudentSearchError("");
+        return [];
+      }
+
+      try {
+        setStudentSearchLoading(true);
+        setStudentSearchError("");
+
+        const params = new URLSearchParams();
+        params.set("q", term);
+        params.set("limit", String(limit));
+
+        const res = await fetch(
+          `${API_BASE}/teacher/students/search?${params.toString()}`,
+          { headers: authHeaders }
+        );
+
+        const data = await readJsonSafe(res);
+        if (!res.ok) throw new Error(data?.error || "Student search failed");
+
+        const rows = Array.isArray(data?.students) ? data.students : [];
+        setStudentSearchResults(rows);
+        return rows;
+      } catch (err) {
+        console.error("Student search failed:", err);
+        setStudentSearchError(err?.message || "Student search failed");
+        setStudentSearchResults([]);
+        return [];
+      } finally {
+        setStudentSearchLoading(false);
+      }
+    },
+    [authHeaders]
+  );
+
+  /**
+   * NEW: Fetch student profile (for click from Attendance OR from Search result click)
+   */
+  const fetchStudentProfile = useCallback(
+    async (studentId) => {
+      if (!authHeaders || !studentId) return null;
+
+      try {
+        setStudentProfileLoading(true);
+        setStudentProfileError("");
+        setStudentProfile(null);
+
+        const res = await fetch(
+          `${API_BASE}/teacher/students/${encodeURIComponent(studentId)}`,
+          { headers: authHeaders }
+        );
+
+        const data = await readJsonSafe(res);
+        if (!res.ok) throw new Error(data?.error || "Failed to load student");
+
+        setStudentProfile(data);
+        return data;
+      } catch (err) {
+        console.error("Failed to load student profile:", err);
+        setStudentProfileError(err?.message || "Failed to load student");
+        setStudentProfile(null);
+        return null;
+      } finally {
+        setStudentProfileLoading(false);
+      }
+    },
+    [authHeaders]
+  );
+
+  /**
+   * NEW: Helper to use from Attendance table row click.
+   */
+  const openStudentFromAttendance = useCallback(
+    async (rowOrStudentId) => {
+      const studentId =
+        typeof rowOrStudentId === "string"
+          ? rowOrStudentId
+          : rowOrStudentId?.student_id;
+
+      if (!studentId) return null;
+      return fetchStudentProfile(studentId);
+    },
+    [fetchStudentProfile]
   );
 
   return {
@@ -150,5 +263,19 @@ export function useTeacherAttendance({ authHeaders, selectedClassId }) {
     fetchAttendance,
     handleChangeAttendanceDate,
     handleSaveAttendance,
+
+    // Student search/profile
+    searchStudents,
+    studentSearchLoading,
+    studentSearchError,
+    studentSearchResults,
+    setStudentSearchResults,
+
+    fetchStudentProfile,
+    studentProfileLoading,
+    studentProfileError,
+    studentProfile,
+
+    openStudentFromAttendance,
   };
 }

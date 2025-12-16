@@ -1,4 +1,5 @@
 // C:\Users\otunb\openacademy\client\src\pages\teacher\TeacherDashboardViews.jsx
+
 import React from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "react-oidc-context";
@@ -88,6 +89,7 @@ function useBlockTimes() {
         }
       }
     } catch (e) {
+      // eslint-disable-next-line no-console
       console.warn("Failed to load block times from localStorage", e);
     }
     return DEFAULT_BLOCK_TIMES;
@@ -276,7 +278,9 @@ function WeeklyTimetableTable({ items, blockTimes, onSlotClick }) {
                             noWrap
                           >
                             {slot.class_name ? slot.class_name : ""}
-                            {slot.year_level ? ` • Year ${slot.year_level}` : ""}
+                            {slot.year_level
+                              ? ` • Year ${slot.year_level}`
+                              : ""}
                             {slot.section_code ? ` • ${slot.section_code}` : ""}
                           </Typography>
 
@@ -322,6 +326,7 @@ export function ClassAttendancePanel({
   loading,
   error,
   onSave,
+  onStudentClick,
 }) {
   const [rows, setRows] = React.useState(attendance || []);
 
@@ -555,11 +560,40 @@ export function ClassAttendancePanel({
           <TableBody>
             {rows.map((row) => {
               const currentStatus = row.attendance_status || "";
+              const clickable = typeof onStudentClick === "function";
+
               return (
                 <TableRow key={row.student_id}>
                   <TableCell sx={{ fontSize: 13 }}>
-                    {row.full_name}
-                    {row.year_level ? ` • Year ${row.year_level}` : ""}
+                    {clickable ? (
+                      <Button
+                        variant="text"
+                        onClick={() => onStudentClick(row)}
+                        sx={{
+                          p: 0,
+                          minWidth: 0,
+                          textTransform: "none",
+                          justifyContent: "flex-start",
+                          fontWeight: 700,
+                          fontSize: 13,
+                          lineHeight: 1.2,
+                          "&:hover": { textDecoration: "underline" },
+                        }}
+                      >
+                        {row.full_name || "Unnamed student"}
+                      </Button>
+                    ) : (
+                      <Typography sx={{ fontWeight: 700, fontSize: 13 }}>
+                        {row.full_name || "Unnamed student"}
+                      </Typography>
+                    )}
+
+                    <Typography
+                      variant="caption"
+                      sx={{ display: "block", opacity: 0.8 }}
+                    >
+                      {row.year_level ? `Year ${row.year_level}` : ""}
+                    </Typography>
                   </TableCell>
 
                   <TableCell sx={{ fontSize: 13 }}>
@@ -633,6 +667,68 @@ export function ClassAttendancePanel({
 }
 
 /* =========================
+   TASK NORMALIZATION (DB-FIRST)
+   - NO PLACEHOLDERS
+   - matches your backend:
+     task_id, unit_id, section_id, title, type, due_at, weight, ...
+   ========================= */
+
+function pick(obj, keys, fallback = undefined) {
+  for (const k of keys) {
+    if (obj && obj[k] !== undefined && obj[k] !== null) return obj[k];
+  }
+  return fallback;
+}
+
+function taskColorFromType(type) {
+  const t = String(type || "")
+    .toUpperCase()
+    .trim();
+  if (t === "SUMMATIVE") return "#7c3aed"; // purple
+  if (t === "FORMATIVE") return "#2563eb"; // blue
+  return "#94a3b8"; // slate
+}
+
+function normalizeTask(t) {
+  if (!t || typeof t !== "object") return null;
+
+  // DB ids
+  const id = pick(t, ["task_id", "taskId", "id"]);
+  const sectionId = pick(t, ["section_id", "sectionId"]);
+  const unitId = pick(t, ["unit_id", "unitId"]);
+
+  // DB title/type/due
+  const title = pick(t, ["title", "task_title", "name"], "");
+  const type = pick(t, ["type", "task_type"], "");
+
+  // Your DB uses due_at (timestamp)
+  const dueRaw = pick(t, ["due_at", "dueAt", "due_date", "dueDate", "date"]);
+  const dueISO = dueRaw ? String(dueRaw).slice(0, 10) : "";
+
+  // If you ever add a color column later, we'll respect it
+  const color = pick(t, ["color", "task_color"], taskColorFromType(type));
+
+  return {
+    ...t,
+    _task_id: id != null ? String(id) : "",
+    _section_id: sectionId != null ? String(sectionId) : "",
+    _unit_id: unitId != null ? String(unitId) : "",
+    _title: String(title || "").trim() || "Untitled task",
+    _type: String(type || "")
+      .toUpperCase()
+      .trim(),
+    _due: dueISO,
+    _color: String(color || taskColorFromType(type)),
+  };
+}
+
+function safeDateMs(isoOrAnything) {
+  if (!isoOrAnything) return Number.POSITIVE_INFINITY;
+  const ms = new Date(isoOrAnything).getTime();
+  return Number.isFinite(ms) ? ms : Number.POSITIVE_INFINITY;
+}
+
+/* =========================
    DASHBOARD GRID
    ========================= */
 
@@ -645,7 +741,24 @@ export function DashboardGrid({
   loadingEvents,
   tasks,
   upcomingCount,
+  onTaskView, // ✅ optional handler (no placeholders)
+  onEventClick, // ✅ NEW: allows calendar event clicks (TASK => view)
 }) {
+  const normalizedTasks = React.useMemo(() => {
+    return (Array.isArray(tasks) ? tasks : [])
+      .map(normalizeTask)
+      .filter(Boolean);
+  }, [tasks]);
+
+  // ✅ deadline day set (ISO yyyy-mm-dd) so calendar can highlight entire cell
+  const dueDaySet = React.useMemo(() => {
+    const s = new Set();
+    normalizedTasks.forEach((t) => {
+      if (t && t._due) s.add(String(t._due));
+    });
+    return s;
+  }, [normalizedTasks]);
+
   return (
     <Box
       sx={{
@@ -708,7 +821,21 @@ export function DashboardGrid({
 
           {calendarDays.map((day, index) => {
             const dateKey = day ? `${year}-${month + 1}-${day}` : "";
-            const todaysEvents = eventsByDay[dateKey] || [];
+            const todaysEvents =
+              (day && eventsByDay && eventsByDay[dateKey]) || [];
+
+            // ✅ ISO key for task due comparisons
+            const dateISO = day
+              ? `${year}-${String(month + 1).padStart(2, "0")}-${String(
+                  day
+                ).padStart(2, "0")}`
+              : "";
+
+            const hasTaskEvent = todaysEvents.some(
+              (evt) => evt?.kind === "TASK" || !!evt?.task
+            );
+
+            const hasDeadline = day ? dueDaySet.has(dateISO) || hasTaskEvent : false;
 
             return (
               <Box
@@ -717,7 +844,11 @@ export function DashboardGrid({
                   minHeight: 80,
                   p: 1,
                   textAlign: "left",
-                  background: day ? "#ffffff" : "#f9fafb",
+                  background: day
+                    ? hasDeadline
+                      ? "#fee2e2" // ✅ full-cell red background for deadline days
+                      : "#ffffff"
+                    : "#f9fafb",
                   borderRight: "1px solid #e5e7eb",
                   borderBottom: "1px solid #e5e7eb",
                 }}
@@ -739,28 +870,68 @@ export function DashboardGrid({
                   {day || ""}
                 </Typography>
 
-                {todaysEvents.map((evt) => (
-                  <Box
-                    key={evt.event_id}
-                    sx={{
-                      background:
-                        evt.audience_type === "ALL_SCHOOL"
+                {todaysEvents.map((evt) => {
+                  const isTask = evt?.kind === "TASK" || !!evt?.task;
+                  const clickable = isTask && typeof onEventClick === "function";
+
+                  const handleClick = (e) => {
+                    if (!clickable) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onEventClick(evt);
+                  };
+
+                  const handleKeyDown = (e) => {
+                    if (!clickable) return;
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onEventClick(evt);
+                    }
+                  };
+
+                  return (
+                    <Box
+                      key={evt.event_id}
+                      onClick={handleClick}
+                      onKeyDown={handleKeyDown}
+                      role={clickable ? "button" : undefined}
+                      tabIndex={clickable ? 0 : -1}
+                      sx={{
+                        background: isTask
+                          ? `${evt.color || evt?.task?.color || "#94a3b8"}22`
+                          : evt.audience_type === "ALL_SCHOOL"
                           ? "#e3f2fd"
                           : "#ede7f6",
-                      fontSize: "0.7rem",
-                      px: 1,
-                      py: 0.3,
-                      borderRadius: 999,
-                      mb: 0.4,
-                      whiteSpace: "nowrap",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                    }}
-                    title={evt.title}
-                  >
-                    {evt.title}
-                  </Box>
-                ))}
+                        fontSize: "0.7rem",
+                        px: 1,
+                        py: 0.3,
+                        borderRadius: 999,
+                        mb: 0.4,
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        cursor: clickable ? "pointer" : "default",
+                        outline: "none",
+                        "&:hover": clickable
+                          ? { filter: "brightness(0.98)" }
+                          : undefined,
+                        "&:focus-visible": clickable
+                          ? {
+                              boxShadow: "0 0 0 3px rgba(59,130,246,0.25)",
+                            }
+                          : undefined,
+                      }}
+                      title={
+                        isTask
+                          ? `Task: ${evt.title || "Task"} (click to view)`
+                          : evt.title
+                      }
+                    >
+                      {evt.title}
+                    </Box>
+                  );
+                })}
               </Box>
             );
           })}
@@ -794,44 +965,58 @@ export function DashboardGrid({
           />
         </Stack>
 
-        {(tasks || []).map((task, index) => (
-          <Paper
-            key={index}
-            elevation={0}
-            sx={{
-              p: 1.5,
-              mb: 1.5,
-              borderRadius: 2,
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              borderLeft: `5px solid ${task.color}`,
-              background: "linear-gradient(135deg,#fff,#f9fafb)",
-              boxShadow: "0 10px 25px rgba(15,23,42,0.06)",
-            }}
+        {normalizedTasks.length === 0 ? (
+          <Typography
+            variant="body2"
+            sx={{ color: "text.secondary", fontSize: 13 }}
           >
-            <Box>
-              <Typography sx={{ fontWeight: 600, fontSize: 14 }}>
-                {task.title}
-              </Typography>
-              <Typography sx={{ fontSize: "0.8rem", color: "text.secondary" }}>
-                Due: {task.date}
-              </Typography>
-            </Box>
-
-            <Button
-              variant="text"
-              size="small"
+            No tasks.
+          </Typography>
+        ) : (
+          normalizedTasks.map((task, index) => (
+            <Paper
+              key={task._task_id || `${index}`}
+              elevation={0}
               sx={{
-                textTransform: "none",
-                fontSize: "0.78rem",
-                fontWeight: 500,
+                p: 1.5,
+                mb: 1.5,
+                borderRadius: 2,
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                borderLeft: `5px solid ${task._color}`,
+                background: "linear-gradient(135deg,#fff,#f9fafb)",
+                boxShadow: "0 10px 25px rgba(15,23,42,0.06)",
               }}
             >
-              View
-            </Button>
-          </Paper>
-        ))}
+              <Box sx={{ minWidth: 0 }}>
+                <Typography sx={{ fontWeight: 600, fontSize: 14 }} noWrap>
+                  {task._title}
+                </Typography>
+                <Typography
+                  sx={{ fontSize: "0.8rem", color: "text.secondary" }}
+                  noWrap
+                >
+                  {task._type ? `${task._type} • ` : ""}Due: {task._due || "—"}
+                </Typography>
+              </Box>
+
+              <Button
+                variant="text"
+                size="small"
+                onClick={() => onTaskView && onTaskView(task)}
+                sx={{
+                  textTransform: "none",
+                  fontSize: "0.78rem",
+                  fontWeight: 500,
+                  flexShrink: 0,
+                }}
+              >
+                View
+              </Button>
+            </Paper>
+          ))
+        )}
       </Paper>
     </Box>
   );
@@ -855,15 +1040,7 @@ const API_BASE =
     (process.env.REACT_APP_API_URL || process.env.REACT_APP_API_BASE_URL)) ||
   "http://localhost:3001";
 
-
-
-/**
- * Strong token getter:
- * 1) react-oidc-context user
- * 2) scan sessionStorage for oidc user blobs (covers per-tab issues)
- */
 function getBearerToken(auth) {
-  // ✅ Use the same token your app already uses everywhere else (TeacherDashboard.jsx)
   const u = auth?.user || null;
   const idToken =
     (u && typeof u.id_token === "string" && u.id_token) ||
@@ -872,7 +1049,6 @@ function getBearerToken(auth) {
 
   if (idToken) return idToken;
 
-  // fallback only if id_token truly not available
   const accessToken =
     (u && typeof u.access_token === "string" && u.access_token) ||
     (u && typeof u.accessToken === "string" && u.accessToken) ||
@@ -885,9 +1061,12 @@ async function openPdfAuthenticated(auth, unitId) {
   const token = getBearerToken(auth);
 
   if (!token) throw new Error("Missing auth token (OIDC user not ready)");
-  if (!unitId || typeof unitId !== "string") throw new Error("Missing/invalid unitId");
+  if (!unitId || typeof unitId !== "string")
+    throw new Error("Missing/invalid unitId");
 
-  const url = `${API_BASE}/teacher/units/${encodeURIComponent(unitId)}/pdf?json=1`;
+  const url = `${API_BASE}/teacher/units/${encodeURIComponent(
+    unitId
+  )}/pdf?json=1`;
 
   const res = await fetch(url, {
     method: "GET",
@@ -907,7 +1086,9 @@ async function openPdfAuthenticated(auth, unitId) {
   }
 
   if (!res.ok) {
-    throw new Error(`PDF fetch failed (${res.status}): ${text || res.statusText}`);
+    throw new Error(
+      `PDF fetch failed (${res.status}): ${text || res.statusText}`
+    );
   }
 
   if (!data?.url || typeof data.url !== "string") {
@@ -916,7 +1097,6 @@ async function openPdfAuthenticated(auth, unitId) {
 
   window.open(data.url, "_blank", "noopener,noreferrer");
 }
-
 
 /* =========================
    ClassesView
@@ -927,16 +1107,21 @@ export function ClassesView({
   classDetail,
   loadingDetail,
   detailError,
+
   attendanceDate,
   onChangeAttendanceDate,
   attendance,
   attendanceLoading,
   attendanceError,
   onSaveAttendance,
+
+  onStudentClick,
+
   units,
   unitsLoading,
   unitsError,
   tasks,
+
   onGoToAttendance,
   onGoToUnits,
   onGoToGradebook,
@@ -969,6 +1154,13 @@ export function ClassesView({
       }
     } catch (_) {}
   }, [activeTab, selectedSection?.section_id]);
+
+  // ✅ NO PLACEHOLDERS: render only what DB returns via parent fetch
+  const normalizedTasks = React.useMemo(() => {
+    return (Array.isArray(tasks) ? tasks : [])
+      .map(normalizeTask)
+      .filter(Boolean);
+  }, [tasks]);
 
   if (!selectedClassId || !selectedSection) {
     return (
@@ -1029,7 +1221,8 @@ export function ClassesView({
     );
   };
 
-  const goEditPlan = (unitId) => {
+  const goEditPlan = (unitId, extraState = {}) => {
+    if (!unitId) return;
     saveUnitsListState();
     navigate(
       `/teacher/units/${encodeURIComponent(
@@ -1039,9 +1232,20 @@ export function ClassesView({
         state: {
           returnTo: `${location.pathname}${location.search}`,
           returnScrollKey: unitsListStateKey(selectedSection.section_id),
+          ...extraState,
         },
       }
     );
+  };
+
+  const onViewTask = (task) => {
+    if (!task?._task_id) return;
+
+    navigate(`/teacher/tasks/${encodeURIComponent(task._task_id)}`, {
+      state: {
+        from: `${location.pathname}${location.search}`,
+      },
+    });
   };
 
   const openUnitPdf = async (unitId) => {
@@ -1053,13 +1257,12 @@ export function ClassesView({
     try {
       await openPdfAuthenticated(auth, unitId);
     } catch (e) {
+      // eslint-disable-next-line no-console
       console.error("[View PDF] Failed to open unit PDF", e);
-
-      // ✅ HARD FIX: do NOT open the edit-page fallback
-      const msg =
+      alert(
         e?.message ||
-        "Failed to open PDF. Please try again (or regenerate the PDF).";
-      alert(msg);
+          "Failed to open PDF. Please try again (or regenerate the PDF)."
+      );
     } finally {
       setPdfBusyUnitId(null);
     }
@@ -1302,6 +1505,139 @@ export function ClassesView({
         </Paper>
       </Box>
 
+      {activeTab === "overview" && (
+        <Box sx={{ mt: 1 }}>
+          <Paper
+            elevation={0}
+            sx={{
+              p: 2,
+              borderRadius: 2,
+              border: (theme) => `1px solid ${theme.palette.divider}`,
+              bgcolor: "grey.50",
+            }}
+          >
+            <Typography sx={{ fontWeight: 800, mb: 0.5 }}>
+              Quick actions
+            </Typography>
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+              Use the cards above to jump to Units, Attendance, and Gradebook.
+            </Typography>
+          </Paper>
+
+          <Paper
+            elevation={0}
+            sx={{
+              mt: 2,
+              p: 2,
+              borderRadius: 2,
+              border: (theme) => `1px solid ${theme.palette.divider}`,
+              backgroundColor: "#ffffff",
+            }}
+          >
+            <Stack
+              direction="row"
+              justifyContent="space-between"
+              alignItems="center"
+              sx={{ mb: 1.25 }}
+            >
+              <Typography sx={{ fontWeight: 800 }}>Upcoming Tasks</Typography>
+
+              {(() => {
+                const filtered = normalizedTasks.filter((t) => {
+                  if (!selectedSection?.section_id) return true;
+                  if (t._section_id)
+                    return t._section_id === String(selectedSection.section_id);
+                  return true;
+                });
+                const n = filtered.length;
+
+                return (
+                  <Chip
+                    label={`${n} item${n === 1 ? "" : "s"}`}
+                    size="small"
+                    sx={{ borderRadius: 999, fontSize: 11 }}
+                    variant="outlined"
+                    color="primary"
+                  />
+                );
+              })()}
+            </Stack>
+
+            {(() => {
+              const classTasks = normalizedTasks.filter((t) => {
+                if (!selectedSection?.section_id) return true;
+                if (t._section_id)
+                  return t._section_id === String(selectedSection.section_id);
+                return true;
+              });
+
+              const sorted = [...classTasks].sort(
+                (a, b) => safeDateMs(a._due) - safeDateMs(b._due)
+              );
+
+              if (sorted.length === 0) {
+                return (
+                  <Typography
+                    variant="body2"
+                    sx={{ color: "text.secondary", fontSize: 13 }}
+                  >
+                    No tasks.
+                  </Typography>
+                );
+              }
+
+              return (
+                <Stack spacing={1.25}>
+                  {sorted.slice(0, 6).map((task, idx) => (
+                    <Paper
+                      key={task._task_id || `${idx}`}
+                      elevation={0}
+                      sx={{
+                        p: 1.5,
+                        borderRadius: 2,
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        borderLeft: `5px solid ${task._color}`,
+                        background: "linear-gradient(135deg,#fff,#f9fafb)",
+                        boxShadow: "0 10px 25px rgba(15,23,42,0.06)",
+                      }}
+                    >
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography sx={{ fontWeight: 700, fontSize: 14 }} noWrap>
+                          {task._title}
+                        </Typography>
+                        <Typography
+                          sx={{ fontSize: "0.8rem", color: "text.secondary" }}
+                          noWrap
+                        >
+                          {task._type ? `${task._type} • ` : ""}Due:{" "}
+                          {task._due || "—"}
+                        </Typography>
+                      </Box>
+
+                      <Button
+                        variant="text"
+                        size="small"
+                        onClick={() => onViewTask(task)}
+                        sx={{
+                          textTransform: "none",
+                          fontSize: "0.78rem",
+                          fontWeight: 500,
+                          flexShrink: 0,
+                        }}
+                      >
+                        View
+                      </Button>
+                    </Paper>
+                  ))}
+                </Stack>
+              );
+            })()}
+          </Paper>
+        </Box>
+      )}
+
       {activeTab === "units" && (
         <Box sx={{ mt: 1 }}>
           <Stack
@@ -1322,8 +1658,7 @@ export function ClassesView({
                 variant="body2"
                 sx={{ color: "text.secondary", fontSize: 13 }}
               >
-                Create ManageBac-style unit plans tied to SUPERADMIN
-                standards/strands.
+                Create unit plans tied to SUPERADMIN standards/strands.
               </Typography>
             </Box>
 
@@ -1577,6 +1912,7 @@ export function AttendanceView({
   attendanceLoading,
   attendanceError,
   onSaveAttendance,
+  onStudentClick,
 }) {
   const selectedSection = classDetail?.section || null;
 
@@ -1680,6 +2016,7 @@ export function AttendanceView({
             loading={attendanceLoading}
             error={attendanceError}
             onSave={onSaveAttendance}
+            onStudentClick={onStudentClick}
           />
         </>
       )}
@@ -1765,10 +2102,7 @@ export function GradebookView({
             </Box>
           </Stack>
 
-          <Paper
-            elevation={0}
-            sx={{ p: 2, borderRadius: 2, bgcolor: "grey.50" }}
-          >
+          <Paper elevation={0} sx={{ p: 2, borderRadius: 2, bgcolor: "grey.50" }}>
             <Typography sx={{ fontWeight: 700, mb: 0.5 }}>
               Next wiring (when we build it)
             </Typography>

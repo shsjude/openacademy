@@ -263,6 +263,23 @@ function safeJson(v, fallback) {
 }
 
 /**
+ * ✅ NEW: fetch school name from tenants using tenant_id
+ * Your tenants table has: tenant_id, name, code, created_at
+ */
+async function getTenantSchoolName(db, tenantId) {
+  try {
+    const r = await db.query(
+      `SELECT name FROM tenants WHERE tenant_id = $1::uuid LIMIT 1`,
+      [tenantId]
+    );
+    return (r.rows?.[0]?.name || "").trim();
+  } catch (e) {
+    console.log("[UnitPDF] getTenantSchoolName failed", e?.message || e);
+    return "";
+  }
+}
+
+/**
  * Validate standard_code / strand_code exist in SUPERADMIN catalog view.
  */
 async function validateCatalogSelections(db, schoolTenantId, selections) {
@@ -716,7 +733,8 @@ function TwoCol({ left, right }) {
   );
 }
 
-function UnitPlanPdfDocument({ brandName, unit, standards }) {
+// ✅ UPDATED: accept schoolName prop and print it
+function UnitPlanPdfDocument({ brandName, schoolName, unit, standards }) {
   const generatedAt = new Date();
 
   const unitObjectives = Array.isArray(unit?.unit_objectives)
@@ -791,6 +809,11 @@ function UnitPlanPdfDocument({ brandName, unit, standards }) {
               .toISOString()
               .slice(0, 19)
               .replace("T", " ")}`
+          ),
+          React.createElement(
+            Text,
+            { style: pdfStyles.metaText },
+            `School: ${safeText(schoolName) || "—"}`
           ),
           React.createElement(
             Text,
@@ -945,7 +968,6 @@ function UnitPlanPdfDocument({ brandName, unit, standards }) {
         React.createElement(
           View,
           { style: pdfStyles.box },
-          // ✅ THIS is the area that was visually merging; now split with padding + a separator line
           React.createElement(TwoCol, {
             left: React.createElement(
               View,
@@ -1163,9 +1185,10 @@ async function streamToBuffer(stream) {
  * - Uint8Array / ArrayBuffer
  * - PDFDocument / Readable stream (pipe-able)
  */
-async function renderUnitPdfBuffer({ unit, standards }) {
+async function renderUnitPdfBuffer({ unit, standards, schoolName }) {
   const docEl = React.createElement(UnitPlanPdfDocument, {
     brandName: "SkoolHarbor",
+    schoolName,
     unit,
     standards,
   });
@@ -1351,6 +1374,9 @@ async function ensureLatestPdfAndPresign({
     unitId
   );
 
+  // ✅ NEW: pull school name from tenants table (unit has tenant_id only)
+  const schoolName = await getTenantSchoolName(db, tenantId);
+
   const existing = await getUnitDocRow(db, tenantId, unitId);
 
   const stableKey = existing?.s3_key || unitPdfKeyLatest({ tenantId, unitId });
@@ -1369,7 +1395,7 @@ async function ensureLatestPdfAndPresign({
   const mustGenerate = force ? true : !(await s3ObjectExists());
 
   if (mustGenerate) {
-    const buffer = await renderUnitPdfBuffer({ unit, standards });
+    const buffer = await renderUnitPdfBuffer({ unit, standards, schoolName });
 
     const putRes = await s3.send(
       new PutObjectCommand({
@@ -1844,5 +1870,785 @@ router.post(PATHS.regenPdf, requireTeacher, async (req, res) => {
     });
   }
 });
+
+// =======================
+// TASKS (tied to Units)
+// =======================
+
+function assertTaskType(type) {
+  const t = String(type || "").toUpperCase().trim();
+  if (!["FORMATIVE", "SUMMATIVE"].includes(t)) {
+    const err = new Error("Invalid task type. Use FORMATIVE or SUMMATIVE.");
+    err.statusCode = 400;
+    throw err;
+  }
+  return t;
+}
+
+function toNumericWeight(v) {
+  if (v === undefined || v === null || v === "") return 1;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) {
+    const err = new Error("Invalid weight. Must be a positive number.");
+    err.statusCode = 400;
+    throw err;
+  }
+  return n;
+}
+
+function parseDueAt(v) {
+  if (v === undefined || v === null || v === "") return null;
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) {
+    const err = new Error("Invalid due_at. Must be a valid date/time.");
+    err.statusCode = 400;
+    throw err;
+  }
+  // Column is timestamp WITHOUT time zone. ISO string is fine; pg parses it.
+  return d.toISOString();
+}
+
+function normalizeUuidOrNull(v) {
+  if (v === undefined || v === null || v === "") return null;
+  const s = String(v).trim();
+  if (!s) return null;
+
+  const ok =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      s
+    );
+  if (!ok) {
+    const err = new Error("Invalid UUID format.");
+    err.statusCode = 400;
+    throw err;
+  }
+  return s;
+}
+
+function toBoolean(v) {
+  if (v === undefined || v === null || v === "") return false;
+  if (typeof v === "boolean") return v;
+  const s = String(v).toLowerCase().trim();
+  return ["1", "true", "yes", "y", "on"].includes(s);
+}
+
+/**
+ * Unit Planning stores unit_standards as standard_code / strand_code.
+ * Tasks store standard_id / strand_id.
+ *
+ * So we validate/resolve ids by joining:
+ *   unit_standards.(standard_code, strand_code) -> standards.code / strands.code
+ */
+
+/**
+ * Return all allowed (standard_id, strand_id) pairs for a unit by joining codes => ids.
+ * Note: strand_id can be NULL when unit_standards.strand_code is NULL.
+ */
+async function getAllowedStandardStrandPairsForUnit(db, tenantId, unitId) {
+  const r = await db.query(
+    `
+    SELECT
+      s.standard_id,
+      st.strand_id
+    FROM unit_standards us
+    JOIN standards s
+      ON s.tenant_id = us.tenant_id
+     AND s.code      = us.standard_code
+    LEFT JOIN strands st
+      ON st.tenant_id = us.tenant_id
+     AND st.code      = us.strand_code
+     AND st.standard_id = s.standard_id
+    WHERE us.tenant_id = $1::uuid
+      AND us.unit_id   = $2::uuid
+    `,
+    [tenantId, unitId]
+  );
+
+  return r.rows || [];
+}
+
+/**
+ * Pick a default standard/strand for a task when frontend does not provide one.
+ * Strategy:
+ * - If there is at least one allowed standard_id, pick the first one.
+ * - Prefer a row with strand_id NULL (standard-only) if present; else just pick first row.
+ */
+async function resolveDefaultStandardStrandForTask(db, tenantId, unitId) {
+  const pairs = await getAllowedStandardStrandPairsForUnit(db, tenantId, unitId);
+  if (!pairs.length) return { standard_id: null, strand_id: null };
+
+  const preferStandardOnly = pairs.find((p) => p.standard_id && !p.strand_id);
+  if (preferStandardOnly) return { standard_id: preferStandardOnly.standard_id, strand_id: null };
+
+  const first = pairs[0];
+  return {
+    standard_id: first?.standard_id || null,
+    strand_id: first?.strand_id || null,
+  };
+}
+
+/**
+ * Validate that the given (standard_id, strand_id) is allowed for this unit.
+ * Uses unit_standards codes joined into ids.
+ */
+async function ensureStandardStrandAllowedForUnitById(db, tenantId, unitId, standardId, strandId) {
+  if (!standardId && !strandId) return true;
+
+  if (strandId && !standardId) {
+    const err = new Error("strand provided without standard.");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const r = await db.query(
+    `
+    SELECT 1
+    FROM unit_standards us
+    JOIN standards s
+      ON s.tenant_id = us.tenant_id
+     AND s.code      = us.standard_code
+    LEFT JOIN strands st
+      ON st.tenant_id   = us.tenant_id
+     AND st.code        = us.strand_code
+     AND st.standard_id = s.standard_id
+    WHERE us.tenant_id = $1::uuid
+      AND us.unit_id   = $2::uuid
+      AND s.standard_id = $3::uuid
+      AND (
+        $4::uuid IS NULL
+        OR st.strand_id = $4::uuid
+      )
+    LIMIT 1
+    `,
+    [tenantId, unitId, standardId, strandId]
+  );
+
+  if (r.rowCount === 0) {
+    const err = new Error("Selected standard/strand is not attached to this unit.");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  return true;
+}
+
+/**
+ * Resolve standard_id / strand_id from incoming payload:
+ * - If provided, validate they exist in tenant standards/strands tables
+ * - If not provided, return {undefined} to indicate “not touched”
+ */
+async function resolveStandardAndStrandIds(db, tenantId, payload = {}) {
+  const standardId =
+    payload.standard_id !== undefined
+      ? normalizeUuidOrNull(payload.standard_id)
+      : undefined;
+
+  const strandId =
+    payload.strand_id !== undefined
+      ? normalizeUuidOrNull(payload.strand_id)
+      : undefined;
+
+  const anyProvided = standardId !== undefined || strandId !== undefined;
+  if (!anyProvided) return { standard_id: undefined, strand_id: undefined };
+
+  const sid = standardId === undefined ? null : standardId;
+  const trid = strandId === undefined ? null : strandId;
+
+  if (!sid && trid) {
+    const err = new Error("strand_id provided without standard_id.");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  // If both explicitly null/empty, treat as clearing
+  if (!sid && !trid) return { standard_id: null, strand_id: null };
+
+  // Validate standard exists
+  if (sid) {
+    const s = await db.query(
+      `SELECT 1 FROM standards WHERE tenant_id = $1::uuid AND standard_id = $2::uuid LIMIT 1`,
+      [tenantId, sid]
+    );
+    if (s.rowCount === 0) {
+      const err = new Error("standard_id not found.");
+      err.statusCode = 400;
+      throw err;
+    }
+  }
+
+  // Validate strand belongs to standard
+  if (sid && trid) {
+    const st = await db.query(
+      `
+      SELECT 1
+      FROM strands x
+      WHERE x.tenant_id = $1::uuid
+        AND x.strand_id = $2::uuid
+        AND x.standard_id = $3::uuid
+      LIMIT 1
+      `,
+      [tenantId, trid, sid]
+    );
+    if (st.rowCount === 0) {
+      const err = new Error("strand_id not found or does not belong to standard_id.");
+      err.statusCode = 400;
+      throw err;
+    }
+  }
+
+  return { standard_id: sid, strand_id: trid };
+}
+
+/**
+ * GET /teacher/units/:unitId/tasks
+ * List tasks for a unit (teacher-owned)
+ */
+router.get("/units/:unitId/tasks", requireTeacher, async (req, res) => {
+  const db = req.db;
+  if (!db?.query) return res.status(500).json({ error: "DB not available on req.db" });
+
+  const tenantId = getTenantId(req);
+  const teacherUserId = getCurrentUserId(req);
+  const { unitId } = req.params;
+
+  try {
+    const out = await withTx(db, async () => {
+      await setRlsTenantLocal(db, tenantId);
+
+      const unit = await ensureTeacherOwnsUnit(db, tenantId, teacherUserId, unitId);
+
+      const r = await db.query(
+        `
+        SELECT
+          t.task_id,
+          t.unit_id,
+          t.section_id,
+          t.title,
+          t.type,
+          t.due_at,
+          t.weight,
+          t.standard_id,
+          t.strand_id,
+          s.code  AS standard_code,
+          st.code AS strand_code,
+          t.description,
+          t.allow_dropbox_submission,
+          t.created_at
+        FROM tasks t
+        LEFT JOIN standards s
+          ON s.standard_id = t.standard_id
+         AND s.tenant_id   = t.tenant_id
+        LEFT JOIN strands st
+          ON st.strand_id = t.strand_id
+         AND st.tenant_id = t.tenant_id
+        WHERE t.tenant_id  = $1::uuid
+          AND t.unit_id    = $2::uuid
+          AND t.section_id = $3::uuid
+        ORDER BY
+          (t.due_at IS NULL) ASC,
+          t.due_at ASC,
+          t.created_at DESC
+        `,
+        [tenantId, unit.unit_id, unit.section_id]
+      );
+
+      return { unit_id: unit.unit_id, section_id: unit.section_id, tasks: r.rows };
+    });
+
+    return res.json(out);
+  } catch (err) {
+    console.error("[Tasks] list error", err);
+    return res.status(err.statusCode || 500).json({ error: err.message || "Failed to list tasks" });
+  }
+});
+
+/**
+ * POST /teacher/units/:unitId/tasks
+ * Create a task tied to unit; section_id is forced to unit.section_id
+ *
+ * ✅ Standard/Strand are NOT editable in task page.
+ * - If frontend does not send standard_id/strand_id, backend selects a valid default from Unit attachments.
+ */
+router.post("/units/:unitId/tasks", requireTeacher, express.json({ limit: "2mb" }), async (req, res) => {
+  const db = req.db;
+  if (!db?.query) return res.status(500).json({ error: "DB not available on req.db" });
+
+  const tenantId = getTenantId(req);
+  const teacherUserId = getCurrentUserId(req);
+  const { unitId } = req.params;
+
+  try {
+    const out = await withTx(db, async () => {
+      await setRlsTenantLocal(db, tenantId);
+
+      const unit = await ensureTeacherOwnsUnit(db, tenantId, teacherUserId, unitId);
+
+      const body = req.body || {};
+      const title = String(body.title || "").trim();
+      if (!title) {
+        const err = new Error("title is required.");
+        err.statusCode = 400;
+        throw err;
+      }
+
+      const type = assertTaskType(body.type);
+      const weight = toNumericWeight(body.weight);
+      const dueAt = parseDueAt(body.due_at);
+
+      const description =
+        body.description === undefined || body.description === null
+          ? null
+          : String(body.description);
+
+      const allowDropbox = toBoolean(body.allow_dropbox_submission);
+
+      // If caller provided ids, validate and ensure allowed.
+      // If caller did NOT provide ids, auto-pick a safe default from unit attachments.
+      let standard_id = null;
+      let strand_id = null;
+
+      const resolved = await resolveStandardAndStrandIds(db, tenantId, body);
+
+      if (resolved.standard_id === undefined && resolved.strand_id === undefined) {
+        // not provided => default
+        const def = await resolveDefaultStandardStrandForTask(db, tenantId, unit.unit_id);
+        standard_id = def.standard_id;
+        strand_id = def.strand_id;
+      } else {
+        // explicitly provided (may be null to clear)
+        standard_id = resolved.standard_id;
+        strand_id = resolved.strand_id;
+
+        if (standard_id || strand_id) {
+          await ensureStandardStrandAllowedForUnitById(db, tenantId, unit.unit_id, standard_id, strand_id);
+        }
+      }
+
+      const ins = await db.query(
+        `
+        INSERT INTO tasks (
+          tenant_id,
+          unit_id,
+          section_id,
+          title,
+          type,
+          due_at,
+          weight,
+          standard_id,
+          strand_id,
+          description,
+          allow_dropbox_submission
+        )
+        VALUES (
+          $1::uuid,
+          $2::uuid,
+          $3::uuid,
+          $4::text,
+          $5::text,
+          $6::timestamp,
+          $7::numeric,
+          $8::uuid,
+          $9::uuid,
+          $10::text,
+          $11::bool
+        )
+        RETURNING
+          task_id,
+          tenant_id,
+          unit_id,
+          section_id,
+          title,
+          type,
+          due_at,
+          weight,
+          standard_id,
+          strand_id,
+          description,
+          allow_dropbox_submission,
+          created_at
+        `,
+        [
+          tenantId,
+          unit.unit_id,
+          unit.section_id,
+          title,
+          type,
+          dueAt,
+          weight,
+          standard_id,
+          strand_id,
+          description,
+          allowDropbox,
+        ]
+      );
+
+      return ins.rows[0];
+    });
+
+    return res.status(201).json(out);
+  } catch (err) {
+    console.error("[Tasks] create error", err);
+    return res.status(err.statusCode || 500).json({ error: err.message || "Failed to create task" });
+  }
+});
+
+/**
+ * PUT /teacher/units/:unitId/tasks/:taskId
+ * Update a task (still tied to unit; section_id cannot be changed)
+ *
+ * ✅ Only updates standard/strand if explicitly provided in payload.
+ * ✅ If not provided, keeps existing values.
+ */
+router.put(
+  "/units/:unitId/tasks/:taskId",
+  requireTeacher,
+  express.json({ limit: "2mb" }),
+  async (req, res) => {
+    const db = req.db;
+    if (!db?.query) return res.status(500).json({ error: "DB not available on req.db" });
+
+    const tenantId = getTenantId(req);
+    const teacherUserId = getCurrentUserId(req);
+    const { unitId, taskId } = req.params;
+
+    try {
+      const out = await withTx(db, async () => {
+        await setRlsTenantLocal(db, tenantId);
+
+        const unit = await ensureTeacherOwnsUnit(db, tenantId, teacherUserId, unitId);
+
+        const existing = await db.query(
+          `
+          SELECT task_id, unit_id, section_id
+          FROM tasks
+          WHERE tenant_id = $1::uuid
+            AND task_id   = $2::uuid
+            AND unit_id   = $3::uuid
+            AND section_id= $4::uuid
+          LIMIT 1
+          `,
+          [tenantId, taskId, unit.unit_id, unit.section_id]
+        );
+
+        if (existing.rowCount === 0) {
+          const err = new Error("Task not found for this unit.");
+          err.statusCode = 404;
+          throw err;
+        }
+
+        const body = req.body || {};
+
+        const title = body.title !== undefined ? String(body.title || "").trim() : undefined;
+        if (title !== undefined && !title) {
+          const err = new Error("title cannot be empty.");
+          err.statusCode = 400;
+          throw err;
+        }
+
+        const type = body.type !== undefined ? assertTaskType(body.type) : undefined;
+        const weight = body.weight !== undefined ? toNumericWeight(body.weight) : undefined;
+        const dueAt = body.due_at !== undefined ? parseDueAt(body.due_at) : undefined;
+
+        const description =
+          body.description !== undefined
+            ? body.description === null
+              ? null
+              : String(body.description)
+            : undefined;
+
+        const allowDropbox =
+          body.allow_dropbox_submission !== undefined ? toBoolean(body.allow_dropbox_submission) : undefined;
+
+        const standardStrandTouched =
+          body.standard_id !== undefined || body.strand_id !== undefined;
+
+        let standard_id = undefined;
+        let strand_id = undefined;
+
+        if (standardStrandTouched) {
+          const resolved = await resolveStandardAndStrandIds(db, tenantId, body);
+          standard_id = resolved.standard_id; // may be null
+          strand_id = resolved.strand_id;     // may be null
+
+          if (standard_id || strand_id) {
+            await ensureStandardStrandAllowedForUnitById(db, tenantId, unit.unit_id, standard_id, strand_id);
+          }
+        }
+
+        const upd = await db.query(
+          `
+          UPDATE tasks
+          SET
+            title       = COALESCE($5::text, title),
+            type        = COALESCE($6::text, type),
+            due_at      = CASE WHEN $7::text IS NULL THEN due_at ELSE $7::timestamp END,
+            weight      = COALESCE($8::numeric, weight),
+
+            standard_id = CASE WHEN $9::bool THEN $10::uuid ELSE standard_id END,
+            strand_id   = CASE WHEN $9::bool THEN $11::uuid ELSE strand_id END,
+
+            description = CASE WHEN $12::bool THEN $13::text ELSE description END,
+            allow_dropbox_submission = CASE WHEN $14::bool THEN $15::bool ELSE allow_dropbox_submission END
+          WHERE tenant_id = $1::uuid
+            AND task_id   = $2::uuid
+            AND unit_id   = $3::uuid
+            AND section_id= $4::uuid
+          RETURNING
+            task_id,
+            tenant_id,
+            unit_id,
+            section_id,
+            title,
+            type,
+            due_at,
+            weight,
+            standard_id,
+            strand_id,
+            description,
+            allow_dropbox_submission,
+            created_at
+          `,
+          [
+            tenantId,
+            taskId,
+            unit.unit_id,
+            unit.section_id,
+
+            title ?? null,
+            type ?? null,
+            dueAt === undefined ? null : dueAt,
+            weight ?? null,
+
+            standardStrandTouched,
+            standardStrandTouched ? standard_id : null,
+            standardStrandTouched ? strand_id : null,
+
+            description !== undefined,
+            description === undefined ? null : description,
+
+            allowDropbox !== undefined,
+            allowDropbox === undefined ? null : allowDropbox,
+          ]
+        );
+
+        if (upd.rowCount === 0) {
+          const err = new Error("Task update failed.");
+          err.statusCode = 500;
+          throw err;
+        }
+
+        return upd.rows[0];
+      });
+
+      return res.json(out);
+    } catch (err) {
+      console.error("[Tasks] update error", err);
+      return res.status(err.statusCode || 500).json({ error: err.message || "Failed to update task" });
+    }
+  }
+);
+
+/**
+ * DELETE /teacher/units/:unitId/tasks/:taskId
+ */
+router.delete("/units/:unitId/tasks/:taskId", requireTeacher, async (req, res) => {
+  const db = req.db;
+  if (!db?.query) return res.status(500).json({ error: "DB not available on req.db" });
+
+  const tenantId = getTenantId(req);
+  const teacherUserId = getCurrentUserId(req);
+  const { unitId, taskId } = req.params;
+
+  try {
+    await withTx(db, async () => {
+      await setRlsTenantLocal(db, tenantId);
+
+      const unit = await ensureTeacherOwnsUnit(db, tenantId, teacherUserId, unitId);
+
+      const del = await db.query(
+        `
+        DELETE FROM tasks
+        WHERE tenant_id = $1::uuid
+          AND task_id   = $2::uuid
+          AND unit_id   = $3::uuid
+          AND section_id= $4::uuid
+        `,
+        [tenantId, taskId, unit.unit_id, unit.section_id]
+      );
+
+      if (del.rowCount === 0) {
+        const err = new Error("Task not found for this unit.");
+        err.statusCode = 404;
+        throw err;
+      }
+    });
+
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error("[Tasks] delete error", err);
+    return res.status(err.statusCode || 500).json({ error: err.message || "Failed to delete task" });
+  }
+});
+
+/**
+ * GET /teacher/tasks/:taskId
+ * Read a single task, ensuring it belongs to a unit owned by teacher.
+ */
+router.get("/tasks/:taskId", requireTeacher, async (req, res) => {
+  const db = req.db;
+  if (!db?.query) return res.status(500).json({ error: "DB not available on req.db" });
+
+  const tenantId = getTenantId(req);
+  const teacherUserId = getCurrentUserId(req);
+  const { taskId } = req.params;
+
+  try {
+    const out = await withTx(db, async () => {
+      await setRlsTenantLocal(db, tenantId);
+
+      // Load task basics (tenant scoped)
+      const t = await db.query(
+        `
+        SELECT
+          task_id,
+          tenant_id,
+          unit_id,
+          section_id,
+          title,
+          type,
+          due_at,
+          weight,
+          standard_id,
+          strand_id,
+          description,
+          allow_dropbox_submission,
+          created_at
+        FROM tasks
+        WHERE tenant_id = $1::uuid
+          AND task_id   = $2::uuid
+        LIMIT 1
+        `,
+        [tenantId, taskId]
+      );
+
+      if (t.rowCount === 0) {
+        const err = new Error("Task not found.");
+        err.statusCode = 404;
+        throw err;
+      }
+
+      const task = t.rows[0];
+
+      // Ensure teacher owns the unit that this task belongs to
+      // (this is the security gate)
+      await ensureTeacherOwnsUnit(db, tenantId, teacherUserId, task.unit_id);
+
+      // Enrich with codes + unit title (nice for UI)
+      const enrich = await db.query(
+        `
+        SELECT
+          t.task_id,
+          t.unit_id,
+          u.title AS unit_title,
+          t.section_id,
+          t.title,
+          t.type,
+          t.due_at,
+          t.weight,
+          t.standard_id,
+          t.strand_id,
+          s.code  AS standard_code,
+          st.code AS strand_code,
+          t.description,
+          t.allow_dropbox_submission,
+          t.created_at
+        FROM tasks t
+        LEFT JOIN units u
+          ON u.tenant_id = t.tenant_id
+         AND u.unit_id   = t.unit_id
+        LEFT JOIN standards s
+          ON s.standard_id = t.standard_id
+         AND s.tenant_id   = t.tenant_id
+        LEFT JOIN strands st
+          ON st.strand_id = t.strand_id
+         AND st.tenant_id = t.tenant_id
+        WHERE t.tenant_id = $1::uuid
+          AND t.task_id   = $2::uuid
+        LIMIT 1
+        `,
+        [tenantId, taskId]
+      );
+
+      return enrich.rows[0] || task;
+    });
+
+    return res.json(out);
+  } catch (err) {
+    console.error("[Tasks] read-one error", err);
+    return res.status(err.statusCode || 500).json({ error: err.message || "Failed to load task" });
+  }
+});
+
+/* =========================================================
+   ✅ NEW: SECTION ROSTER (ALWAYS RETURNS STUDENTS)
+   ========================================================= */
+
+/**
+ * GET /teacher/classes/:sectionId/roster
+ *
+ * This returns the ACTIVE enrollment roster regardless of timetable/day.
+ * Perfect for Task Dropbox lists (you always want students).
+ */
+router.get("/classes/:sectionId/roster", requireTeacher, async (req, res) => {
+  const db = req.db;
+  const tenantId = getTenantId(req);
+  const teacherUserId = getCurrentUserId(req);
+  const { sectionId } = req.params;
+
+  try {
+    await setCurrentTenant(db, tenantId);
+
+    const section = await ensureTeacherOwnsSection(db, tenantId, teacherUserId, sectionId);
+
+    const studentsResult = await db.query(
+      `
+        SELECT
+          s.student_id,
+          COALESCE(u.full_name, CONCAT('Student ', s.student_no)) AS full_name,
+          u.first_name,
+          u.last_name,
+          u.avatar_url,
+          u.email,
+          s.student_no,
+          s.year_level,
+          e.status AS enrollment_status
+        FROM enrollments e
+        JOIN students s
+          ON s.student_id = e.student_id
+         AND s.tenant_id  = e.tenant_id
+        LEFT JOIN users u
+          ON u.user_id    = s.user_id
+         AND u.tenant_id  = s.tenant_id
+        WHERE e.tenant_id  = $1::uuid
+          AND e.section_id = $2::uuid
+          AND e.status     = 'ACTIVE'
+        ORDER BY
+          COALESCE(u.full_name, s.student_no),
+          s.student_no
+      `,
+      [tenantId, sectionId]
+    );
+
+    return res.json({
+      section,
+      students: studentsResult.rows,
+    });
+  } catch (err) {
+    console.error("❌ Error fetching class roster:", err);
+    const status = err.statusCode || 500;
+    return res.status(status).json({ error: err.message || "Failed to load roster" });
+  }
+});
+
 
 export default router;

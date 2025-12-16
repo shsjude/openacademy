@@ -22,6 +22,9 @@ import GuardianDashboard from "../pages/guardian/GuardianDashboard";
 // TEACHER Unit Planning page
 import TeacherUnitPlanPage from "../pages/teacher/TeacherUnitPlanPage";
 
+// ✅ NEW: Teacher Student Profile page
+import TeacherStudentProfile from "../pages/teacher/TeacherStudentProfile";
+
 // SUPERADMIN
 import SuperAdminDashboard from "../pages/superadmin/SuperAdminDashboard";
 import ManageSchools from "../pages/superadmin/ManageSchools";
@@ -41,6 +44,9 @@ import SchoolAdminStudentProfile from "../pages/schooladmin/StudentProfile";
 import SchoolAdminCalendar from "../pages/schooladmin/SchoolAdminCalendar";
 import SchoolAdminUnitPlanPage from "../pages/schooladmin/SchoolAdminUnitPlanPage";
 import SchoolAdminSectionOverview from "../pages/schooladmin/SectionOverview";
+import TeacherStudentSearchPage from "../pages/teacher/TeacherStudentSearchPage";
+import TeacherTaskCreatePage from "../pages/teacher/TeacherTaskCreatePage.jsx";
+import TeacherTaskReadPage from "../pages/teacher/TeacherTaskReadPage.jsx";
 
 // Guards
 import RequireSuperAdmin from "../auth/RequireSuperAdmin";
@@ -118,7 +124,10 @@ export default function AppRouter() {
           <Route path="schools" element={<ManageSchools />} />
           <Route path="users" element={<UserManagement />} />
           <Route path="sections" element={<SectionManagement />} />
-          <Route path="sections/:sectionId/students" element={<SectionStudents />} />
+          <Route
+            path="sections/:sectionId/students"
+            element={<SectionStudents />}
+          />
           <Route path="students/:studentId/profile" element={<StudentProfile />} />
           <Route path="users/:userId/profile" element={<UserProfile />} />
         </Route>
@@ -161,6 +170,19 @@ export default function AppRouter() {
           }
         />
 
+       
+
+        <Route
+  path="/teacher/tasks/:taskId"
+  element={
+    <RequireAppUser allowedRoles={["TEACHER"]}>
+      <TeacherTaskReadPage />
+    </RequireAppUser>
+  }
+/>
+
+
+
         <Route
           path="/teacher/attendance"
           element={
@@ -178,6 +200,18 @@ export default function AppRouter() {
             </RequireAppUser>
           }
         />
+
+        {/* ✅ NEW: Teacher Student Profile */}
+        <Route
+          path="/teacher/students/:studentId"
+          element={
+            <RequireAppUser allowedRoles={["TEACHER"]}>
+              <TeacherStudentProfile />
+            </RequireAppUser>
+          }
+        />
+        <Route path="/teacher/students/search" element={<TeacherStudentSearchPage />} />
+        <Route path="/teacher/tasks/new" element={<TeacherTaskCreatePage />} />
 
         {/* Teacher Unit Planning */}
         <Route
@@ -228,13 +262,22 @@ function SchoolAdminRoutes() {
       <Route path="users/:userId/profile" element={<SchoolAdminUserProfile />} />
 
       <Route path="sections" element={<SchoolAdminSectionManagement />} />
-      <Route path="sections/:sectionId/students" element={<SchoolAdminSectionStudents />} />
-      <Route path="sections/:sectionId/overview" element={<SchoolAdminSectionOverview />} />
+      <Route
+        path="sections/:sectionId/students"
+        element={<SchoolAdminSectionStudents />}
+      />
+      <Route
+        path="sections/:sectionId/overview"
+        element={<SchoolAdminSectionOverview />}
+      />
 
       {/* ✅ FIXED: editor route */}
       <Route path="units/:unitId" element={<SchoolAdminUnitPlanPage />} />
 
-      <Route path="students/:studentId/profile" element={<SchoolAdminStudentProfile />} />
+      <Route
+        path="students/:studentId/profile"
+        element={<SchoolAdminStudentProfile />}
+      />
       <Route path="calendar" element={<SchoolAdminCalendar />} />
 
       {/* Unknown schooladmin path -> dashboard (NOT /login) */}
