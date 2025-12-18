@@ -68,6 +68,43 @@ async function syncCognitoUser({ email, fullName, roleOrGroup }) {
   });
 }
 
+/**
+ * ✅ Ensures Cognito stays in sync when email changes:
+ * - deletes the OLD Cognito user
+ * - creates/ensures the NEW Cognito user in the right group
+ * If it fails, it attempts to restore the old Cognito user and throws.
+ */
+async function syncCognitoEmailChange({
+  oldEmail,
+  newEmail,
+  fullName,
+  roleOrGroup,
+}) {
+  const oldE = String(oldEmail || "").trim().toLowerCase();
+  const newE = String(newEmail || "").trim().toLowerCase();
+
+  if (!oldE || !newE) return;
+  if (oldE === newE) {
+    // still ensure user/group for safety
+    await syncCognitoUser({ email: newE, fullName, roleOrGroup });
+    return;
+  }
+
+  try {
+    // 1) remove old user
+    await deleteCognitoUser(oldE);
+
+    // 2) create/ensure new user + group
+    await syncCognitoUser({ email: newE, fullName, roleOrGroup });
+  } catch (err) {
+    // best-effort rollback in Cognito (restore old)
+    try {
+      await syncCognitoUser({ email: oldE, fullName, roleOrGroup });
+    } catch (_) {}
+    throw err;
+  }
+}
+
 /* =========================================================================
  * USERS (tenant-scoped)
  * ========================================================================= */
@@ -633,6 +670,9 @@ router.patch("/users/:userId", requireSchoolAdmin, async (req, res) => {
       newFullName = combined || newEmail;
     }
 
+    // ✅ keep Cognito + DB consistent
+    await db.query("BEGIN");
+
     const updateRes = await db.query(
       `
         UPDATE users
@@ -668,11 +708,59 @@ router.patch("/users/:userId", requireSchoolAdmin, async (req, res) => {
     );
 
     if (updateRes.rowCount === 0) {
+      await db.query("ROLLBACK");
       return res.status(404).json({ error: "User not found after update" });
     }
 
-    return res.json(updateRes.rows[0]);
+    const updatedUser = updateRes.rows[0];
+
+    // ✅ If email changed: delete old from Cognito + add new
+    if (String(existing.email || "").toLowerCase() !== String(newEmail || "").toLowerCase()) {
+      try {
+        await syncCognitoEmailChange({
+          oldEmail: existing.email,
+          newEmail,
+          fullName: newFullName || newEmail,
+          roleOrGroup: existing.role,
+        });
+      } catch (cogErr) {
+        await db.query("ROLLBACK");
+        console.error(
+          "❌ Cognito email change failed (schooladmin /users/:userId):",
+          cogErr?.name,
+          cogErr?.message
+        );
+        return res.status(500).json({
+          error: "Failed to sync email change to Cognito",
+        });
+      }
+    } else {
+      // still ensure user is in the right group (safe)
+      try {
+        await syncCognitoUser({
+          email: newEmail,
+          fullName: newFullName || newEmail,
+          roleOrGroup: existing.role,
+        });
+      } catch (cogErr) {
+        await db.query("ROLLBACK");
+        console.error(
+          "❌ Cognito ensure failed (schooladmin /users/:userId):",
+          cogErr?.name,
+          cogErr?.message
+        );
+        return res.status(500).json({
+          error: "Failed to sync user to Cognito",
+        });
+      }
+    }
+
+    await db.query("COMMIT");
+    return res.json(updatedUser);
   } catch (err) {
+    try {
+      await db.query("ROLLBACK");
+    } catch (_) {}
     console.error("❌ Error updating user profile (schooladmin):", err);
     return res.status(500).json({ error: "Failed to update user" });
   }
@@ -912,6 +1000,49 @@ router.patch("/students/:studentId", requireSchoolAdmin, async (req, res) => {
       ]
     );
 
+    // ✅ Cognito email change handling (before COMMIT so we can rollback DB if needed)
+    const oldEmail = String(existing.email || "").trim().toLowerCase();
+    const nextEmail = String(newEmail || "").trim().toLowerCase();
+
+    if (oldEmail !== nextEmail) {
+      try {
+        await syncCognitoEmailChange({
+          oldEmail,
+          newEmail: nextEmail,
+          fullName: newFullName || nextEmail,
+          roleOrGroup: existing.role,
+        });
+      } catch (cogErr) {
+        await db.query("ROLLBACK");
+        console.error(
+          "❌ Cognito email change failed (schooladmin /students/:studentId):",
+          cogErr?.name,
+          cogErr?.message
+        );
+        return res.status(500).json({
+          error: "Failed to sync student email change to Cognito",
+        });
+      }
+    } else {
+      try {
+        await syncCognitoUser({
+          email: nextEmail,
+          fullName: newFullName || nextEmail,
+          roleOrGroup: existing.role,
+        });
+      } catch (cogErr) {
+        await db.query("ROLLBACK");
+        console.error(
+          "❌ Cognito ensure failed (schooladmin /students/:studentId):",
+          cogErr?.name,
+          cogErr?.message
+        );
+        return res.status(500).json({
+          error: "Failed to sync student to Cognito",
+        });
+      }
+    }
+
     await db.query("COMMIT");
 
     return res.json({
@@ -1094,6 +1225,49 @@ router.patch("/guardians/:guardianId", requireSchoolAdmin, async (req, res) => {
         tenantId,
       ]
     );
+
+    // ✅ Cognito email change handling (before COMMIT so we can rollback DB if needed)
+    const oldEmail = String(existing.email || "").trim().toLowerCase();
+    const nextEmail = String(newEmail || "").trim().toLowerCase();
+
+    if (oldEmail !== nextEmail) {
+      try {
+        await syncCognitoEmailChange({
+          oldEmail,
+          newEmail: nextEmail,
+          fullName: newFullName || nextEmail,
+          roleOrGroup: existing.role,
+        });
+      } catch (cogErr) {
+        await db.query("ROLLBACK");
+        console.error(
+          "❌ Cognito email change failed (schooladmin /guardians/:guardianId):",
+          cogErr?.name,
+          cogErr?.message
+        );
+        return res.status(500).json({
+          error: "Failed to sync guardian email change to Cognito",
+        });
+      }
+    } else {
+      try {
+        await syncCognitoUser({
+          email: nextEmail,
+          fullName: newFullName || nextEmail,
+          roleOrGroup: existing.role,
+        });
+      } catch (cogErr) {
+        await db.query("ROLLBACK");
+        console.error(
+          "❌ Cognito ensure failed (schooladmin /guardians/:guardianId):",
+          cogErr?.name,
+          cogErr?.message
+        );
+        return res.status(500).json({
+          error: "Failed to sync guardian to Cognito",
+        });
+      }
+    }
 
     await db.query("COMMIT");
 

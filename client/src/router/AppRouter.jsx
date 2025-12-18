@@ -19,6 +19,12 @@ import Login from "../pages/Login";
 import TeacherDashboard from "../pages/teacher/TeacherDashboard";
 import GuardianDashboard from "../pages/guardian/GuardianDashboard";
 
+// ✅ ADD: STUDENT DASHBOARD PAGE
+import StudentDashboard from "../pages/student/StudentDashboard";
+
+// ✅ ADD: STUDENT TASK READ PAGE
+import StudentTaskReadPage from "../pages/student/StudentTaskReadPage.jsx";
+
 // TEACHER Unit Planning page
 import TeacherUnitPlanPage from "../pages/teacher/TeacherUnitPlanPage";
 
@@ -67,7 +73,10 @@ function CallbackPage() {
       try {
         const token = auth.user?.id_token;
 
-        console.log("[CallbackPage] auth.isAuthenticated =", auth.isAuthenticated);
+        console.log(
+          "[CallbackPage] auth.isAuthenticated =",
+          auth.isAuthenticated
+        );
         console.log("[CallbackPage] token present =", !!token);
 
         const res = await fetch("http://localhost:3001/auth/resolve-user", {
@@ -128,7 +137,10 @@ export default function AppRouter() {
             path="sections/:sectionId/students"
             element={<SectionStudents />}
           />
-          <Route path="students/:studentId/profile" element={<StudentProfile />} />
+          <Route
+            path="students/:studentId/profile"
+            element={<StudentProfile />}
+          />
           <Route path="users/:userId/profile" element={<UserProfile />} />
         </Route>
 
@@ -170,18 +182,14 @@ export default function AppRouter() {
           }
         />
 
-       
-
         <Route
-  path="/teacher/tasks/:taskId"
-  element={
-    <RequireAppUser allowedRoles={["TEACHER"]}>
-      <TeacherTaskReadPage />
-    </RequireAppUser>
-  }
-/>
-
-
+          path="/teacher/tasks/:taskId"
+          element={
+            <RequireAppUser allowedRoles={["TEACHER"]}>
+              <TeacherTaskReadPage />
+            </RequireAppUser>
+          }
+        />
 
         <Route
           path="/teacher/attendance"
@@ -210,7 +218,10 @@ export default function AppRouter() {
             </RequireAppUser>
           }
         />
-        <Route path="/teacher/students/search" element={<TeacherStudentSearchPage />} />
+        <Route
+          path="/teacher/students/search"
+          element={<TeacherStudentSearchPage />}
+        />
         <Route path="/teacher/tasks/new" element={<TeacherTaskCreatePage />} />
 
         {/* Teacher Unit Planning */}
@@ -241,6 +252,26 @@ export default function AppRouter() {
           }
         />
 
+        {/* ✅ ADD: STUDENT AREA (ONLY ADDITION) */}
+        <Route
+          path="/student/dashboard"
+          element={
+            <RequireAppUser allowedRoles={["STUDENT"]}>
+              <StudentDashboard />
+            </RequireAppUser>
+          }
+        />
+
+        {/* ✅ ADD: STUDENT TASK READ PAGE ROUTE (THIS FIXES THE "LOGOUT") */}
+        <Route
+          path="/student/tasks/:taskId"
+          element={
+            <RequireAppUser allowedRoles={["STUDENT"]}>
+              <StudentTaskReadPage />
+            </RequireAppUser>
+          }
+        />
+
         {/* fallback */}
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
@@ -259,7 +290,10 @@ function SchoolAdminRoutes() {
       <Route path="dashboard" element={<SchoolAdminDashboard />} />
 
       <Route path="users" element={<SchoolAdminUserManagement />} />
-      <Route path="users/:userId/profile" element={<SchoolAdminUserProfile />} />
+      <Route
+        path="users/:userId/profile"
+        element={<SchoolAdminUserProfile />}
+      />
 
       <Route path="sections" element={<SchoolAdminSectionManagement />} />
       <Route

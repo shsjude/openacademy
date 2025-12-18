@@ -6,7 +6,6 @@ import express from "express";
 import cors from "cors";
 import pkg from "pg";
 
-
 import schooladminSectionsRouter from "./routes/schooladminSections.js";
 import guardianRoutes from "./routes/guardian.js";
 import superAdminRoutes from "./routes/superadmin.js";
@@ -19,6 +18,8 @@ import teacherUnitPlanning from "./routes/teacherUnitPlanning.js";
 import teacherCatalog from "./routes/teacherCatalog.js";
 import authRoutes from "./routes/auth.js";
 import schoolAdminUnitPlanning from "./routes/schoolAdminUnitPlanning.js";
+import studentRouter from "./routes/student.js";
+import studentTimetableRouter from "./routes/studentTimetable.js"; // ✅ NEW
 
 import { attachDbClient } from "./middleware/authMiddleware.js";
 
@@ -58,21 +59,25 @@ const app = express();
 // --------------------------------------
 // ✅ CORS
 // --------------------------------------
-app.use(
-  cors({
-    origin: "http://localhost:3000",
-    credentials: true,
-    allowedHeaders: [
-      "Content-Type",
-      "Authorization",
-      "Accept",
-      "X-Requested-With",
-      "Cache-Control",
-      "Pragma",
-    ],
-    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-  })
-);
+const corsOptions = {
+  origin: "http://localhost:3000",
+  credentials: true,
+  allowedHeaders: [
+    "Content-Type",
+    "Authorization",
+    "Accept",
+    "X-Requested-With",
+    "Cache-Control",
+    "Pragma",
+  ],
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+};
+
+// Apply CORS to all routes
+app.use(cors(corsOptions));
+
+// ✅ Preflight handler (fix: use RegExp instead of "*")
+app.options(/.*/, cors(corsOptions));
 
 app.use(express.json());
 
@@ -86,9 +91,12 @@ app.use((req, res, next) => {
     if (
       req.originalUrl.startsWith("/teacher") ||
       req.originalUrl.startsWith("/auth") ||
-      req.originalUrl.startsWith("/schooladmin")
+      req.originalUrl.startsWith("/schooladmin") ||
+      req.originalUrl.startsWith("/student")
     ) {
-      console.log(`➡️ ${req.method} ${req.originalUrl} -> ${res.statusCode} (${ms}ms)`);
+      console.log(
+        `➡️ ${req.method} ${req.originalUrl} -> ${res.statusCode} (${ms}ms)`
+      );
     }
   });
   next();
@@ -138,8 +146,10 @@ app.use("/teacher", teacherAttendanceRouter);
 app.use("/teacher", teacherUnitPlanning);
 app.use("/teacher", teacherCatalog);
 
+app.use("/student", studentRouter);
+app.use("/student", studentTimetableRouter); // ✅ NEW (same prefix, new endpoints)
 
-// Legacy alias
+/* Legacy alias */
 app.use("/api/teacher", teacherUnitPlanning);
 
 app.get("/health", (req, res) => {

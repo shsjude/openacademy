@@ -1,13 +1,21 @@
-// middleware/authMiddleware.js
+// C:\Users\otunb\openacademy\server\middleware\authMiddleware.js
 import dotenv from "dotenv";
 dotenv.config();
 
 import jwt from "jsonwebtoken";
 import jwksClient from "jwks-rsa";
 
+/* =========================
+   DEBUG (toggle with AUTH_DEBUG=true)
+   ========================= */
+const AUTH_DEBUG = String(process.env.AUTH_DEBUG || "").toLowerCase() === "true";
+function dlog(...args) {
+  if (AUTH_DEBUG) console.log(...args);
+}
+
 /**
  * ✅ DB client attachment middleware (IN THIS FILE — no new file)
- * Attaches a single pg.Client to req.db and ensures:
+ * Attaches a single pooled client to req.db and ensures:
  *  - rollback safety (if handler forgets)
  *  - tenant config is cleared between requests
  */
@@ -19,6 +27,10 @@ export function attachDbClient(pool) {
       .connect()
       .then((client) => {
         req.db = client;
+
+        dlog(
+          `[attachDbClient] attached db client | ${req.method} ${req.originalUrl}`
+        );
 
         const cleanup = async () => {
           if (released) return;
@@ -34,13 +46,19 @@ export function attachDbClient(pool) {
             await client.query("RESET app.current_tenant_id");
           } catch (_) {
             try {
-              await client.query("SELECT set_config('app.current_tenant_id', '', false);");
+              await client.query(
+                "SELECT set_config('app.current_tenant_id', '', false);"
+              );
             } catch (_) {}
           }
 
           try {
             client.release();
           } catch (_) {}
+
+          dlog(
+            `[attachDbClient] released db client | ${req.method} ${req.originalUrl}`
+          );
         };
 
         res.on("finish", () => void cleanup());
@@ -98,6 +116,9 @@ async function verifyCognitoTokenFromHeader(req) {
   const token = headerToken || queryToken;
 
   if (!token) {
+    dlog(
+      `[authMiddleware] Missing token | ${req.method} ${req.originalUrl} | hasAuthHeader=${!!req.headers.authorization} hasQueryToken=${!!req.query?.token}`
+    );
     const err = new Error("Missing token");
     err.statusCode = 401;
     throw err;
@@ -113,6 +134,10 @@ async function verifyCognitoTokenFromHeader(req) {
       (err, decodedToken) => (err ? reject(err) : resolve(decodedToken))
     );
   });
+
+  dlog(
+    `[authMiddleware] token ok | ${req.method} ${req.originalUrl} | sub=${decoded?.sub || "n/a"} email=${decoded?.email || "n/a"}`
+  );
 
   return decoded;
 }
@@ -150,8 +175,11 @@ async function fetchUserRow(db, whereSql, params, orderSql = "") {
       params
     );
     if (r.rowCount) return r.rows[0];
-  } catch (_) {
-    // ignore and fallback
+  } catch (e) {
+    dlog(
+      "[authMiddleware] tenants join blocked/fails, falling back to users-only:",
+      e?.message || e
+    );
   }
 
   // 2) fallback
@@ -169,6 +197,10 @@ async function fetchUserRow(db, whereSql, params, orderSql = "") {
   return r2.rowCount ? r2.rows[0] : null;
 }
 
+/**
+ * Loads req.authUser from Cognito token + DB user row.
+ * Also sets tenant config on this DB connection for the rest of the request.
+ */
 async function loadAuthUser(req) {
   if (req.authUser) return req.authUser;
 
@@ -190,20 +222,18 @@ async function loadAuthUser(req) {
     throw err;
   }
 
-  // Prefer cognito_sub (globally unique)
   let user = null;
 
   if (cognitoSub) {
     user = await fetchUserRow(db, "WHERE u.cognito_sub = $1", [cognitoSub]);
   }
 
-  // Fallback (legacy rows without cognito_sub)
   if (!user && email) {
     user = await fetchUserRow(
       db,
       "WHERE u.email = $1",
       [email],
-      "ORDER BY u.is_active DESC, u.created_at DESC"
+      "ORDER BY u.is_active DESC"
     );
   }
 
@@ -224,16 +254,167 @@ async function loadAuthUser(req) {
     role: normalizeRole(user.role),
   };
 
-  // Set tenant context for the rest of the request on this db connection
   await setSessionTenant(db, user.tenant_id);
 
+  console.log(
+    `[authMiddleware] ✅ loadAuthUser | user_id=${req.authUser.user_id} tenant_id=${req.authUser.tenant_id} role=${req.authUser.role} email=${req.authUser.email || "n/a"}`
+  );
+
   return req.authUser;
+}
+
+/* =========================================================
+   ✅ Role Context Hydration (req.user)
+   Fixes: Missing tenant_id/student_id in /student/*
+   ========================================================= */
+
+async function hydrateRoleContext(req, authUser) {
+  if (req.user && req.user.tenant_id && req.user.user_id) return req.user;
+
+  const db = req.db;
+  if (!db) {
+    const err = new Error("Database connection not attached to request");
+    err.statusCode = 500;
+    throw err;
+  }
+
+  const role = normalizeRole(authUser?.role);
+
+  const base = {
+    user_id: authUser?.user_id || null,
+    tenant_id: authUser?.tenant_id || null,
+  };
+
+  if (!base.user_id || !base.tenant_id) {
+    const err = new Error("Auth user missing user_id/tenant_id");
+    err.statusCode = 500;
+    throw err;
+  }
+
+  // STUDENT
+  if (role === "STUDENT") {
+    let studentId = authUser?.student_id || null;
+
+    console.log(
+      `[authMiddleware] hydrateRoleContext(STUDENT) start | tenant_id=${base.tenant_id} user_id=${base.user_id} authUser.student_id=${authUser?.student_id || "n/a"}`
+    );
+
+    if (!studentId) {
+      try {
+        const r = await db.query(
+          `
+          SELECT s.student_id
+          FROM students s
+          WHERE s.tenant_id = $1
+            AND s.user_id = $2
+          LIMIT 1
+        `,
+          [base.tenant_id, base.user_id]
+        );
+
+        studentId = r.rowCount ? r.rows[0].student_id : null;
+
+        console.log(
+          `[authMiddleware] hydrateRoleContext(STUDENT) lookup ok | rowCount=${r.rowCount} student_id=${studentId || "n/a"}`
+        );
+      } catch (e) {
+        console.error(
+          "[authMiddleware] student_id lookup failed (students table):",
+          e
+        );
+        studentId = null;
+      }
+    }
+
+    if (!studentId) {
+      console.error(
+        `[authMiddleware] ❌ hydrateRoleContext(STUDENT) FAILED | tenant_id=${base.tenant_id} user_id=${base.user_id} -> no matching row in students`
+      );
+      const err = new Error("Student record not found for this user");
+      err.statusCode = 403;
+      throw err;
+    }
+
+    req.user = { ...base, student_id: studentId };
+
+    console.log(
+      `[authMiddleware] ✅ req.user hydrated (STUDENT) | tenant_id=${req.user.tenant_id} user_id=${req.user.user_id} student_id=${req.user.student_id}`
+    );
+
+    return req.user;
+  }
+
+  // GUARDIAN
+  if (role === "GUARDIAN") {
+    let guardianId = authUser?.guardian_id || null;
+
+    if (!guardianId) {
+      try {
+        const r = await db.query(
+          `
+          SELECT g.guardian_id
+          FROM guardians g
+          WHERE g.tenant_id = $1
+            AND g.user_id = $2
+          LIMIT 1
+        `,
+          [base.tenant_id, base.user_id]
+        );
+        guardianId = r.rowCount ? r.rows[0].guardian_id : null;
+      } catch (e) {
+        console.error("[authMiddleware] guardian_id lookup failed:", e);
+        guardianId = null;
+      }
+    }
+
+    req.user = { ...base, guardian_id: guardianId || null };
+    dlog(
+      `[authMiddleware] req.user hydrated (GUARDIAN) | tenant_id=${req.user.tenant_id} user_id=${req.user.user_id} guardian_id=${req.user.guardian_id || "n/a"}`
+    );
+    return req.user;
+  }
+
+  // TEACHER
+  if (role === "TEACHER") {
+    let teacherId = authUser?.teacher_id || null;
+
+    if (!teacherId) {
+      try {
+        const r = await db.query(
+          `
+          SELECT t.teacher_id
+          FROM teachers t
+          WHERE t.tenant_id = $1
+            AND t.user_id = $2
+          LIMIT 1
+        `,
+          [base.tenant_id, base.user_id]
+        );
+        teacherId = r.rowCount ? r.rows[0].teacher_id : null;
+      } catch (e) {
+        console.error("[authMiddleware] teacher_id lookup failed:", e);
+        teacherId = null;
+      }
+    }
+
+    req.user = { ...base, teacher_id: teacherId || null };
+    dlog(
+      `[authMiddleware] req.user hydrated (TEACHER) | tenant_id=${req.user.tenant_id} user_id=${req.user.user_id} teacher_id=${req.user.teacher_id || "n/a"}`
+    );
+    return req.user;
+  }
+
+  // Default
+  req.user = { ...base };
+  dlog(
+    `[authMiddleware] req.user hydrated (DEFAULT) | tenant_id=${req.user.tenant_id} user_id=${req.user.user_id} role=${role}`
+  );
+  return req.user;
 }
 
 function handleAuthError(res, err) {
   console.error("❌ Auth middleware error:", err);
 
-  // ✅ Special case: expired token (this is your current root error)
   if (err?.name === "TokenExpiredError") {
     return res.status(401).json({
       error: "TOKEN_EXPIRED",
@@ -265,16 +446,26 @@ export async function requireAuth(req, res, next) {
   }
 }
 
-/**
- * Backwards-compatible: accept SCHOOLADMIN and SCHOOL_ADMIN
- */
 export function requireTeacherOrSchoolAdmin(req, res, next) {
-  if (!req.authUser) return res.status(401).json({ error: "Unauthorized" });
+  (async () => {
+    try {
+      const user = await loadAuthUser(req);
 
-  const role = normalizeRole(req.authUser.role);
-  if (role === "TEACHER" || role === "SCHOOLADMIN" || role === "SCHOOL_ADMIN") return next();
+      const role = normalizeRole(user.role);
+      if (
+        role === "TEACHER" ||
+        role === "SCHOOLADMIN" ||
+        role === "SCHOOL_ADMIN"
+      ) {
+        await hydrateRoleContext(req, user);
+        return next();
+      }
 
-  return res.status(403).json({ error: "Forbidden" });
+      return res.status(403).json({ error: "Forbidden" });
+    } catch (err) {
+      return handleAuthError(res, err);
+    }
+  })();
 }
 
 function makeRoleGuard(allowedRoles = []) {
@@ -285,7 +476,6 @@ function makeRoleGuard(allowedRoles = []) {
       const user = await loadAuthUser(req);
       const role = normalizeRole(user.role);
 
-      // ✅ Also allow SCHOOLADMIN <-> SCHOOL_ADMIN interchangeably
       const roleAliases = new Set([role]);
       if (role === "SCHOOLADMIN") roleAliases.add("SCHOOL_ADMIN");
       if (role === "SCHOOL_ADMIN") roleAliases.add("SCHOOLADMIN");
@@ -300,6 +490,14 @@ function makeRoleGuard(allowedRoles = []) {
         });
       }
 
+      await hydrateRoleContext(req, user);
+
+      dlog(
+        `[authMiddleware] role ok | role=${role} url=${req.method} ${req.originalUrl} | req.user=${JSON.stringify(
+          req.user || {}
+        )}`
+      );
+
       return next();
     } catch (err) {
       return handleAuthError(res, err);
@@ -309,7 +507,11 @@ function makeRoleGuard(allowedRoles = []) {
 
 export const requireSuperAdmin = makeRoleGuard(["SUPERADMIN"]);
 export const requireSchoolAdmin = makeRoleGuard(["SCHOOLADMIN", "SCHOOL_ADMIN"]);
-export const requireTenantAdmin = makeRoleGuard(["SUPERADMIN", "SCHOOLADMIN", "SCHOOL_ADMIN"]);
+export const requireTenantAdmin = makeRoleGuard([
+  "SUPERADMIN",
+  "SCHOOLADMIN",
+  "SCHOOL_ADMIN",
+]);
 
 export const requireTeacher = makeRoleGuard(["TEACHER"]);
 export const requireGuardian = makeRoleGuard(["GUARDIAN"]);

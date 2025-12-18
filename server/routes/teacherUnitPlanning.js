@@ -1,6 +1,6 @@
 // C:\Users\otunb\openacademy\server\routes\teacherUnitPlanning.js
 import express from "express";
-import { requireTeacher } from "../middleware/authMiddleware.js";
+import { requireTeacher, requireStudent } from "../middleware/authMiddleware.js";
 
 // --- S3 + PDF ---
 import React from "react";
@@ -1482,32 +1482,181 @@ router.get(PATHS.listUnits, requireTeacher, async (req, res) => {
   }
 });
 
-router.get(PATHS.oneUnit, requireTeacher, async (req, res) => {
+// ✅ REPLACE THIS WHOLE ROUTE BLOCK ONLY
+router.get(PATHS.oneUnit, (req, res, next) => {
+  // Allow TEACHER or STUDENT (read-only for students)
+  const role = String(req.authUser?.role || "").toUpperCase();
+  if (role === "STUDENT") return requireStudent(req, res, next);
+  return requireTeacher(req, res, next);
+}, async (req, res) => {
   const db = req.db;
   const tenantId = getTenantId(req);
-  const teacherUserId = getCurrentUserId(req);
+  const role = String(req.authUser?.role || "").toUpperCase();
   const { unitId } = req.params;
 
   try {
     const payload = await withTx(db, async () => {
       await setRlsTenantLocal(db, tenantId);
-      const { unit, standards } = await loadUnitWithStandardsEnriched(
-        db,
-        tenantId,
-        teacherUserId,
-        unitId
+
+      // ----------------------------
+      // TEACHER: unchanged behavior
+      // ----------------------------
+      if (role !== "STUDENT") {
+        const teacherUserId = getCurrentUserId(req);
+
+        const { unit, standards } = await loadUnitWithStandardsEnriched(
+          db,
+          tenantId,
+          teacherUserId,
+          unitId
+        );
+
+        return { unit, standards };
+      }
+
+      // ----------------------------
+      // STUDENT: read-only gate
+      // ----------------------------
+      const studentId = req.authUser?.student_id;
+      if (!studentId) {
+        const err = new Error("Missing tenant_id/student_id");
+        err.statusCode = 400;
+        throw err;
+      }
+
+      // ✅ Ensure the unit exists AND the student is actively enrolled in its section
+      const unitRes = await db.query(
+        `
+          SELECT
+            u.*
+          FROM units u
+          JOIN enrollments e
+            ON e.tenant_id  = u.tenant_id
+           AND e.section_id = u.section_id
+           AND e.student_id = $3::uuid
+           AND e.status     = 'ACTIVE'
+          WHERE u.tenant_id = $1::uuid
+            AND u.unit_id   = $2::uuid
+          LIMIT 1
+        `,
+        [tenantId, unitId, studentId]
       );
-      return { unit, standards };
+
+      if (unitRes.rowCount === 0) {
+        const err = new Error("Unit not found");
+        err.statusCode = 404;
+        throw err;
+      }
+
+      const unit = unitRes.rows[0];
+
+      // ✅ Load unit_standards (codes) then enrich from SUPERADMIN catalog view (same as teacher)
+      const superTenantId = await getSuperAdminTenantId(db);
+
+      const us = await db.query(
+        `
+          SELECT id, standard_code, strand_code
+          FROM unit_standards
+          WHERE tenant_id = $1
+            AND unit_id   = $2::uuid
+          ORDER BY standard_code ASC, strand_code ASC
+        `,
+        [tenantId, unitId]
+      );
+
+      const standardCodes = [
+        ...new Set(us.rows.map((r) => r.standard_code).filter(Boolean)),
+      ];
+      const strandCodes = [
+        ...new Set(us.rows.map((r) => r.strand_code).filter(Boolean)),
+      ];
+
+      let catalogStandards = [];
+      let catalogStrands = [];
+
+      if (standardCodes.length > 0) {
+        const stdRes = await runAsTenant(db, superTenantId, tenantId, async () =>
+          db.query(
+            `
+              SELECT DISTINCT ON (standard_code)
+                standard_code,
+                standard_title,
+                standard_description,
+                curriculum_name,
+                curriculum_version,
+                subject_code,
+                subject_name
+              FROM v_admin_catalog_standards_strands
+              WHERE standard_code = ANY($1::text[])
+              ORDER BY standard_code, curriculum_version DESC NULLS LAST
+            `,
+            [standardCodes]
+          )
+        );
+
+        catalogStandards = stdRes.rows;
+
+        if (strandCodes.length > 0) {
+          const strRes = await runAsTenant(db, superTenantId, tenantId, async () =>
+            db.query(
+              `
+                SELECT DISTINCT
+                  standard_code,
+                  strand_code,
+                  strand_title,
+                  strand_description
+                FROM v_admin_catalog_standards_strands
+                WHERE standard_code = ANY($1::text[])
+                  AND strand_code   = ANY($2::text[])
+              `,
+              [standardCodes, strandCodes]
+            )
+          );
+          catalogStrands = strRes.rows;
+        }
+      }
+
+      const stdMap = new Map(catalogStandards.map((s) => [s.standard_code, s]));
+      const strMap = new Map(
+        catalogStrands.map((s) => [`${s.standard_code}|||${s.strand_code}`, s])
+      );
+
+      const standardsEnriched = us.rows.map((row) => {
+        const std = stdMap.get(row.standard_code) || {};
+        const str = row.strand_code
+          ? strMap.get(`${row.standard_code}|||${row.strand_code}`) || {}
+          : {};
+
+        return {
+          id: row.id,
+          standard_code: row.standard_code,
+          strand_code: row.strand_code,
+
+          curriculum_name: std.curriculum_name || null,
+          curriculum_version: std.curriculum_version || null,
+          subject_code: std.subject_code || null,
+          subject_name: std.subject_name || null,
+
+          standard_title: std.standard_title || null,
+          standard_description: std.standard_description || null,
+
+          strand_title: str.strand_title || null,
+          strand_description: str.strand_description || null,
+        };
+      });
+
+      return { unit, standards: standardsEnriched };
     });
 
     return res.json(payload);
   } catch (err) {
-    console.error("❌ GET teacher/units/:unitId:", err);
+    console.error("❌ GET teacher/units/:unitId (teacher|student):", err);
     return res.status(err.statusCode || 500).json({
       error: err.message || "Failed to load unit plan",
     });
   }
 });
+
 
 router.post(PATHS.createUnit, requireTeacher, async (req, res) => {
   const db = req.db;
