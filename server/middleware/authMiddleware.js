@@ -266,7 +266,20 @@ async function loadAuthUser(req) {
 /* =========================================================
    ✅ Role Context Hydration (req.user)
    Fixes: Missing tenant_id/student_id in /student/*
+   Fixes: TEACHER schema has no teachers table (use users.user_id)
    ========================================================= */
+
+async function tableExists(db, tableName) {
+  try {
+    // to_regclass returns null if not found
+    const r = await db.query("SELECT to_regclass($1) AS reg;", [
+      `public.${tableName}`,
+    ]);
+    return !!(r.rowCount && r.rows[0] && r.rows[0].reg);
+  } catch (_) {
+    return false;
+  }
+}
 
 async function hydrateRoleContext(req, authUser) {
   if (req.user && req.user.tenant_id && req.user.user_id) return req.user;
@@ -376,9 +389,24 @@ async function hydrateRoleContext(req, authUser) {
 
   // TEACHER
   if (role === "TEACHER") {
-    let teacherId = authUser?.teacher_id || null;
+    /**
+     * ✅ Your schema uses:
+     *   - users (role=TEACHER)
+     *   - sections.teacher_user_id -> users.user_id
+     *   - section_timetable_slots.teacher_user_id -> users.user_id
+     * There is NO teachers table in your schema dump.
+     *
+     * So: teacher identity == user_id
+     * We provide:
+     *  - teacher_user_id (recommended for joins)
+     *  - teacher_id (alias so older code doesn't break)
+     */
+    let teacherUserId = base.user_id;
+    let teacherId = base.user_id;
 
-    if (!teacherId) {
+    // If later you add a teachers table, we’ll use it automatically.
+    const hasTeachersTable = await tableExists(db, "teachers");
+    if (hasTeachersTable) {
       try {
         const r = await db.query(
           `
@@ -390,16 +418,25 @@ async function hydrateRoleContext(req, authUser) {
         `,
           [base.tenant_id, base.user_id]
         );
-        teacherId = r.rowCount ? r.rows[0].teacher_id : null;
+        const found = r.rowCount ? r.rows[0].teacher_id : null;
+        if (found) {
+          teacherId = found;
+        }
       } catch (e) {
-        console.error("[authMiddleware] teacher_id lookup failed:", e);
-        teacherId = null;
+        console.error("[authMiddleware] teacher_id lookup failed (teachers table):", e);
       }
+    } else {
+      dlog("[authMiddleware] teachers table not found; using users.user_id as teacher identity");
     }
 
-    req.user = { ...base, teacher_id: teacherId || null };
+    req.user = {
+      ...base,
+      teacher_user_id: teacherUserId,
+      teacher_id: teacherId, // alias
+    };
+
     dlog(
-      `[authMiddleware] req.user hydrated (TEACHER) | tenant_id=${req.user.tenant_id} user_id=${req.user.user_id} teacher_id=${req.user.teacher_id || "n/a"}`
+      `[authMiddleware] ✅ req.user hydrated (TEACHER) | tenant_id=${req.user.tenant_id} user_id=${req.user.user_id} teacher_user_id=${req.user.teacher_user_id} teacher_id=${req.user.teacher_id}`
     );
     return req.user;
   }

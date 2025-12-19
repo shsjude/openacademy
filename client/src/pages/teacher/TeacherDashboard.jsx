@@ -7,8 +7,16 @@ import {
   Button,
   Chip,
   CircularProgress,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  Divider,
+  IconButton,
+  Stack,
 } from "@mui/material";
 import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
+import CloseIcon from "@mui/icons-material/Close";
 
 import { useAuth } from "react-oidc-context";
 import { useNavigate } from "react-router-dom";
@@ -62,6 +70,34 @@ function getTaskId(taskLike) {
     taskLike?.taskId ??
     null
   );
+}
+
+function fmtDateTime(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return String(iso);
+  return d.toLocaleString(undefined, {
+    weekday: "short",
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function fmtAudience(audienceType, yearLevels) {
+  const a = String(audienceType || "").toUpperCase();
+  const yl = Array.isArray(yearLevels) ? yearLevels.filter(Boolean) : [];
+  if (a === "ALL_SCHOOL") return "All School";
+  if (a === "YEAR_LEVELS") {
+    if (yl.length) return `Year Levels: ${yl.join(", ")}`;
+    return "Year Levels";
+  }
+  if (a === "STAFF_ONLY") return "Staff Only";
+  if (a === "TEACHERS_ONLY") return "Teachers Only";
+  if (a === "STUDENTS_ONLY") return "Students Only";
+  return a || "—";
 }
 
 export default function TeacherDashboard({ initialView = "dashboard" }) {
@@ -638,13 +674,24 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
     return merged;
   }, [eventsByDay, taskEventsByDay]);
 
-  // ===================== CALENDAR EVENT CLICK (TASK => VIEW) =====================
+  // ===================== SCHOOL EVENT DIALOG =====================
+  const [openEventDialog, setOpenEventDialog] = useState(false);
+  const [selectedEvent, setSelectedEvent] = useState(null);
+
+  const closeEventDialog = () => {
+    setOpenEventDialog(false);
+    setSelectedEvent(null);
+  };
+
+  // ===================== CALENDAR EVENT CLICK (TASK => VIEW, EVENT => DIALOG) =====================
   const handleCalendarEventClick = useCallback(
     (evt) => {
       if (!evt) return;
 
+      const isTask = evt?.kind === "TASK" || !!evt?.task;
+
       // ✅ Task event -> open task view page (same UX as Upcoming Tasks "View")
-      if (evt.kind === "TASK") {
+      if (isTask) {
         const taskId = getTaskId(evt.task) || getTaskId(evt);
         if (taskId) {
           navigate(`/teacher/tasks/${encodeURIComponent(taskId)}`);
@@ -652,7 +699,9 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
         }
       }
 
-      // non-task events intentionally ignored (no breaking)
+      // ✅ School event -> open full detail dialog (description is already in payload)
+      setSelectedEvent(evt);
+      setOpenEventDialog(true);
     },
     [navigate]
   );
@@ -1072,7 +1121,7 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
                   if (!taskId) return;
                   navigate(`/teacher/tasks/${encodeURIComponent(taskId)}`);
                 }}
-                onEventClick={handleCalendarEventClick} // ✅ click calendar task event -> view page
+                onEventClick={handleCalendarEventClick} // ✅ now handles TASK + SCHOOL EVENT
               />
             )}
 
@@ -1160,6 +1209,88 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
           </Box>
         </Box>
       </Box>
+
+      {/* ✅ SCHOOL EVENT DETAILS DIALOG (description already in API payload) */}
+      <Dialog
+        open={openEventDialog}
+        onClose={closeEventDialog}
+        fullWidth
+        maxWidth="sm"
+      >
+        <DialogTitle sx={{ pr: 6 }}>
+          <Typography sx={{ fontWeight: 800, fontSize: 16 }} noWrap>
+            {selectedEvent?.title || "School Event"}
+          </Typography>
+
+          <IconButton
+            onClick={closeEventDialog}
+            aria-label="Close"
+            sx={{ position: "absolute", right: 10, top: 10 }}
+          >
+            <CloseIcon />
+          </IconButton>
+        </DialogTitle>
+
+        <DialogContent dividers>
+          <Stack spacing={1.25}>
+            <Box>
+              <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                When
+              </Typography>
+              <Typography sx={{ fontWeight: 600, fontSize: 14 }}>
+                {fmtDateTime(selectedEvent?.start_at)}{" "}
+                {selectedEvent?.end_at ? `→ ${fmtDateTime(selectedEvent?.end_at)}` : ""}
+              </Typography>
+            </Box>
+
+            <Box>
+              <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                Audience
+              </Typography>
+              <Typography sx={{ fontWeight: 600, fontSize: 14 }}>
+                {fmtAudience(selectedEvent?.audience_type, selectedEvent?.year_levels)}
+              </Typography>
+            </Box>
+
+            {selectedEvent?.location ? (
+              <Box>
+                <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                  Location
+                </Typography>
+                <Typography sx={{ fontWeight: 600, fontSize: 14 }}>
+                  {selectedEvent.location}
+                </Typography>
+              </Box>
+            ) : null}
+
+            <Divider />
+
+            <Box>
+              <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                Description
+              </Typography>
+              <Typography
+                sx={{
+                  mt: 0.75,
+                  fontSize: 14,
+                  whiteSpace: "pre-wrap",
+                  lineHeight: 1.55,
+                }}
+              >
+                {selectedEvent?.description?.trim?.()
+                  ? selectedEvent.description
+                  : "No description provided."}
+              </Typography>
+            </Box>
+          </Stack>
+        </DialogContent>
+
+        <DialogActions sx={{ px: 2, py: 1.25 }}>
+          <Button onClick={closeEventDialog} variant="contained" sx={{ borderRadius: 999 }}>
+            Close
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       <Box
         sx={{

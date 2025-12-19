@@ -1,4 +1,4 @@
-//C:\Users\otunb\openacademy\client\src\pages\student\StudentDashboard.jsx
+// C:\Users\otunb\openacademy\client\src\pages\student\StudentDashboard.jsx
 import React from "react";
 import { useAuth } from "react-oidc-context";
 import { useNavigate } from "react-router-dom";
@@ -16,6 +16,7 @@ import {
   DialogActions,
   Chip,
   Toolbar,
+  Divider,
 } from "@mui/material";
 
 import StudentSidebar from "../../components/StudentSidebar";
@@ -52,7 +53,9 @@ function isoDateOnly(v) {
   return s.length >= 10 ? s.slice(0, 10) : s;
 }
 function taskColorFromType(type) {
-  const t = String(type || "").toUpperCase().trim();
+  const t = String(type || "")
+    .toUpperCase()
+    .trim();
   if (t === "SUMMATIVE") return "#7c3aed";
   if (t === "FORMATIVE") return "#2563eb";
   return "#94a3b8";
@@ -190,7 +193,8 @@ function pickBestPdfFromSectionUnitPlan(data) {
       const url = u?.pdf?.url ? String(u.pdf.url) : "";
       if (!url) return null;
 
-      const lastModified = u?.pdf?.last_modified || u?.pdf?.lastModified || null;
+      const lastModified =
+        u?.pdf?.last_modified || u?.pdf?.lastModified || null;
       const size = u?.pdf?.size ?? null;
 
       return {
@@ -227,6 +231,104 @@ const DEFAULT_BLOCK_TIMES = {
   7: "13:15 - 14:00",
   8: "14:00 - 14:45",
 };
+
+/* =========================
+   EVENT DISPLAY HELPERS
+   ========================= */
+function getEventTitle(evt) {
+  return (
+    String(
+      evt?.title ||
+        evt?.name ||
+        evt?.event_title ||
+        evt?.summary ||
+        evt?.subject ||
+        "School event"
+    ).trim() || "School event"
+  );
+}
+
+function getEventDescription(evt) {
+  const d =
+    evt?.description ??
+    evt?.details ??
+    evt?.body ??
+    evt?.notes ??
+    evt?.message ??
+    evt?.content ??
+    "";
+  if (d == null) return "";
+  return String(d);
+}
+
+function getEventAudienceLabel(evt) {
+  const a =
+    evt?.audience_type || evt?.audience || evt?.visibility || evt?.scope || "";
+  const s = String(a || "").trim();
+  if (!s) return "School";
+  return s.replace(/_/g, " ");
+}
+
+// ✅ better "When" line: Wed, Dec 17, 2025, 12:56 AM → Wed, Dec 17, 2025, 06:56 AM
+function getEventWhenLine(evt) {
+  const start =
+    evt?.start_date ||
+    evt?.startDate ||
+    evt?.starts_at ||
+    evt?.start_at ||
+    evt?.start ||
+    evt?.date ||
+    evt?.event_date ||
+    "";
+
+  const end =
+    evt?.end_date ||
+    evt?.endDate ||
+    evt?.ends_at ||
+    evt?.end_at ||
+    evt?.end ||
+    "";
+
+  const s = start ? new Date(start) : null;
+  const e = end ? new Date(end) : null;
+
+  const validS = s && Number.isFinite(s.getTime());
+  const validE = e && Number.isFinite(e.getTime());
+
+  if (!validS && !validE) return "—";
+
+  const fmtDateTime = (d) =>
+    d.toLocaleString(undefined, {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+
+  const fmtTime = (d) =>
+    d.toLocaleString(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+
+  // If both exist and same day, show full start, and only time for end
+  if (validS && validE) {
+    const sameDay =
+      s.getFullYear() === e.getFullYear() &&
+      s.getMonth() === e.getMonth() &&
+      s.getDate() === e.getDate();
+
+    if (sameDay) {
+      return `${fmtDateTime(s)} \u2192 ${fmtTime(e)}`;
+    }
+    return `${fmtDateTime(s)} \u2192 ${fmtDateTime(e)}`;
+  }
+
+  if (validS) return fmtDateTime(s);
+  return fmtDateTime(e);
+}
 
 export default function StudentDashboard() {
   const auth = useAuth();
@@ -323,7 +425,9 @@ export default function StudentDashboard() {
     [auth, appUser]
   );
 
-  const [month, setMonth] = React.useState(() => monthStringFromDate(new Date()));
+  const [month, setMonth] = React.useState(() =>
+    monthStringFromDate(new Date())
+  );
 
   // sidebar state
   const [mobileOpen, setMobileOpen] = React.useState(false);
@@ -333,7 +437,7 @@ export default function StudentDashboard() {
   const [selectedClassId, setSelectedClassId] = React.useState(null);
   const [selectedSection, setSelectedSection] = React.useState(null);
 
-  // Block times (same pattern as your other profile pages)
+  // Block times
   const [blockTimes] = React.useState(() => {
     try {
       if (typeof window === "undefined") return DEFAULT_BLOCK_TIMES;
@@ -345,7 +449,10 @@ export default function StudentDashboard() {
         }
       }
     } catch (e) {
-      console.warn("[StudentDashboard] Failed to load block times from localStorage", e);
+      console.warn(
+        "[StudentDashboard] Failed to load block times from localStorage",
+        e
+      );
     }
     return DEFAULT_BLOCK_TIMES;
   });
@@ -357,7 +464,9 @@ export default function StudentDashboard() {
     const mm = parseInt(m, 10);
     return [
       Number.isFinite(yy) ? yy : new Date().getFullYear(),
-      Number.isFinite(mm) ? Math.max(1, Math.min(12, mm)) - 1 : new Date().getMonth(),
+      Number.isFinite(mm)
+        ? Math.max(1, Math.min(12, mm)) - 1
+        : new Date().getMonth(),
     ];
   }, [month]);
 
@@ -389,7 +498,8 @@ export default function StudentDashboard() {
   const [classesError, setClassesError] = React.useState("");
 
   // class workspace (unit plan + resources)
-  const [classWorkspaceLoading, setClassWorkspaceLoading] = React.useState(false);
+  const [classWorkspaceLoading, setClassWorkspaceLoading] =
+    React.useState(false);
   const [classWorkspaceError, setClassWorkspaceError] = React.useState("");
   const [classUnitPlan, setClassUnitPlan] = React.useState(null);
   const [classUnitPlanPdf, setClassUnitPlanPdf] = React.useState(null);
@@ -398,7 +508,7 @@ export default function StudentDashboard() {
   // keep track of blob URLs so we can revoke them
   const lastBlobUrlRef = React.useRef("");
 
-  // fallback dialog (debug)
+  // fallback dialog (task) — keep but remove debug JSON
   const [taskDialogOpen, setTaskDialogOpen] = React.useState(false);
   const [taskDialogTask, setTaskDialogTask] = React.useState(null);
 
@@ -407,18 +517,37 @@ export default function StudentDashboard() {
     setTaskDialogTask(null);
   };
 
+  // ✅ school event dialog
+  const [eventDialogOpen, setEventDialogOpen] = React.useState(false);
+  const [eventDialogEvent, setEventDialogEvent] = React.useState(null);
+
+  const closeEventDialog = React.useCallback(() => {
+    setEventDialogOpen(false);
+    setEventDialogEvent(null);
+  }, []);
+
   // ✅ normalize tasks payload
   const normalizedTasks = React.useMemo(() => {
     const list = Array.isArray(tasks) ? tasks : [];
     const normalized = list
       .map((t) => {
         const id = String(t?.task_id ?? t?.id ?? t?._task_id ?? "");
-        const title = String(t?.title || t?._title || "").trim() || "Untitled task";
-        const type = String(t?.type || t?._type || "").toUpperCase().trim();
+        const title =
+          String(t?.title || t?._title || "").trim() || "Untitled task";
+        const type = String(t?.type || t?._type || "")
+          .toUpperCase()
+          .trim();
         const dueRaw = t?.due_at ?? t?._due ?? "";
         const due = isoDateOnly(dueRaw);
         const color = t?.color || t?._color || taskColorFromType(type);
-        return { ...t, _task_id: id, _title: title, _type: type, _due: due, _color: color };
+        return {
+          ...t,
+          _task_id: id,
+          _title: title,
+          _type: type,
+          _due: due,
+          _color: color,
+        };
       })
       .filter((t) => t._task_id);
 
@@ -469,7 +598,9 @@ export default function StudentDashboard() {
   // ✅ fetch timetable from /student/timetable
   const fetchStudentTimetable = React.useCallback(async () => {
     if (!authHeaders) {
-      console.warn("[StudentDashboard] fetchStudentTimetable aborted: no authHeaders");
+      console.warn(
+        "[StudentDashboard] fetchStudentTimetable aborted: no authHeaders"
+      );
       return;
     }
 
@@ -497,7 +628,9 @@ export default function StudentDashboard() {
       if (!res.ok) {
         console.warn("[StudentDashboard] timetable not ok", {
           status: res.status,
-          error: data?.error || (typeof data?.raw === "string" ? data.raw : res.statusText),
+          error:
+            data?.error ||
+            (typeof data?.raw === "string" ? data.raw : res.statusText),
         });
         setTimetableItems([]);
         return;
@@ -517,8 +650,14 @@ export default function StudentDashboard() {
       return;
     }
 
-    const url = `${API_BASE}/student/dashboard?month=${encodeURIComponent(month)}&ts=${Date.now()}`;
-    console.log("[StudentDashboard] fetching dashboard", { url, month, API_BASE });
+    const url = `${API_BASE}/student/dashboard?month=${encodeURIComponent(
+      month
+    )}&ts=${Date.now()}`;
+    console.log("[StudentDashboard] fetching dashboard", {
+      url,
+      month,
+      API_BASE,
+    });
 
     try {
       setLoading(true);
@@ -540,38 +679,57 @@ export default function StudentDashboard() {
         statusText: res.statusText,
         hasMeta: !!data?.meta,
         tasksCount: Array.isArray(data?.tasks) ? data.tasks.length : null,
-        timetableCount: Array.isArray(data?.timetable?.items) ? data.timetable.items.length : null,
-        eventsByDayKeys: data?.events_by_day ? Object.keys(data.events_by_day).length : null,
+        timetableCount: Array.isArray(data?.timetable?.items)
+          ? data.timetable.items.length
+          : null,
+        eventsByDayKeys: data?.events_by_day
+          ? Object.keys(data.events_by_day).length
+          : null,
         sampleMeta: data?.meta || null,
       });
 
       if (!res.ok) {
-        throw new Error(data?.error || (typeof data?.raw === "string" ? data.raw : "Failed to load"));
+        throw new Error(
+          data?.error ||
+            (typeof data?.raw === "string" ? data.raw : "Failed to load")
+        );
       }
 
-      const nextMeta = data?.meta || { month: "", academic_year: "", term_number: null };
+      const nextMeta = data?.meta || {
+        month: "",
+        academic_year: "",
+        term_number: null,
+      };
       const nextEventsByDay = data?.events_by_day || {};
       const nextTasks = Array.isArray(data?.tasks) ? data.tasks : [];
 
-      const dashboardTimetable = Array.isArray(data?.timetable?.items) ? data.timetable.items : null;
+      const dashboardTimetable = Array.isArray(data?.timetable?.items)
+        ? data.timetable.items
+        : null;
 
       setMeta(nextMeta);
       setEventsByDay(nextEventsByDay);
       setTasks(nextTasks);
 
       if (dashboardTimetable) {
-        console.log("[StudentDashboard] dashboard included timetable.items, applying (temp)", {
-          count: dashboardTimetable.length,
-        });
+        console.log(
+          "[StudentDashboard] dashboard included timetable.items, applying (temp)",
+          {
+            count: dashboardTimetable.length,
+          }
+        );
         setTimetableItems(dashboardTimetable);
       }
 
       debugEventsSnapshot(nextEventsByDay);
 
       if (nextTasks.length && Object.keys(nextEventsByDay).length === 0) {
-        console.warn("[StudentDashboard] WARNING: tasks exist but events_by_day is empty", {
-          tasksSample: nextTasks.slice(0, 5),
-        });
+        console.warn(
+          "[StudentDashboard] WARNING: tasks exist but events_by_day is empty",
+          {
+            tasksSample: nextTasks.slice(0, 5),
+          }
+        );
       }
     } catch (e) {
       console.error("[StudentDashboard] load error:", e);
@@ -600,7 +758,10 @@ export default function StudentDashboard() {
     for (const url of candidates) {
       try {
         console.log("[StudentDashboard] trying classes endpoint", { url });
-        const res = await fetch(url, { headers: authHeaders, cache: "no-store" });
+        const res = await fetch(url, {
+          headers: authHeaders,
+          cache: "no-store",
+        });
         const text = await res.text();
 
         let data = null;
@@ -635,11 +796,16 @@ export default function StudentDashboard() {
         setClassesLoading(false);
         return;
       } catch (e) {
-        console.warn("[StudentDashboard] classes fetch failed", { url, error: e?.message });
+        console.warn("[StudentDashboard] classes fetch failed", {
+          url,
+          error: e?.message,
+        });
       }
     }
 
-    console.warn("[StudentDashboard] no working student classes endpoint found; sidebar will show none.");
+    console.warn(
+      "[StudentDashboard] no working student classes endpoint found; sidebar will show none."
+    );
     setClasses([]);
     setClassesLoading(false);
   }, [authHeaders]);
@@ -664,13 +830,21 @@ export default function StudentDashboard() {
       let pdfAlreadyFound = false;
 
       const unitPlanCandidates = [
-        `${API_BASE}/student/classes/${encodeURIComponent(sectionId)}/unit-plan?ts=${Date.now()}`,
-        `${API_BASE}/student/sections/${encodeURIComponent(sectionId)}/unit-plan?ts=${Date.now()}`,
+        `${API_BASE}/student/classes/${encodeURIComponent(
+          sectionId
+        )}/unit-plan?ts=${Date.now()}`,
+        `${API_BASE}/student/sections/${encodeURIComponent(
+          sectionId
+        )}/unit-plan?ts=${Date.now()}`,
       ];
 
       const resourcesCandidates = [
-        `${API_BASE}/student/classes/${encodeURIComponent(sectionId)}/resources?ts=${Date.now()}`,
-        `${API_BASE}/student/sections/${encodeURIComponent(sectionId)}/resources?ts=${Date.now()}`,
+        `${API_BASE}/student/classes/${encodeURIComponent(
+          sectionId
+        )}/resources?ts=${Date.now()}`,
+        `${API_BASE}/student/sections/${encodeURIComponent(
+          sectionId
+        )}/resources?ts=${Date.now()}`,
       ];
 
       try {
@@ -678,8 +852,14 @@ export default function StudentDashboard() {
 
         for (const url of unitPlanCandidates) {
           try {
-            console.log("[StudentDashboard] trying section unit-plan JSON endpoint", { url });
-            const res = await fetch(url, { headers: authHeaders, cache: "no-store" });
+            console.log(
+              "[StudentDashboard] trying section unit-plan JSON endpoint",
+              { url }
+            );
+            const res = await fetch(url, {
+              headers: authHeaders,
+              cache: "no-store",
+            });
             const text = await res.text();
 
             let data = null;
@@ -709,7 +889,10 @@ export default function StudentDashboard() {
               break;
             }
           } catch (e) {
-            console.warn("[StudentDashboard] section unit-plan fetch failed", { url, error: e?.message });
+            console.warn("[StudentDashboard] section unit-plan fetch failed", {
+              url,
+              error: e?.message,
+            });
           }
         }
 
@@ -717,7 +900,10 @@ export default function StudentDashboard() {
           const best = pickBestPdfFromSectionUnitPlan(unitPlanData);
 
           if (best?.url) {
-            console.log("[StudentDashboard] picked best unit-plan pdf from section JSON", best);
+            console.log(
+              "[StudentDashboard] picked best unit-plan pdf from section JSON",
+              best
+            );
 
             pdfAlreadyFound = true;
 
@@ -743,14 +929,23 @@ export default function StudentDashboard() {
         }
 
         if (!pdfAlreadyFound) {
-          const units = Array.isArray(unitPlanData?.units) ? unitPlanData.units : [];
+          const units = Array.isArray(unitPlanData?.units)
+            ? unitPlanData.units
+            : [];
           const firstUnitWithId = units.find((u) => u?.unit_id) || null;
-          const unitId = firstUnitWithId?.unit_id ? String(firstUnitWithId.unit_id) : "";
+          const unitId = firstUnitWithId?.unit_id
+            ? String(firstUnitWithId.unit_id)
+            : "";
 
           if (unitId) {
-            const url = `${API_BASE}/student/units/${encodeURIComponent(unitId)}/unit-plan/pdf?ts=${Date.now()}`;
+            const url = `${API_BASE}/student/units/${encodeURIComponent(
+              unitId
+            )}/unit-plan/pdf?ts=${Date.now()}`;
 
-            console.log("[StudentDashboard] trying unit pdf fallback endpoint", { unitId, url });
+            console.log(
+              "[StudentDashboard] trying unit pdf fallback endpoint",
+              { unitId, url }
+            );
 
             const out = await fetchPdfSmart(url, authHeaders);
 
@@ -770,7 +965,9 @@ export default function StudentDashboard() {
                 filename: out.filename || "unit-plan.pdf",
                 source: url,
                 kind: out.kind,
-                title: (firstUnitWithId?.title && String(firstUnitWithId.title)) || "Unit Plan PDF",
+                title:
+                  (firstUnitWithId?.title && String(firstUnitWithId.title)) ||
+                  "Unit Plan PDF",
                 updated_at:
                   out.meta?.pdf?.last_modified ||
                   out.meta?.pdf?.lastModified ||
@@ -785,8 +982,13 @@ export default function StudentDashboard() {
 
         for (const url of resourcesCandidates) {
           try {
-            console.log("[StudentDashboard] trying resources endpoint", { url });
-            const res = await fetch(url, { headers: authHeaders, cache: "no-store" });
+            console.log("[StudentDashboard] trying resources endpoint", {
+              url,
+            });
+            const res = await fetch(url, {
+              headers: authHeaders,
+              cache: "no-store",
+            });
             const text = await res.text();
 
             let data = null;
@@ -818,7 +1020,10 @@ export default function StudentDashboard() {
             setClassResources(list);
             break;
           } catch (e) {
-            console.warn("[StudentDashboard] resources fetch failed", { url, error: e?.message });
+            console.warn("[StudentDashboard] resources fetch failed", {
+              url,
+              error: e?.message,
+            });
           }
         }
       } catch (e) {
@@ -872,11 +1077,17 @@ export default function StudentDashboard() {
         taskLike?.task?.task_id ||
         null;
 
-      console.log("[StudentDashboard] openTask()", { source, taskId, taskLike });
+      console.log("[StudentDashboard] openTask()", {
+        source,
+        taskId,
+        taskLike,
+      });
 
       if (taskId) {
         navigate(`/student/tasks/${encodeURIComponent(taskId)}`, {
-          state: { from: `/student/dashboard?month=${encodeURIComponent(month)}` },
+          state: {
+            from: `/student/dashboard?month=${encodeURIComponent(month)}`,
+          },
         });
         return;
       }
@@ -885,6 +1096,24 @@ export default function StudentDashboard() {
       setTaskDialogOpen(true);
     },
     [navigate, month]
+  );
+
+  // ✅ open school event (dialog) — no debug
+  const openSchoolEvent = React.useCallback(
+    (evtLike, source = "calendar-event") => {
+      if (!evtLike) return;
+
+      const evt = evtLike?.event ? evtLike.event : evtLike;
+
+      console.log("[StudentDashboard] openSchoolEvent()", {
+        source,
+        title: getEventTitle(evt),
+      });
+
+      setEventDialogEvent(evt);
+      setEventDialogOpen(true);
+    },
+    []
   );
 
   const schoolEventsCount = React.useMemo(() => {
@@ -912,7 +1141,9 @@ export default function StudentDashboard() {
     const sid = selectedSection || selectedClassId;
     if (!sid) return [];
     const list = Array.isArray(normalizedTasks) ? normalizedTasks : [];
-    const filtered = list.filter((t) => String(t?.section_id || "") === String(sid));
+    const filtered = list.filter(
+      (t) => String(t?.section_id || "") === String(sid)
+    );
     filtered.sort((a, b) => safeDateMs(a?._due) - safeDateMs(b?._due));
     return filtered.slice(0, 30);
   }, [normalizedTasks, selectedSection, selectedClassId]);
@@ -968,27 +1199,42 @@ export default function StudentDashboard() {
     fetchStudentClasses();
   }, [fetchDashboard, fetchStudentTimetable, fetchStudentClasses]);
 
-  // ✅ NEW: open class workspace from timetable click
-  const openClassFromTimetable = React.useCallback((sectionId, source = "timetable") => {
-    if (!sectionId) {
-      console.warn("[StudentDashboard] openClassFromTimetable aborted: missing sectionId", {
+  // ✅ open class workspace from timetable click
+  const openClassFromTimetable = React.useCallback(
+    (sectionId, source = "timetable") => {
+      if (!sectionId) {
+        console.warn(
+          "[StudentDashboard] openClassFromTimetable aborted: missing sectionId",
+          { source, sectionId }
+        );
+        return;
+      }
+      console.log("[StudentDashboard] openClassFromTimetable()", {
         source,
         sectionId,
       });
-      return;
-    }
-    console.log("[StudentDashboard] openClassFromTimetable()", { source, sectionId });
-    setSelectedClassId(sectionId);
-    setSelectedSection(sectionId);
-    setActiveView("class");
-  }, []);
+      setSelectedClassId(sectionId);
+      setSelectedSection(sectionId);
+      setActiveView("class");
+    },
+    []
+  );
+
+  const eventTitle = getEventTitle(eventDialogEvent);
+  const eventDesc = getEventDescription(eventDialogEvent);
+  const eventWhenLine = getEventWhenLine(eventDialogEvent);
+  const eventAudience = getEventAudienceLabel(eventDialogEvent);
+  const eventLocation =
+    eventDialogEvent?.location ||
+    eventDialogEvent?.venue ||
+    eventDialogEvent?.where ||
+    "";
 
   return (
     <Box
       sx={{
         minHeight: "100vh",
         bgcolor: (t) => t.palette.grey[50],
-        // subtle global typography polish
         "& .MuiTypography-root": { letterSpacing: "-0.01em" },
       }}
     >
@@ -1027,7 +1273,9 @@ export default function StudentDashboard() {
           classesLoading={classesLoading}
           classesError={classesError}
           onSelectClass={(sectionId) => {
-            console.log("[StudentDashboard] sidebar class select", { sectionId });
+            console.log("[StudentDashboard] sidebar class select", {
+              sectionId,
+            });
             setSelectedClassId(sectionId);
             setSelectedSection(sectionId);
             setActiveView("class");
@@ -1036,8 +1284,9 @@ export default function StudentDashboard() {
           onCloseMobile={() => setMobileOpen(false)}
         />
 
-        {/* Wider, more “product” spacing */}
-        <Box sx={{ flex: 1, px: { xs: 2, md: 4 }, pt: { xs: 2, md: 3 }, pb: 4 }}>
+        <Box
+          sx={{ flex: 1, px: { xs: 2, md: 4 }, pt: { xs: 2, md: 3 }, pb: 4 }}
+        >
           <Box sx={{ maxWidth: 1320, mx: "auto" }}>
             {activeView === "class" && (selectedSection || selectedClassId) ? (
               <StudentClassWorkspace
@@ -1066,13 +1315,18 @@ export default function StudentDashboard() {
                   setActiveView("dashboard");
                 }}
                 onOpenClass={(sectionId, meta) => {
-                  console.log("[StudentDashboard] timetable block clicked", { sectionId, meta });
-                  openClassFromTimetable(sectionId, meta?.source || "timetable-block");
+                  console.log("[StudentDashboard] timetable block clicked", {
+                    sectionId,
+                    meta,
+                  });
+                  openClassFromTimetable(
+                    sectionId,
+                    meta?.source || "timetable-block"
+                  );
                 }}
               />
             ) : (
               <>
-                {/* Header row */}
                 <Stack
                   direction={{ xs: "column", md: "row" }}
                   spacing={2}
@@ -1093,8 +1347,13 @@ export default function StudentDashboard() {
                       Welcome, {fullName}
                     </Typography>
 
-                    <Typography variant="body2" sx={{ color: "text.secondary", fontSize: 13.5 }}>
-                      {meta?.academic_year ? `Academic Year: ${meta.academic_year}` : "Academic Year"}
+                    <Typography
+                      variant="body2"
+                      sx={{ color: "text.secondary", fontSize: 13.5 }}
+                    >
+                      {meta?.academic_year
+                        ? `Academic Year: ${meta.academic_year}`
+                        : "Academic Year"}
                       {meta?.term_number ? ` • Term ${meta.term_number}` : ""}
                       {school ? ` • ${school}` : ""}
                     </Typography>
@@ -1107,7 +1366,6 @@ export default function StudentDashboard() {
                   />
                 </Stack>
 
-                {/* Controls row */}
                 <Paper
                   elevation={0}
                   sx={{
@@ -1125,7 +1383,10 @@ export default function StudentDashboard() {
                     sx={{ flexWrap: "wrap" }}
                   >
                     <Stack direction="row" spacing={1} alignItems="center">
-                      <Typography variant="body2" sx={{ fontWeight: 900, fontSize: 13 }}>
+                      <Typography
+                        variant="body2"
+                        sx={{ fontWeight: 900, fontSize: 13 }}
+                      >
                         Month
                       </Typography>
 
@@ -1134,7 +1395,10 @@ export default function StudentDashboard() {
                         type="month"
                         value={month}
                         onChange={(e) => {
-                          console.log("[StudentDashboard] month change", { from: month, to: e.target.value });
+                          console.log("[StudentDashboard] month change", {
+                            from: month,
+                            to: e.target.value,
+                          });
                           setMonth(e.target.value);
                         }}
                         style={{
@@ -1179,14 +1443,25 @@ export default function StudentDashboard() {
 
                     <Box sx={{ flex: 1 }} />
 
-                    <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                      Tip: Click tasks in the calendar to open them.
+                    <Typography
+                      variant="caption"
+                      sx={{ color: "text.secondary" }}
+                    >
+                      Tip: Click tasks or school events in the calendar to open
+                      details.
                     </Typography>
                   </Stack>
                 </Paper>
 
                 {loading && (
-                  <Paper elevation={0} sx={{ p: 3, borderRadius: 3, border: "1px solid rgba(226,232,240,0.9)" }}>
+                  <Paper
+                    elevation={0}
+                    sx={{
+                      p: 3,
+                      borderRadius: 3,
+                      border: "1px solid rgba(226,232,240,0.9)",
+                    }}
+                  >
                     <Stack direction="row" spacing={1} alignItems="center">
                       <CircularProgress size={22} />
                       <Typography variant="body2" sx={{ fontWeight: 800 }}>
@@ -1197,8 +1472,19 @@ export default function StudentDashboard() {
                 )}
 
                 {!loading && error && (
-                  <Paper elevation={0} sx={{ p: 3, borderRadius: 3, border: "1px solid rgba(226,232,240,0.9)" }}>
-                    <Typography color="error" variant="body2" sx={{ fontWeight: 800 }}>
+                  <Paper
+                    elevation={0}
+                    sx={{
+                      p: 3,
+                      borderRadius: 3,
+                      border: "1px solid rgba(226,232,240,0.9)",
+                    }}
+                  >
+                    <Typography
+                      color="error"
+                      variant="body2"
+                      sx={{ fontWeight: 800 }}
+                    >
                       {error}
                     </Typography>
                   </Paper>
@@ -1222,14 +1508,20 @@ export default function StudentDashboard() {
                       dueDaySet={dueDaySet}
                       pad2={pad2}
                       openTask={openTask}
+                      openSchoolEvent={openSchoolEvent}
                     />
 
                     <Stack spacing={3}>
-                      <StudentTasksCard tasks={upcomingTasks} onOpenTask={openTask} />
+                      <StudentTasksCard
+                        tasks={upcomingTasks}
+                        onOpenTask={openTask}
+                      />
                       <StudentTimetableCard
                         timetableItems={timetableItems}
                         onOpenTimetable={() => {
-                          console.log("[StudentDashboard] open timetable from dashboard card");
+                          console.log(
+                            "[StudentDashboard] open timetable from dashboard card"
+                          );
                           setActiveView("timetable");
                         }}
                       />
@@ -1256,8 +1548,13 @@ export default function StudentDashboard() {
         </Box>
       </Box>
 
-      {/* debug dialog */}
-      <Dialog open={taskDialogOpen} onClose={closeTaskDialog} maxWidth="sm" fullWidth>
+      {/* task dialog (kept as a fallback) — debug removed */}
+      <Dialog
+        open={taskDialogOpen}
+        onClose={closeTaskDialog}
+        maxWidth="sm"
+        fullWidth
+      >
         <DialogTitle sx={{ fontWeight: 950 }}>
           {taskDialogTask?.title || taskDialogTask?._title || "Task"}
         </DialogTitle>
@@ -1265,33 +1562,143 @@ export default function StudentDashboard() {
           <Stack spacing={1}>
             <Chip
               size="small"
-              label={(taskDialogTask?.type || taskDialogTask?._type || "TASK").toString().toUpperCase()}
+              label={(taskDialogTask?.type || taskDialogTask?._type || "TASK")
+                .toString()
+                .toUpperCase()}
               sx={{
                 borderRadius: 999,
                 width: "fit-content",
                 color: "#fff",
-                bgcolor: taskDialogTask?.color || taskColorFromType(taskDialogTask?.type),
+                bgcolor:
+                  taskDialogTask?.color ||
+                  taskColorFromType(taskDialogTask?.type),
                 fontWeight: 900,
               }}
             />
             <Typography variant="body2" sx={{ color: "text.secondary" }}>
-              Due: <strong>{isoDateOnly(taskDialogTask?.due_at || taskDialogTask?._due) || "—"}</strong>
+              Due:{" "}
+              <strong>
+                {isoDateOnly(taskDialogTask?.due_at || taskDialogTask?._due) ||
+                  "—"}
+              </strong>
             </Typography>
 
             {taskDialogTask?.subject_name || taskDialogTask?.section_code ? (
               <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                {taskDialogTask?.subject_name ? `Subject: ${taskDialogTask.subject_name}` : ""}
-                {taskDialogTask?.section_code ? ` • Section: ${taskDialogTask.section_code}` : ""}
+                {taskDialogTask?.subject_name
+                  ? `Subject: ${taskDialogTask.subject_name}`
+                  : ""}
+                {taskDialogTask?.section_code
+                  ? ` • Section: ${taskDialogTask.section_code}`
+                  : ""}
               </Typography>
             ) : null}
-
-            <Typography variant="caption" sx={{ opacity: 0.75, wordBreak: "break-all" }}>
-              Debug object: {JSON.stringify(taskDialogTask, null, 2)}
-            </Typography>
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={closeTaskDialog} sx={{ textTransform: "none", fontWeight: 900 }}>
+          <Button
+            onClick={closeTaskDialog}
+            sx={{ textTransform: "none", fontWeight: 900 }}
+          >
+            Close
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* ✅ school event details dialog — formatted like your example, debug removed */}
+      <Dialog
+        open={eventDialogOpen}
+        onClose={closeEventDialog}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle sx={{ fontWeight: 950, pb: 1 }}>{eventTitle}</DialogTitle>
+
+        <DialogContent dividers sx={{ pt: 2 }}>
+          <Stack spacing={2}>
+            <Box>
+              <Typography
+                variant="overline"
+                sx={{
+                  color: "text.secondary",
+                  fontWeight: 900,
+                  letterSpacing: "0.08em",
+                }}
+              >
+                When
+              </Typography>
+              <Typography variant="body2" sx={{ fontWeight: 800, mt: 0.25 }}>
+                {eventWhenLine}
+              </Typography>
+            </Box>
+
+            <Box>
+              <Typography
+                variant="overline"
+                sx={{
+                  color: "text.secondary",
+                  fontWeight: 900,
+                  letterSpacing: "0.08em",
+                }}
+              >
+                Audience
+              </Typography>
+              <Typography variant="body2" sx={{ fontWeight: 800, mt: 0.25 }}>
+                {eventAudience || "School"}
+              </Typography>
+              {eventLocation ? (
+                <Typography
+                  variant="body2"
+                  sx={{ color: "text.secondary", mt: 0.5 }}
+                >
+                  Location: <strong>{String(eventLocation)}</strong>
+                </Typography>
+              ) : null}
+            </Box>
+
+            <Divider />
+
+            <Box>
+              <Typography
+                variant="overline"
+                sx={{
+                  color: "text.secondary",
+                  fontWeight: 900,
+                  letterSpacing: "0.08em",
+                }}
+              >
+                Description
+              </Typography>
+
+              {!eventDesc ? (
+                <Typography
+                  variant="body2"
+                  sx={{ color: "text.secondary", fontWeight: 700, mt: 0.25 }}
+                >
+                  No description provided.
+                </Typography>
+              ) : (
+                <Typography
+                  variant="body2"
+                  sx={{
+                    whiteSpace: "pre-wrap",
+                    lineHeight: 1.7,
+                    fontSize: 14.25,
+                    mt: 0.25,
+                  }}
+                >
+                  {eventDesc}
+                </Typography>
+              )}
+            </Box>
+          </Stack>
+        </DialogContent>
+
+        <DialogActions>
+          <Button
+            onClick={closeEventDialog}
+            sx={{ textTransform: "none", fontWeight: 900 }}
+          >
             Close
           </Button>
         </DialogActions>

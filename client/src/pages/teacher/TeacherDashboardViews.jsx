@@ -742,12 +742,10 @@ export function DashboardGrid({
   tasks,
   upcomingCount,
   onTaskView, // ✅ optional handler (no placeholders)
-  onEventClick, // ✅ NEW: allows calendar event clicks (TASK => view)
+  onEventClick, // ✅ handles calendar event clicks (TASK => view, SCHOOL => dialog)
 }) {
   const normalizedTasks = React.useMemo(() => {
-    return (Array.isArray(tasks) ? tasks : [])
-      .map(normalizeTask)
-      .filter(Boolean);
+    return (Array.isArray(tasks) ? tasks : []).map(normalizeTask).filter(Boolean);
   }, [tasks]);
 
   // ✅ deadline day set (ISO yyyy-mm-dd) so calendar can highlight entire cell
@@ -872,7 +870,9 @@ export function DashboardGrid({
 
                 {todaysEvents.map((evt) => {
                   const isTask = evt?.kind === "TASK" || !!evt?.task;
-                  const clickable = isTask && typeof onEventClick === "function";
+
+                  // ✅ NOW: both school events and tasks are clickable (if handler exists)
+                  const clickable = typeof onEventClick === "function";
 
                   const handleClick = (e) => {
                     if (!clickable) return;
@@ -913,19 +913,15 @@ export function DashboardGrid({
                         textOverflow: "ellipsis",
                         cursor: clickable ? "pointer" : "default",
                         outline: "none",
-                        "&:hover": clickable
-                          ? { filter: "brightness(0.98)" }
-                          : undefined,
+                        "&:hover": clickable ? { filter: "brightness(0.98)" } : undefined,
                         "&:focus-visible": clickable
-                          ? {
-                              boxShadow: "0 0 0 3px rgba(59,130,246,0.25)",
-                            }
+                          ? { boxShadow: "0 0 0 3px rgba(59,130,246,0.25)" }
                           : undefined,
                       }}
                       title={
                         isTask
                           ? `Task: ${evt.title || "Task"} (click to view)`
-                          : evt.title
+                          : `${evt.title || "School Event"} (click to view)`
                       }
                     >
                       {evt.title}
@@ -1021,6 +1017,7 @@ export function DashboardGrid({
     </Box>
   );
 }
+
 
 /* =========================
    CLASSES VIEW

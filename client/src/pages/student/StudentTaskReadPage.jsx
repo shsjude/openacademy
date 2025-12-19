@@ -1,11 +1,5 @@
-//C:\Users\otunb\openacademy\client\src\pages\student\StudentTaskReadPage.jsx
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+// C:\Users\otunb\openacademy\client\src\pages\student\StudentTaskReadPage.jsx
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "react-oidc-context";
 
@@ -38,9 +32,12 @@ import AccessTimeIcon from "@mui/icons-material/AccessTime";
 import DownloadIcon from "@mui/icons-material/Download";
 import DescriptionIcon from "@mui/icons-material/Description";
 import InsertDriveFileIcon from "@mui/icons-material/InsertDriveFile";
-import CloudUploadIcon from "@mui/icons-material/CloudUpload";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import AutoStoriesIcon from "@mui/icons-material/AutoStories";
+import OpenInNewIcon from "@mui/icons-material/OpenInNew";
+import CloudUploadIcon from "@mui/icons-material/CloudUpload";
+import UploadFileIcon from "@mui/icons-material/UploadFile";
+import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 
 import StudentTopBar from "../../components/StudentTopBar";
 import StudentSidebar from "../../components/StudentSidebar";
@@ -60,10 +57,21 @@ function safeText(v) {
   return String(v);
 }
 
-function isoToDateValue(v) {
+function formatDateTime(v) {
   if (!v) return "";
-  const s = String(v);
-  return s.slice(0, 10);
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return safeText(v);
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(d);
+  } catch {
+    return d.toLocaleString();
+  }
 }
 
 function getBearerToken(auth) {
@@ -86,10 +94,54 @@ async function readJsonSafe(res) {
 }
 
 /**
- * Decide label:
- * - If submitted: EARLY / LATE / ON TIME
- * - If not: WAITING
+ * ✅ Download MUST NOT open a new tab.
+ * - Primary: fetch -> blob -> <a download>
+ * - Fallback: direct <a download href="..."> (still no window.open)
+ *
+ * NOTE: For cross-origin S3 URLs, browser may ignore `download` attribute unless
+ * the server sets Content-Disposition: attachment. That's why backend MUST return
+ * a `download_url` signed with attachment disposition.
  */
+async function downloadFile(url, filename) {
+  if (!url) return;
+
+  const cleanName = safeText(filename || "download");
+
+  try {
+    const res = await fetch(url, { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+    const blob = await res.blob();
+    const objUrl = window.URL.createObjectURL(blob);
+
+    const a = document.createElement("a");
+    a.href = objUrl;
+    a.download = cleanName;
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+
+    window.URL.revokeObjectURL(objUrl);
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.warn("[StudentTaskReadPage] downloadFile fallback (anchor download)", {
+      url,
+      filename: cleanName,
+      error: e?.message || e,
+    });
+
+    // Fallback: still no new tab
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = cleanName;
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+}
+
 function computeSubmissionStatus({ submittedAt, dueAt }) {
   if (!submittedAt) return "WAITING";
   if (!dueAt) return "SUBMITTED";
@@ -113,12 +165,11 @@ function statusChipSx(status) {
     return { bgcolor: "#3b82f6", color: "white", fontWeight: 900 };
   if (s === "SUBMITTED")
     return { bgcolor: "#6366f1", color: "white", fontWeight: 900 };
-  return { bgcolor: "#64748b", color: "white", fontWeight: 900 }; // WAITING
+  return { bgcolor: "#64748b", color: "white", fontWeight: 900 };
 }
 
 /* =========================
    ✅ Standards + Strands grouping
-   (Unit plan style: title + description line + bullet strands)
    ========================= */
 function groupStandards(standardsRows = []) {
   const map = new Map();
@@ -179,11 +230,6 @@ function groupStandards(standardsRows = []) {
 
 /* =========================
    Student endpoints (expected)
-   - GET  /student/classes
-   - GET  /student/tasks/:taskId
-   - GET  /student/tasks/:taskId/submission (optional)
-   - POST /student/tasks/:taskId/submission (multipart upload)
-   - GET  /student/units/:unitId ✅ standards display
    ========================= */
 
 async function fetchStudentClasses({ authHeaders }) {
@@ -228,19 +274,19 @@ async function fetchStudentSubmission({ authHeaders, taskId }) {
   }
 }
 
-async function uploadStudentSubmission({ authHeaders, taskId, files }) {
+async function uploadStudentSubmission({ authHeaders, taskId, file }) {
   if (!authHeaders || !taskId) throw new Error("Missing auth/taskId");
-  if (!files || files.length === 0) throw new Error("No files selected");
+  if (!file) throw new Error("No file selected");
 
   const formData = new FormData();
-  for (const f of files) formData.append("files", f);
-  if (files[0]) formData.append("file", files[0]);
+  formData.append("file", file);
+  formData.append("files", file);
 
   const res = await fetch(
     `${API_BASE}/student/tasks/${encodeURIComponent(taskId)}/submission`,
     {
       method: "POST",
-      headers: authHeaders, // DO NOT set Content-Type
+      headers: authHeaders,
       body: formData,
     }
   );
@@ -300,6 +346,19 @@ function safeReadAppUser() {
   }
 }
 
+const VISUALLY_HIDDEN_INPUT = {
+  border: 0,
+  clip: "rect(0 0 0 0)",
+  clipPath: "inset(50%)",
+  height: 1,
+  margin: -1,
+  overflow: "hidden",
+  padding: 0,
+  position: "absolute",
+  whiteSpace: "nowrap",
+  width: 1,
+};
+
 export default function StudentTaskReadPage() {
   const auth = useAuth();
   const navigate = useNavigate();
@@ -343,9 +402,11 @@ export default function StudentTaskReadPage() {
 
   const [subLoading, setSubLoading] = useState(false);
   const [submission, setSubmission] = useState(null);
+
   const [uploadBusy, setUploadBusy] = useState(false);
   const [uploadError, setUploadError] = useState("");
-  const [pickedFiles, setPickedFiles] = useState([]);
+  const [lastPickedName, setLastPickedName] = useState("");
+
   const uploadInputRef = useRef(null);
 
   const [attachedStandardsRows, setAttachedStandardsRows] = useState([]);
@@ -525,6 +586,7 @@ export default function StudentTaskReadPage() {
   const dueAt = task?.due_at || null;
   const submittedAt = submission?.submitted_at || null;
   const status = computeSubmissionStatus({ submittedAt, dueAt });
+
   const files = Array.isArray(submission?.files) ? submission.files : [];
   const isLocked = !!submission?.is_locked || !!submission?.locked;
   const canSubmit = !!task?.allow_dropbox_submission && !isLocked;
@@ -534,28 +596,30 @@ export default function StudentTaskReadPage() {
     else navigate("/student/dashboard");
   };
 
-  const openPickFiles = () => {
-    if (uploadInputRef.current && !uploadBusy) uploadInputRef.current.click();
-  };
+  const handlePickAndSubmit = async (e) => {
+    const file = e.target.files?.[0] || null;
 
-  const onPickedFiles = (e) => {
-    const list = Array.from(e.target.files || []);
-    setPickedFiles(list);
+    if (uploadInputRef.current) uploadInputRef.current.value = "";
+
+    if (!file) return;
+
     setUploadError("");
-  };
+    setLastPickedName(file.name || "");
 
-  const doUpload = async () => {
-    if (!canSubmit) return;
-    if (!pickedFiles.length) {
-      setUploadError("Select at least one file to upload.");
+    // eslint-disable-next-line no-console
+    console.log("[StudentTaskReadPage] file chosen (single)", {
+      name: file?.name,
+      size: file?.size,
+      type: file?.type,
+    });
+
+    if (!canSubmit) {
+      setUploadError("Submissions are locked or disabled for this task.");
       return;
     }
 
-    const tooBig = pickedFiles.find((f) => f.size > 25 * 1024 * 1024);
-    if (tooBig) {
-      setUploadError(
-        "One of the files is larger than 25MB. Please upload smaller files."
-      );
+    if (file.size > 25 * 1024 * 1024) {
+      setUploadError("File is larger than 25MB. Please upload a smaller file.");
       return;
     }
 
@@ -563,32 +627,56 @@ export default function StudentTaskReadPage() {
       setUploadBusy(true);
       setUploadError("");
 
+      // eslint-disable-next-line no-console
+      console.log("[StudentTaskReadPage] submitting upload...", {
+        taskId,
+        file: { name: file.name, size: file.size, type: file.type },
+      });
+
       const data = await uploadStudentSubmission({
         authHeaders,
         taskId,
-        files: pickedFiles,
+        file,
       });
 
+      // eslint-disable-next-line no-console
+      console.log("[StudentTaskReadPage] upload success", data);
+
       setSubmission(data);
-      setPickedFiles([]);
-      if (uploadInputRef.current) uploadInputRef.current.value = "";
-    } catch (e) {
-      setUploadError(e?.message || "Failed to upload submission.");
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error("[StudentTaskReadPage] upload failed", err);
+      setUploadError(err?.message || "Failed to upload submission.");
     } finally {
       setUploadBusy(false);
     }
   };
 
+  // ✅ Download all should DOWNLOAD (not preview)
   const handleDownloadAll = () => {
     if (!files.length) return;
-    const zipUrl = submission?.zip_url || "";
+
+    const zipUrl = submission?.zip_download_url || submission?.zip_url || "";
     if (zipUrl) {
-      window.open(zipUrl, "_blank", "noopener,noreferrer");
+      // if backend gives an attachment-signed zip, this will download via downloadFile
+      downloadFile(zipUrl, "my-submission-files.zip");
       return;
     }
-    files.forEach((f) => {
-      const url = f?.file_url || f?.url || "";
-      if (url) window.open(url, "_blank", "noopener,noreferrer");
+
+    files.forEach((f, idx) => {
+      const name = safeText(f?.file_name || f?.name || `file-${idx + 1}`);
+
+      // Prefer explicit attachment URL from backend
+      const url =
+        f?.download_url ||
+        f?.downloadUrl ||
+        f?.download ||
+        f?.file_download_url ||
+        f?.file_url ||
+        f?.url ||
+        "";
+
+      if (url) downloadFile(url, name);
     });
   };
 
@@ -603,6 +691,22 @@ export default function StudentTaskReadPage() {
     (task?.unit_id ? `Unit: ${task.unit_id}` : "");
 
   const dueDateLabel = dueAt ? String(dueAt).slice(0, 10) : "—";
+
+  const hasSubmitted = files.length > 0;
+  const submitBtnLabel = uploadBusy
+    ? "Uploading…"
+    : hasSubmitted
+    ? "Resubmit"
+    : "Select file";
+  const submitBtnIcon = uploadBusy ? (
+    <CloudUploadIcon />
+  ) : hasSubmitted ? (
+    <CheckCircleIcon />
+  ) : (
+    <UploadFileIcon />
+  );
+
+  const submittedDateTimeLabel = submittedAt ? formatDateTime(submittedAt) : "—";
 
   return (
     <Box
@@ -785,6 +889,7 @@ export default function StudentTaskReadPage() {
                             sx={{ borderRadius: 999, fontWeight: 800 }}
                             variant="outlined"
                           />
+
                           {task?.allow_dropbox_submission ? (
                             <Chip
                               icon={<FolderIcon />}
@@ -821,9 +926,22 @@ export default function StudentTaskReadPage() {
                       }}
                     >
                       <Stack spacing={2}>
-                        <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
-                          <TextField fullWidth label="Type" value={taskType || "—"} disabled />
-                          <TextField fullWidth label="Due Date" value={dueDateLabel} disabled />
+                        <Stack
+                          direction={{ xs: "column", md: "row" }}
+                          spacing={2}
+                        >
+                          <TextField
+                            fullWidth
+                            label="Type"
+                            value={taskType || "—"}
+                            disabled
+                          />
+                          <TextField
+                            fullWidth
+                            label="Due Date"
+                            value={dueDateLabel}
+                            disabled
+                          />
                           <TextField
                             fullWidth
                             label="Weight"
@@ -845,9 +963,16 @@ export default function StudentTaskReadPage() {
                             border: "1px solid rgba(226,232,240,0.9)",
                           }}
                         >
-                          <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+                          <Stack
+                            direction="row"
+                            spacing={1}
+                            alignItems="center"
+                            sx={{ mb: 1 }}
+                          >
                             <AutoStoriesIcon fontSize="small" />
-                            <Typography sx={{ fontWeight: 900 }}>Standards & Strands</Typography>
+                            <Typography sx={{ fontWeight: 900 }}>
+                              Standards & Strands
+                            </Typography>
 
                             {attachedStdLoading ? (
                               <Chip
@@ -866,12 +991,18 @@ export default function StudentTaskReadPage() {
                             )}
                           </Stack>
 
-                          <Typography variant="body2" sx={{ color: "text.secondary", mb: 1.25 }}>
+                          <Typography
+                            variant="body2"
+                            sx={{ color: "text.secondary", mb: 1.25 }}
+                          >
                             These come from the Unit this task belongs to.
                           </Typography>
 
                           {!attachedStdLoading && grouped.length === 0 ? (
-                            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                            <Typography
+                              variant="body2"
+                              sx={{ color: "text.secondary" }}
+                            >
                               No standards/strands found.
                             </Typography>
                           ) : null}
@@ -879,9 +1010,12 @@ export default function StudentTaskReadPage() {
                           {!attachedStdLoading && grouped.length > 0 ? (
                             <Stack spacing={1.75}>
                               {grouped.map((g) => {
-                                const stdTitle = safeText(g.standard_title || "").trim();
-                                const stdDesc = safeText(g.standard_description || "").trim();
-
+                                const stdTitle = safeText(
+                                  g.standard_title || ""
+                                ).trim();
+                                const stdDesc = safeText(
+                                  g.standard_description || ""
+                                ).trim();
                                 const heading = stdTitle
                                   ? `${g.standard_code} — ${stdTitle}`
                                   : `${g.standard_code}`;
@@ -892,24 +1026,31 @@ export default function StudentTaskReadPage() {
                                     sx={{
                                       p: 1.5,
                                       borderRadius: 2,
-                                      border: "1px solid rgba(226,232,240,0.9)",
+                                      border:
+                                        "1px solid rgba(226,232,240,0.9)",
                                       backgroundColor: "#fff",
                                     }}
                                   >
-                                    <Typography sx={{ fontWeight: 900, mb: 0.35 }}>
+                                    <Typography
+                                      sx={{ fontWeight: 900, mb: 0.35 }}
+                                    >
                                       {heading}
                                     </Typography>
 
                                     {stdDesc ? (
                                       <Typography
                                         variant="body2"
-                                        sx={{ color: "text.secondary", mb: 1.0 }}
+                                        sx={{
+                                          color: "text.secondary",
+                                          mb: 1.0,
+                                        }}
                                       >
                                         {stdDesc}
                                       </Typography>
                                     ) : null}
 
-                                    {Array.isArray(g.strands) && g.strands.length > 0 ? (
+                                    {Array.isArray(g.strands) &&
+                                    g.strands.length > 0 ? (
                                       <Box
                                         component="ul"
                                         sx={{
@@ -926,14 +1067,20 @@ export default function StudentTaskReadPage() {
                                           return (
                                             <li
                                               key={`${g.standard_code}-${s.strand_code}`}
-                                              style={{ color: "rgba(15, 23, 42, 0.92)" }}
+                                              style={{
+                                                color: "rgba(15, 23, 42, 0.92)",
+                                              }}
                                             >
                                               <Typography
                                                 variant="body2"
-                                                sx={{ display: "inline", fontWeight: 600 }}
+                                                sx={{
+                                                  display: "inline",
+                                                  fontWeight: 600,
+                                                }}
                                               >
                                                 {line}
                                               </Typography>
+
                                               {s.strand_description ? (
                                                 <Typography
                                                   variant="body2"
@@ -951,7 +1098,10 @@ export default function StudentTaskReadPage() {
                                         })}
                                       </Box>
                                     ) : (
-                                      <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                                      <Typography
+                                        variant="body2"
+                                        sx={{ color: "text.secondary" }}
+                                      >
                                         No strands attached for this standard.
                                       </Typography>
                                     )}
@@ -978,7 +1128,8 @@ export default function StudentTaskReadPage() {
                           />
 
                           <FormHelperText sx={{ mt: 0.75 }}>
-                            Read-only. If you have questions, message your teacher.
+                            Read-only. If you have questions, message your
+                            teacher.
                           </FormHelperText>
                         </Box>
                       </Stack>
@@ -1039,28 +1190,56 @@ export default function StudentTaskReadPage() {
                             </Button>
 
                             <Button
+                              component="label"
                               variant="contained"
-                              startIcon={
-                                uploadBusy ? (
-                                  <CircularProgress size={16} />
-                                ) : (
-                                  <CloudUploadIcon />
-                                )
-                              }
-                              sx={{ borderRadius: 999, textTransform: "none" }}
+                              startIcon={submitBtnIcon}
+                              sx={{
+                                borderRadius: 999,
+                                textTransform: "none",
+                                position: "relative",
+                                px: 2.25,
+                                minWidth: 190,
+                                transition:
+                                  "transform 120ms ease, box-shadow 120ms ease",
+                                boxShadow: "0 6px 18px rgba(2, 6, 23, 0.10)",
+                                "&:hover": {
+                                  transform: uploadBusy
+                                    ? "none"
+                                    : "translateY(-1px)",
+                                  boxShadow: uploadBusy
+                                    ? "0 6px 18px rgba(2, 6, 23, 0.10)"
+                                    : "0 10px 26px rgba(2, 6, 23, 0.14)",
+                                },
+                                "&:active": {
+                                  transform: uploadBusy
+                                    ? "none"
+                                    : "translateY(0px)",
+                                },
+                              }}
                               disabled={!canSubmit || uploadBusy}
-                              onClick={openPickFiles}
+                              onClick={() => {
+                                setUploadError("");
+                                setLastPickedName("");
+                                if (uploadInputRef.current)
+                                  uploadInputRef.current.value = "";
+                              }}
                             >
-                              {uploadBusy ? "Uploading…" : files.length ? "Resubmit" : "Submit"}
-                            </Button>
+                              {uploadBusy ? (
+                                <Stack direction="row" spacing={1} alignItems="center">
+                                  <CircularProgress size={16} color="inherit" />
+                                  <span>Uploading…</span>
+                                </Stack>
+                              ) : (
+                                submitBtnLabel
+                              )}
 
-                            <input
-                              ref={uploadInputRef}
-                              type="file"
-                              multiple
-                              style={{ display: "none" }}
-                              onChange={onPickedFiles}
-                            />
+                              <input
+                                ref={uploadInputRef}
+                                type="file"
+                                onChange={handlePickAndSubmit}
+                                style={VISUALLY_HIDDEN_INPUT}
+                              />
+                            </Button>
                           </Stack>
                         </Stack>
 
@@ -1088,93 +1267,40 @@ export default function StudentTaskReadPage() {
                         {uploadError ? <Alert severity="error">{uploadError}</Alert> : null}
 
                         {task?.allow_dropbox_submission && canSubmit ? (
-                          <Paper
-                            elevation={0}
-                            sx={{
-                              p: 1.5,
-                              borderRadius: 2,
-                              border: "1px solid rgba(226,232,240,0.9)",
-                              backgroundColor: "rgba(248,250,252,0.9)",
-                            }}
-                          >
-                            <Stack spacing={1}>
-                              <Typography sx={{ fontWeight: 900 }}>Upload</Typography>
-
-                              <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                                Select files, then click <strong>Upload now</strong>.
-                              </Typography>
-
-                              {pickedFiles.length > 0 ? (
-                                <Stack spacing={0.5}>
-                                  {pickedFiles.map((f) => (
-                                    <Stack
-                                      key={f.name + String(f.size)}
-                                      direction="row"
-                                      spacing={1}
-                                      alignItems="center"
-                                    >
-                                      <InsertDriveFileIcon fontSize="small" color="action" />
-                                      <Typography variant="body2" sx={{ fontWeight: 700 }} noWrap>
-                                        {f.name}
-                                      </Typography>
-                                      <Typography
-                                        variant="caption"
-                                        sx={{ color: "text.secondary", ml: "auto" }}
-                                      >
-                                        {(f.size / (1024 * 1024)).toFixed(2)} MB
-                                      </Typography>
-                                    </Stack>
-                                  ))}
-                                </Stack>
-                              ) : (
-                                <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                                  No files selected yet.
-                                </Typography>
-                              )}
-
-                              <Stack direction="row" spacing={1} alignItems="center">
-                                <Button
-                                  variant="contained"
-                                  startIcon={
-                                    uploadBusy ? (
-                                      <CircularProgress size={16} />
-                                    ) : (
-                                      <CloudUploadIcon />
-                                    )
-                                  }
-                                  sx={{ borderRadius: 999, textTransform: "none" }}
-                                  disabled={uploadBusy || pickedFiles.length === 0}
-                                  onClick={doUpload}
-                                >
-                                  {uploadBusy ? "Uploading…" : "Upload now"}
-                                </Button>
-
-                                <Button
-                                  variant="text"
-                                  sx={{ textTransform: "none" }}
-                                  disabled={uploadBusy}
-                                  onClick={() => {
-                                    setPickedFiles([]);
-                                    if (uploadInputRef.current) uploadInputRef.current.value = "";
-                                    setUploadError("");
-                                  }}
-                                >
-                                  Clear
-                                </Button>
-                              </Stack>
-                            </Stack>
-                          </Paper>
+                          <Alert severity="info" sx={{ borderRadius: 2 }}>
+                            One file per submission. You can resubmit multiple times — your history stays below.
+                            {lastPickedName ? ` Last selected: ${lastPickedName}` : ""}
+                          </Alert>
                         ) : null}
 
                         <Divider />
 
-                        <Typography sx={{ fontWeight: 900 }}>My Submission</Typography>
+                        <Stack
+                          direction={{ xs: "column", sm: "row" }}
+                          spacing={1}
+                          alignItems={{ xs: "flex-start", sm: "center" }}
+                          justifyContent="space-between"
+                        >
+                          <Typography sx={{ fontWeight: 900 }}>My Submission</Typography>
+
+                          <Chip
+                            size="small"
+                            icon={<AccessTimeIcon />}
+                            label={`Latest: ${submittedDateTimeLabel}`}
+                            variant="outlined"
+                            sx={{
+                              borderRadius: 999,
+                              fontWeight: 800,
+                              bgcolor: submittedAt ? "rgba(2,6,23,0.02)" : "transparent",
+                            }}
+                          />
+                        </Stack>
 
                         {!files.length ? (
                           <Alert severity="info">
                             No files submitted yet.
                             {task?.allow_dropbox_submission && !isLocked
-                              ? " Use the Submit button to upload."
+                              ? " Use the Select file button to upload."
                               : ""}
                           </Alert>
                         ) : (
@@ -1190,12 +1316,14 @@ export default function StudentTaskReadPage() {
                                 <TableRow sx={{ backgroundColor: "rgba(248,250,252,0.9)" }}>
                                   <TableCell sx={{ fontWeight: 900, width: 60 }} />
                                   <TableCell sx={{ fontWeight: 900 }}>File</TableCell>
+
+                                  {/* ✅ submission history: show date/time per row */}
+                                  <TableCell sx={{ fontWeight: 900, width: 220 }}>
+                                    Submitted
+                                  </TableCell>
+
                                   <TableCell
-                                    sx={{
-                                      fontWeight: 900,
-                                      width: 140,
-                                      textAlign: "right",
-                                    }}
+                                    sx={{ fontWeight: 900, width: 180, textAlign: "right" }}
                                   >
                                     Action
                                   </TableCell>
@@ -1207,7 +1335,36 @@ export default function StudentTaskReadPage() {
                                   const name = safeText(
                                     f?.file_name || f?.name || `File ${idx + 1}`
                                   );
-                                  const url = f?.file_url || f?.url || "";
+
+                                  // ✅ Preview should use explicit inline URL if provided
+                                  const previewUrl =
+                                    f?.preview_url ||
+                                    f?.previewUrl ||
+                                    f?.preview ||
+                                    f?.file_url ||
+                                    f?.url ||
+                                    "";
+
+                                  // ✅ Download should use explicit attachment URL if provided
+                                  const downloadUrl =
+                                    f?.download_url ||
+                                    f?.downloadUrl ||
+                                    f?.download ||
+                                    f?.file_download_url ||
+                                    f?.file_url ||
+                                    f?.url ||
+                                    "";
+
+                                  const dlName = name || `file-${idx + 1}`;
+
+                                  // ✅ per-submission time (backend should supply f.submitted_at for true history)
+                                  const rowSubmittedAt =
+                                    f?.submitted_at ||
+                                    f?.created_at ||
+                                    f?.uploaded_at ||
+                                    submission?.submitted_at ||
+                                    null;
+
                                   return (
                                     <TableRow key={`${name}-${idx}`} hover>
                                       <TableCell>
@@ -1220,19 +1377,54 @@ export default function StudentTaskReadPage() {
                                         </Typography>
                                       </TableCell>
 
+                                      <TableCell>
+                                        <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                                          {rowSubmittedAt ? formatDateTime(rowSubmittedAt) : "—"}
+                                        </Typography>
+                                      </TableCell>
+
                                       <TableCell align="right">
-                                        {url ? (
-                                          <Button
-                                            variant="text"
-                                            onClick={() =>
-                                              window.open(url, "_blank", "noopener,noreferrer")
-                                            }
-                                            sx={{ textTransform: "none" }}
+                                        {previewUrl ? (
+                                          <Stack
+                                            direction="row"
+                                            spacing={0.5}
+                                            justifyContent="flex-end"
+                                            alignItems="center"
                                           >
-                                            Open
-                                          </Button>
+                                            {/* ✅ Preview/Open in new tab */}
+                                            <Tooltip title="Preview">
+                                              <IconButton
+                                                size="small"
+                                                onClick={() =>
+                                                  window.open(
+                                                    previewUrl,
+                                                    "_blank",
+                                                    "noopener,noreferrer"
+                                                  )
+                                                }
+                                              >
+                                                <OpenInNewIcon fontSize="small" />
+                                              </IconButton>
+                                            </Tooltip>
+
+                                            {/* ✅ Download must download (never open a new tab) */}
+                                            <Tooltip title="Download">
+                                              <span>
+                                                <IconButton
+                                                  size="small"
+                                                  onClick={() => downloadFile(downloadUrl, dlName)}
+                                                  disabled={!downloadUrl}
+                                                >
+                                                  <DownloadIcon fontSize="small" />
+                                                </IconButton>
+                                              </span>
+                                            </Tooltip>
+                                          </Stack>
                                         ) : (
-                                          <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                                          <Typography
+                                            variant="body2"
+                                            sx={{ color: "text.secondary" }}
+                                          >
                                             —
                                           </Typography>
                                         )}
@@ -1258,7 +1450,7 @@ export default function StudentTaskReadPage() {
                               {fullName}
                             </Typography>
                             <Typography variant="caption" sx={{ color: "text.secondary" }} noWrap>
-                              Submitted: {submittedAt ? isoToDateValue(submittedAt) : "—"}
+                              Latest: {submittedAt ? formatDateTime(submittedAt) : "—"}
                             </Typography>
                           </Box>
 

@@ -2799,5 +2799,314 @@ router.get("/classes/:sectionId/roster", requireTeacher, async (req, res) => {
   }
 });
 
+/* =========================
+   S3 HELPERS (same env pattern as student.js)
+   ========================= */
+
+function sanitizeFilename(name) {
+  const raw = String(name || "file").trim() || "file";
+  return raw
+    .replace(/[/\\]/g, "_")
+    .replace(/\s+/g, " ")
+    .replace(/[^\w.\- ()]/g, "_")
+    .slice(0, 180);
+}
+
+function getSubmissionBucket() {
+  // Matches your student.js design: same bucket as unit plans
+  return process.env.AWS_AVATAR_BUCKET || "";
+}
+
+function getSubmissionRegion() {
+  return process.env.AWS_AVATAR_REGION || "us-east-1";
+}
+
+let _s3Teacher = null;
+function getS3Teacher() {
+  if (_s3Teacher) return _s3Teacher;
+
+  const region = getSubmissionRegion();
+  const bucket = getSubmissionBucket();
+
+  _s3Teacher = new S3Client({ region });
+
+  console.log("[teacher/submissions] S3 client init", {
+    region,
+    bucket: bucket || "(missing)",
+  });
+
+  return _s3Teacher;
+}
+
+/**
+ * ✅ Sign S3 GetObject URL with a chosen Content-Disposition:
+ * - disposition="inline"     -> browser preview/open (PDF/images) when possible
+ * - disposition="attachment" -> force download
+ */
+async function signSubmissionUrl({ bucket, key, fileName, contentType, disposition }) {
+  const s3 = getS3Teacher();
+  const safeName = sanitizeFilename(fileName || "submission");
+  const disp = disposition === "inline" ? "inline" : "attachment";
+
+  const url = await getSignedUrl(
+    s3,
+    new GetObjectCommand({
+      Bucket: bucket,
+      Key: key,
+      ResponseContentType: contentType || "application/octet-stream",
+      ResponseContentDisposition: `${disp}; filename="${safeName}"`,
+    }),
+    { expiresIn: 60 * 10 }
+  );
+
+  return url;
+}
+
+/**
+ * GET /teacher/tasks/:taskId/submissions/all
+ * ✅ Now reads from task_submissions (student upload table)
+ * ✅ Returns both "open" (inline) and "download" (attachment) signed URLs per file
+ */
+router.get("/tasks/:taskId/submissions/all", requireTeacher, async (req, res) => {
+  const db = req.db;
+  if (!db?.query) return res.status(500).json({ error: "DB not available on req.db" });
+
+  const tenantId = getTenantId(req);
+  const teacherUserId = getCurrentUserId(req);
+  const { taskId } = req.params;
+
+  try {
+    const out = await withTx(db, async () => {
+      await setRlsTenantLocal(db, tenantId);
+
+      // 1) Load task
+      const t = await db.query(
+        `
+        SELECT task_id, unit_id, section_id, allow_dropbox_submission, due_at
+        FROM tasks
+        WHERE tenant_id = $1::uuid
+          AND task_id   = $2::uuid
+        LIMIT 1
+        `,
+        [tenantId, taskId]
+      );
+
+      if (t.rowCount === 0) {
+        const err = new Error("Task not found.");
+        err.statusCode = 404;
+        throw err;
+      }
+
+      const task = t.rows[0];
+
+      // 2) Security gate (your existing guard)
+      // NOTE: if unit_id can be NULL for some tasks, you should gate by section ownership too.
+      await ensureTeacherOwnsUnit(db, tenantId, teacherUserId, task.unit_id);
+
+      // 3) Roster + ALL submissions + grades
+      const r = await db.query(
+        `
+        WITH roster AS (
+          SELECT
+            s.student_id,
+            s.student_no,
+            s.year_level,
+            COALESCE(u.full_name, CONCAT('Student ', s.student_no)) AS full_name,
+            u.first_name,
+            u.last_name,
+            u.avatar_url,
+            u.email
+          FROM enrollments e
+          JOIN students s
+            ON s.tenant_id  = e.tenant_id
+           AND s.student_id = e.student_id
+          LEFT JOIN users u
+            ON u.tenant_id = s.tenant_id
+           AND u.user_id   = s.user_id
+          WHERE e.tenant_id  = $1::uuid
+            AND e.section_id = $2::uuid
+            AND COALESCE(e.status, 'ACTIVE') = 'ACTIVE'
+        ),
+        subs AS (
+          SELECT
+            ts.submission_id,
+            ts.student_id,
+            ts.task_id,
+            ts.file_key,
+            ts.file_name,
+            ts.file_size,
+            ts.content_type,
+            ts.created_at AS submitted_at,
+            ts.is_locked
+          FROM task_submissions ts
+          WHERE ts.tenant_id = $1::uuid
+            AND ts.task_id   = $3::uuid
+        ),
+        g AS (
+          SELECT
+            grade_id, student_id, task_id, score_raw, score_scaled, feedback, graded_at
+          FROM grades
+          WHERE tenant_id = $1::uuid
+            AND task_id   = $3::uuid
+        )
+        SELECT
+          ro.student_id,
+          ro.student_no,
+          ro.year_level,
+          ro.full_name,
+          ro.first_name,
+          ro.last_name,
+          ro.avatar_url,
+          ro.email,
+
+          s.submission_id,
+          s.submitted_at,
+          s.file_key,
+          s.file_name,
+          s.file_size,
+          s.content_type,
+          s.is_locked,
+
+          g.grade_id,
+          g.score_raw,
+          g.score_scaled,
+          g.feedback,
+          g.graded_at
+
+        FROM roster ro
+        LEFT JOIN subs s
+          ON s.student_id = ro.student_id
+        LEFT JOIN g
+          ON g.student_id = ro.student_id
+         AND g.task_id    = $3::uuid
+        ORDER BY
+          ro.full_name,
+          ro.student_no,
+          s.submitted_at DESC NULLS LAST
+        `,
+        [tenantId, task.section_id, task.task_id]
+      );
+
+      const bucket = getSubmissionBucket();
+      const region = getSubmissionRegion();
+
+      // 4) Group per student + sign URLs
+      const byStudent = new Map();
+
+      for (const row of r.rows || []) {
+        const sid = row.student_id;
+
+        if (!byStudent.has(sid)) {
+          byStudent.set(sid, {
+            student_id: row.student_id,
+            student_no: row.student_no,
+            year_level: row.year_level,
+            full_name: row.full_name,
+            first_name: row.first_name,
+            last_name: row.last_name,
+            avatar_url: row.avatar_url,
+            email: row.email,
+
+            // grade (optional)
+            grade_id: row.grade_id ?? null,
+            score_raw: row.score_raw ?? null,
+            score_scaled: row.score_scaled ?? null,
+            feedback: row.feedback ?? null,
+            graded_at: row.graded_at ?? null,
+
+            history: [],
+            annotation_count: 0,
+          });
+        }
+
+        if (row.submission_id) {
+          let openUrl = null;
+          let downloadUrl = null;
+
+          if (!bucket) {
+            console.warn("[teacher/submissions] missing bucket env AWS_AVATAR_BUCKET");
+          } else if (row.file_key) {
+            try {
+              openUrl = await signSubmissionUrl({
+                bucket,
+                key: row.file_key,
+                fileName: row.file_name,
+                contentType: row.content_type,
+                disposition: "inline",
+              });
+
+              downloadUrl = await signSubmissionUrl({
+                bucket,
+                key: row.file_key,
+                fileName: row.file_name,
+                contentType: row.content_type,
+                disposition: "attachment",
+              });
+            } catch (e) {
+              console.warn("[teacher/submissions] sign url failed", {
+                submission_id: row.submission_id,
+                key: row.file_key,
+                err: e?.message,
+              });
+              openUrl = null;
+              downloadUrl = null;
+            }
+          }
+
+          byStudent.get(sid).history.push({
+            submission_id: row.submission_id,
+            submitted_at: row.submitted_at || null,
+            is_locked: row.is_locked === true,
+            files: row.file_key
+              ? [
+                  {
+                    // ✅ NEW: separate URLs for open vs download
+                    file_open_url: openUrl,
+                    file_download_url: downloadUrl,
+
+                    // ✅ Keep a legacy-ish field so your current UI doesn't break
+                    // (it will now behave like "open"/inline by default)
+                    file_url: openUrl || downloadUrl,
+
+                    file_name: row.file_name || "Submission File",
+                    file_size: row.file_size ?? null,
+                    content_type: row.content_type ?? null,
+                    file_key: row.file_key,
+                  },
+                ]
+              : [],
+          });
+        }
+      }
+
+      console.log("[teacher/submissions/all] ok", {
+        tenantId,
+        taskId,
+        section_id: task.section_id,
+        bucket: bucket || "(missing)",
+        region,
+        students: byStudent.size,
+      });
+
+      return {
+        task: {
+          task_id: task.task_id,
+          unit_id: task.unit_id,
+          section_id: task.section_id,
+          due_at: task.due_at,
+          allow_dropbox_submission: !!task.allow_dropbox_submission,
+        },
+        submissions: Array.from(byStudent.values()),
+      };
+    });
+
+    return res.json(out);
+  } catch (err) {
+    console.error("[TeacherTaskSubmissionsAll] error", err);
+    return res.status(err.statusCode || 500).json({
+      error: err.message || "Failed to load submissions",
+    });
+  }
+});
 
 export default router;

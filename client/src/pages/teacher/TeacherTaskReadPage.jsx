@@ -42,6 +42,9 @@ import DownloadIcon from "@mui/icons-material/Download";
 import DescriptionIcon from "@mui/icons-material/Description";
 import InsertDriveFileIcon from "@mui/icons-material/InsertDriveFile";
 import AutoStoriesIcon from "@mui/icons-material/AutoStories";
+import HistoryIcon from "@mui/icons-material/History";
+import OpenInNewIcon from "@mui/icons-material/OpenInNew";
+import RefreshIcon from "@mui/icons-material/Refresh";
 
 import TeacherTopBar from "../../components/TeacherTopBar";
 import TeacherSidebar from "../../components/TeacherSidebar";
@@ -53,6 +56,9 @@ const API_BASE =
     process.env &&
     (process.env.REACT_APP_API_URL || process.env.REACT_APP_API_BASE_URL)) ||
   "http://localhost:3001";
+
+const APP_FONT =
+  "Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, 'Apple Color Emoji','Segoe UI Emoji'";
 
 function safeText(v) {
   if (v === null || v === undefined) return "";
@@ -86,9 +92,26 @@ async function readJsonSafe(res) {
   }
 }
 
+function formatDateTime(v) {
+  if (!v) return "";
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return safeText(v);
+  try {
+    return d.toLocaleString(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return d.toISOString();
+  }
+}
+
 /**
  * Decide label:
- * - If submitted: EARLY / LATE / ON TIME
+ * - If submitted: EARLY / LATE / ON TIME / SUBMITTED
  * - If not: WAITING
  */
 function computeSubmissionStatus({ submittedAt, dueAt }) {
@@ -108,28 +131,42 @@ function statusChipSx(status) {
   const s = String(status || "").toUpperCase();
   if (s === "EARLY") return { bgcolor: "#22c55e", color: "white", fontWeight: 900 };
   if (s === "LATE") return { bgcolor: "#ef4444", color: "white", fontWeight: 900 };
-  if (s === "ON TIME" || s === "ON_TIME")
-    return { bgcolor: "#3b82f6", color: "white", fontWeight: 900 };
+  if (s === "ON TIME" || s === "ON_TIME") return { bgcolor: "#3b82f6", color: "white", fontWeight: 900 };
   if (s === "SUBMITTED") return { bgcolor: "#6366f1", color: "white", fontWeight: 900 };
   return { bgcolor: "#64748b", color: "white", fontWeight: 900 }; // WAITING
 }
 
 /**
- * OPTIONAL (future):
- * GET /teacher/tasks/:taskId/submissions
+ * ✅ Multiple submissions endpoint:
+ * GET /teacher/tasks/:taskId/submissions/all
+ *
+ * Returns roster students with `history: []` per student.
  */
 async function fetchTaskSubmissions({ authHeaders, taskId }) {
   if (!authHeaders || !taskId) return [];
   try {
     const res = await fetch(
-      `${API_BASE}/teacher/tasks/${encodeURIComponent(taskId)}/submissions`,
-      {
-        headers: authHeaders,
-        cache: "no-store",
-      }
+      `${API_BASE}/teacher/tasks/${encodeURIComponent(taskId)}/submissions/all`,
+      { headers: authHeaders, cache: "no-store" }
     );
+
     const data = await readJsonSafe(res);
-    if (!res.ok) return [];
+
+    // Fallback: if the /all endpoint isn't available yet, silently try the "latest" endpoint
+    if (!res.ok) {
+      try {
+        const res2 = await fetch(`${API_BASE}/teacher/tasks/${encodeURIComponent(taskId)}/submissions`, {
+          headers: authHeaders,
+          cache: "no-store",
+        });
+        const data2 = await readJsonSafe(res2);
+        if (!res2.ok) return [];
+        return Array.isArray(data2?.submissions) ? data2.submissions : [];
+      } catch {
+        return [];
+      }
+    }
+
     return Array.isArray(data?.submissions) ? data.submissions : [];
   } catch {
     return [];
@@ -209,6 +246,37 @@ function groupStandards(standardsRows = []) {
   return Array.from(map.values());
 }
 
+/* =========================
+   ✅ File open helpers (NO preview dialog)
+   ========================= */
+function getFileUrls(f) {
+  const open = safeText(f?.file_open_url || "") || safeText(f?.open_url || "");
+  const download = safeText(f?.file_download_url || "") || safeText(f?.download_url || "");
+  const legacy = safeText(f?.file_url || f?.url || "");
+  return {
+    open_url: open || legacy,
+    download_url: download || legacy,
+    legacy_url: legacy || open || download,
+  };
+}
+
+const CARD_SX = {
+  p: { xs: 2, md: 2.5 },
+  borderRadius: 3,
+  backgroundColor: "#ffffff",
+  border: "1px solid rgba(226,232,240,0.9)",
+};
+
+const ICON_BTN_SX = {
+  width: 34,
+  height: 34,
+  borderRadius: 999,
+  border: "1px solid rgba(226,232,240,0.9)",
+  backgroundColor: "#fff",
+  flex: "0 0 auto",
+  "&:hover": { backgroundColor: "rgba(15,23,42,0.04)" },
+};
+
 export default function TeacherTaskReadPage() {
   const auth = useAuth();
   const navigate = useNavigate();
@@ -227,10 +295,7 @@ export default function TeacherTaskReadPage() {
   const fileInputRef = useRef(null);
 
   const token = getBearerToken(auth);
-  const authHeaders = useMemo(
-    () => (token ? { Authorization: `Bearer ${token}` } : null),
-    [token]
-  );
+  const authHeaders = useMemo(() => (token ? { Authorization: `Bearer ${token}` } : null), [token]);
 
   // sidebar class data
   const navState = location?.state || {};
@@ -275,6 +340,10 @@ export default function TeacherTaskReadPage() {
   const [subLoading, setSubLoading] = useState(false);
   const [submissions, setSubmissions] = useState([]);
 
+  // ✅ Attempt dialog
+  const [attemptsOpen, setAttemptsOpen] = useState(false);
+  const [attemptsStudent, setAttemptsStudent] = useState(null);
+
   // ✅ Standards/Strands
   const [attachedStandardsRows, setAttachedStandardsRows] = useState([]);
   const [attachedStdLoading, setAttachedStdLoading] = useState(false);
@@ -283,6 +352,81 @@ export default function TeacherTaskReadPage() {
   const grouped = useMemo(() => groupStandards(attachedStandardsRows), [attachedStandardsRows]);
 
   const from = (location.state && location.state.from) || null;
+
+  // ✅ DOC/DOCX preview dialog state
+  const [docPreviewOpen, setDocPreviewOpen] = useState(false);
+  const [docPreviewName, setDocPreviewName] = useState("");
+  const [docPreviewOpenUrl, setDocPreviewOpenUrl] = useState("");
+  const [docPreviewDownloadUrl, setDocPreviewDownloadUrl] = useState("");
+  const [docPreviewEmbedUrl, setDocPreviewEmbedUrl] = useState("");
+
+  const isDocFile = useCallback((name, url) => {
+    const n = safeText(name || "").toLowerCase();
+    const u = safeText(url || "").toLowerCase();
+    return n.endsWith(".docx") || n.endsWith(".doc") || u.includes(".docx") || u.includes(".doc");
+  }, []);
+
+  const buildOfficeEmbedUrl = useCallback((fileUrl) => {
+    const u = safeText(fileUrl || "");
+    if (!u) return "";
+    return `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(u)}`;
+  }, []);
+
+  const openDocPreview = useCallback(
+    ({ name, openUrl, downloadUrl }) => {
+      const resolvedOpen = safeText(openUrl || "");
+      const resolvedDownload = safeText(downloadUrl || "");
+      const resolved = resolvedOpen || resolvedDownload;
+
+      if (!resolved) return;
+
+      setDocPreviewName(safeText(name || "Document"));
+      setDocPreviewOpenUrl(resolvedOpen || resolved);
+      setDocPreviewDownloadUrl(resolvedDownload || resolved);
+      setDocPreviewEmbedUrl(buildOfficeEmbedUrl(resolvedOpen || resolved));
+      setDocPreviewOpen(true);
+    },
+    [buildOfficeEmbedUrl]
+  );
+
+  const closeDocPreview = useCallback(() => {
+    setDocPreviewOpen(false);
+    setDocPreviewName("");
+    setDocPreviewOpenUrl("");
+    setDocPreviewDownloadUrl("");
+    setDocPreviewEmbedUrl("");
+  }, []);
+
+  const openFileInBrowser = useCallback(
+    (url, name) => {
+      if (!url) return;
+
+      // ✅ DOC/DOCX: open in scrollable preview dialog (so it does NOT auto-download)
+      if (isDocFile(name, url)) {
+        openDocPreview({ name, openUrl: url, downloadUrl: url });
+        return;
+      }
+
+      window.open(url, "_blank", "noopener,noreferrer");
+    },
+    [isDocFile, openDocPreview]
+  );
+
+  const downloadFile = useCallback((url, name) => {
+    if (!url) return;
+    try {
+      const a = document.createElement("a");
+      a.href = url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.download = safeText(name || "");
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch {
+      window.open(url, "_blank", "noopener,noreferrer");
+    }
+  }, []);
 
   const hydrateFormFromTask = useCallback((t) => {
     setTitle(safeText(t?.title || ""));
@@ -429,8 +573,6 @@ export default function TeacherTaskReadPage() {
 
       setTask(data);
 
-      // ✅ keep form hydrated in read mode (and initial load)
-      // If user is currently editing, DO NOT overwrite their changes.
       if (!editing) {
         hydrateFormFromTask(data);
       }
@@ -545,7 +687,7 @@ export default function TeacherTaskReadPage() {
       setRosterLoading(false);
     }
 
-    // 2) submissions (optional future endpoint)
+    // 2) submissions (multi-submissions supported)
     try {
       setSubLoading(true);
       const subs = await fetchTaskSubmissions({ authHeaders, taskId: task.task_id });
@@ -570,11 +712,42 @@ export default function TeacherTaskReadPage() {
     return map;
   }, [submissions]);
 
+  // Normalize: support BOTH shapes:
+  // - old/latest endpoint: { submitted_at, files: [] }
+  // - new/all endpoint:    { history: [{ submitted_at, files: [] }, ...] }
+  function getLatestAttempt(sub) {
+    if (!sub) return null;
+    const hist = Array.isArray(sub?.history) ? sub.history : null;
+    if (hist && hist.length > 0) return hist[0];
+    if (sub?.submitted_at || (Array.isArray(sub?.files) && sub.files.length > 0)) {
+      return {
+        submission_id: sub?.submission_id || null,
+        submitted_at: sub?.submitted_at || null,
+        notes: sub?.notes || null,
+        graded: sub?.graded === true,
+        grade_id: sub?.grade_id || null,
+        files: Array.isArray(sub?.files) ? sub.files : [],
+      };
+    }
+    return null;
+  }
+
+  function getAttemptHistory(sub) {
+    if (!sub) return [];
+    const hist = Array.isArray(sub?.history) ? sub.history : null;
+    if (hist) return hist;
+    const latest = getLatestAttempt(sub);
+    return latest ? [latest] : [];
+  }
+
   const submittedCount = useMemo(() => {
     let c = 0;
     for (const st of rosterStudents) {
       const sub = subByStudent.get(st?.student_id);
-      if (sub && (sub?.submitted_at || (Array.isArray(sub?.files) && sub.files.length > 0))) c += 1;
+      const latest = getLatestAttempt(sub);
+      const files = Array.isArray(latest?.files) ? latest.files : [];
+      const submittedAt = latest?.submitted_at || null;
+      if (submittedAt || files.length > 0) c += 1;
     }
     return c;
   }, [rosterStudents, subByStudent]);
@@ -585,11 +758,9 @@ export default function TeacherTaskReadPage() {
     else navigate("/teacher/units");
   };
 
-  // ✅ FIX: hydrate FIRST, then enable editing (no setTimeout hack)
+  // ✅ FIX: hydrate FIRST, then enable editing
   const handleStartEdit = () => {
     if (!task) return;
-
-    // ensure form is fully hydrated BEFORE editor becomes editable
     hydrateFormFromTask(task);
     setEditing(true);
   };
@@ -665,10 +836,7 @@ export default function TeacherTaskReadPage() {
         `${API_BASE}/teacher/units/${encodeURIComponent(task.unit_id)}/tasks/${encodeURIComponent(
           task.task_id
         )}`,
-        {
-          method: "DELETE",
-          headers: authHeaders,
-        }
+        { method: "DELETE", headers: authHeaders }
       );
 
       const data = await readJsonSafe(res);
@@ -695,6 +863,23 @@ export default function TeacherTaskReadPage() {
     alert("Extend due date UI can be added. Tell me if you want a small inline date/time editor here.");
   };
 
+  const handleOpenAttempts = (studentRow, studentSub) => {
+    const latest = getLatestAttempt(studentSub);
+    const history = getAttemptHistory(studentSub);
+    setAttemptsStudent({
+      student: studentRow || null,
+      sub: studentSub || null,
+      latest: latest || null,
+      history: Array.isArray(history) ? history : [],
+    });
+    setAttemptsOpen(true);
+  };
+
+  const handleCloseAttempts = () => {
+    setAttemptsOpen(false);
+    setAttemptsStudent(null);
+  };
+
   const pageTitle = "Task";
   const activeView = "units";
 
@@ -705,6 +890,7 @@ export default function TeacherTaskReadPage() {
         display: "flex",
         flexDirection: "column",
         backgroundColor: (theme) => theme.palette.grey[50],
+        fontFamily: APP_FONT,
       }}
     >
       <TeacherTopBar
@@ -764,13 +950,13 @@ export default function TeacherTaskReadPage() {
         />
 
         <Box sx={{ flexGrow: 1, px: { xs: 2.5, md: 4 }, pt: { xs: 2, md: 3 }, pb: 4 }}>
-          <Box sx={{ maxWidth: 1100, mx: "auto" }}>
+          <Box sx={{ maxWidth: 1180, mx: "auto" }}>
             <Stack direction="row" spacing={1.25} alignItems="center" sx={{ mb: 2 }}>
               <Button
                 startIcon={<ArrowBackIcon />}
                 onClick={goBack}
                 variant="outlined"
-                sx={{ borderRadius: 999 }}
+                sx={{ borderRadius: 999, textTransform: "none", fontWeight: 800 }}
                 disabled={saving || deleting}
               >
                 Back
@@ -780,7 +966,7 @@ export default function TeacherTaskReadPage() {
                 icon={<DescriptionIcon />}
                 label={pageTitle}
                 variant="outlined"
-                sx={{ borderRadius: 999, fontWeight: 700 }}
+                sx={{ borderRadius: 999, fontWeight: 800 }}
               />
 
               {task?.type && (
@@ -792,9 +978,9 @@ export default function TeacherTaskReadPage() {
                     ml: "auto",
                     bgcolor:
                       String(task.type).toUpperCase() === "SUMMATIVE"
-                        ? "rgba(124,58,237,0.12)"
-                        : "rgba(37,99,235,0.12)",
-                    color: String(task.type).toUpperCase() === "SUMMATIVE" ? "#7c3aed" : "#2563eb",
+                        ? "rgba(124,58,237,0.10)"
+                        : "rgba(37,99,235,0.10)",
+                    color: String(task.type).toUpperCase() === "SUMMATIVE" ? "#6d28d9" : "#1d4ed8",
                     border: "1px solid rgba(226,232,240,0.9)",
                   }}
                   variant="outlined"
@@ -802,20 +988,16 @@ export default function TeacherTaskReadPage() {
               )}
             </Stack>
 
-            <Paper
-              elevation={3}
-              sx={{
-                p: { xs: 2, md: 2.5 },
-                borderRadius: 3,
-                backgroundColor: "#ffffff",
-                border: "1px solid rgba(226,232,240,0.9)",
-              }}
-            >
+            <Paper elevation={2} sx={CARD_SX}>
               <Stack spacing={2.25}>
                 <Box>
                   <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={2}>
                     <Box sx={{ minWidth: 0 }}>
-                      <Typography variant="h6" sx={{ fontWeight: 900, mb: 0.5 }} noWrap>
+                      <Typography
+                        variant="h5"
+                        sx={{ fontWeight: 950, mb: 0.5, letterSpacing: "-0.02em" }}
+                        noWrap
+                      >
                         {task?.title || (loading ? "Loading…" : "Task")}
                       </Typography>
                       <Typography variant="body2" sx={{ color: "text.secondary" }}>
@@ -832,7 +1014,7 @@ export default function TeacherTaskReadPage() {
                         <Button
                           variant="contained"
                           startIcon={<EditIcon />}
-                          sx={{ borderRadius: 999, textTransform: "none" }}
+                          sx={{ borderRadius: 999, textTransform: "none", fontWeight: 900 }}
                           onClick={handleStartEdit}
                           disabled={loading || !task}
                         >
@@ -842,7 +1024,7 @@ export default function TeacherTaskReadPage() {
                         <Button
                           variant="contained"
                           startIcon={saving ? <CircularProgress size={16} /> : <SaveIcon />}
-                          sx={{ borderRadius: 999, textTransform: "none" }}
+                          sx={{ borderRadius: 999, textTransform: "none", fontWeight: 900 }}
                           onClick={handleSave}
                           disabled={saving}
                         >
@@ -852,9 +1034,22 @@ export default function TeacherTaskReadPage() {
 
                       <Button
                         variant="outlined"
+                        startIcon={<RefreshIcon />}
+                        sx={{ borderRadius: 999, textTransform: "none", fontWeight: 800 }}
+                        onClick={() => {
+                          loadTask();
+                          if (task) loadDropboxData();
+                        }}
+                        disabled={loading || saving || deleting}
+                      >
+                        Refresh
+                      </Button>
+
+                      <Button
+                        variant="outlined"
                         color="error"
                         startIcon={<DeleteOutlineIcon />}
-                        sx={{ borderRadius: 999, textTransform: "none" }}
+                        sx={{ borderRadius: 999, textTransform: "none", fontWeight: 800 }}
                         onClick={() => setConfirmOpen(true)}
                         disabled={loading || !task || saving}
                       >
@@ -889,7 +1084,7 @@ export default function TeacherTaskReadPage() {
                       sx={{
                         p: 2,
                         borderRadius: 3,
-                        backgroundColor: "rgba(248,250,252,0.8)",
+                        backgroundColor: "rgba(248,250,252,0.85)",
                         border: "1px solid rgba(226,232,240,0.9)",
                       }}
                     >
@@ -948,7 +1143,9 @@ export default function TeacherTaskReadPage() {
                         >
                           <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
                             <AutoStoriesIcon fontSize="small" />
-                            <Typography sx={{ fontWeight: 900 }}>Standards & Strands</Typography>
+                            <Typography sx={{ fontWeight: 950, letterSpacing: "-0.01em" }}>
+                              Standards & Strands
+                            </Typography>
 
                             {attachedStdLoading && (
                               <Chip
@@ -998,9 +1195,9 @@ export default function TeacherTaskReadPage() {
                                     <Chip
                                       size="small"
                                       label={g.standard_code}
-                                      sx={{ borderRadius: 999, fontWeight: 800 }}
+                                      sx={{ borderRadius: 999, fontWeight: 900 }}
                                     />
-                                    <Typography sx={{ fontWeight: 800 }}>
+                                    <Typography sx={{ fontWeight: 900 }}>
                                       {g.standard_title || "Standard"}
                                     </Typography>
                                   </Stack>
@@ -1012,9 +1209,7 @@ export default function TeacherTaskReadPage() {
                                           key={`${g.standard_code}-${s.strand_code}`}
                                           size="small"
                                           variant="outlined"
-                                          label={`${s.strand_code}${
-                                            s.strand_title ? ` — ${s.strand_title}` : ""
-                                          }`}
+                                          label={`${s.strand_code}${s.strand_title ? ` — ${s.strand_title}` : ""}`}
                                           sx={{ borderRadius: 999 }}
                                         />
                                       ))}
@@ -1036,9 +1231,11 @@ export default function TeacherTaskReadPage() {
                           )}
                         </Paper>
 
-                        {/* ✅ Rich Description (edit OR read-only render) */}
+                        {/* ✅ Rich Description */}
                         <Box>
-                          <Typography sx={{ fontWeight: 900, mb: 0.75 }}>Description</Typography>
+                          <Typography sx={{ fontWeight: 950, mb: 0.75, letterSpacing: "-0.01em" }}>
+                            Description
+                          </Typography>
 
                           <RichTextEditorLite
                             value={description}
@@ -1057,12 +1254,7 @@ export default function TeacherTaskReadPage() {
                           )}
                         </Box>
 
-                        <Stack
-                          direction="row"
-                          spacing={1}
-                          justifyContent="space-between"
-                          alignItems="center"
-                        >
+                        <Stack direction="row" spacing={1} justifyContent="space-between" alignItems="center">
                           <Typography variant="caption" sx={{ color: "text.secondary" }}>
                             {editing
                               ? "You can edit the task fields. Standards/Strands are read-only."
@@ -1073,13 +1265,17 @@ export default function TeacherTaskReadPage() {
                             <Button
                               variant="text"
                               onClick={handleCancelEdit}
-                              sx={{ textTransform: "none" }}
+                              sx={{ textTransform: "none", fontWeight: 800 }}
                               disabled={saving}
                             >
                               Cancel
                             </Button>
                           ) : (
-                            <Button variant="text" onClick={loadTask} sx={{ textTransform: "none" }}>
+                            <Button
+                              variant="text"
+                              onClick={loadTask}
+                              sx={{ textTransform: "none", fontWeight: 800 }}
+                            >
                               Refresh
                             </Button>
                           )}
@@ -1107,7 +1303,9 @@ export default function TeacherTaskReadPage() {
                         >
                           <Stack direction="row" spacing={1.1} alignItems="center">
                             <FolderIcon />
-                            <Typography sx={{ fontWeight: 900, fontSize: 18 }}>Dropbox</Typography>
+                            <Typography sx={{ fontWeight: 950, fontSize: 18, letterSpacing: "-0.01em" }}>
+                              Dropbox
+                            </Typography>
 
                             <Chip
                               size="small"
@@ -1115,7 +1313,7 @@ export default function TeacherTaskReadPage() {
                               sx={{
                                 borderRadius: 999,
                                 fontWeight: 900,
-                                bgcolor: "rgba(34,197,94,0.12)",
+                                bgcolor: "rgba(34,197,94,0.10)",
                                 color: "#16a34a",
                                 border: "1px solid rgba(226,232,240,0.9)",
                               }}
@@ -1137,7 +1335,7 @@ export default function TeacherTaskReadPage() {
                             <Button
                               variant="outlined"
                               startIcon={<DownloadIcon />}
-                              sx={{ borderRadius: 999, textTransform: "none" }}
+                              sx={{ borderRadius: 999, textTransform: "none", fontWeight: 800 }}
                               onClick={handlePrepareZip}
                             >
                               Prepare all files as ZIP
@@ -1146,7 +1344,7 @@ export default function TeacherTaskReadPage() {
                             <Button
                               variant="outlined"
                               startIcon={<LockIcon />}
-                              sx={{ borderRadius: 999, textTransform: "none" }}
+                              sx={{ borderRadius: 999, textTransform: "none", fontWeight: 800 }}
                               onClick={handleLockAll}
                             >
                               Lock All Submissions
@@ -1155,7 +1353,7 @@ export default function TeacherTaskReadPage() {
                             <Button
                               variant="outlined"
                               startIcon={<AccessTimeIcon />}
-                              sx={{ borderRadius: 999, textTransform: "none" }}
+                              sx={{ borderRadius: 999, textTransform: "none", fontWeight: 800 }}
                               onClick={handleExtendDueDate}
                             >
                               Extend Due Date
@@ -1193,13 +1391,10 @@ export default function TeacherTaskReadPage() {
                           >
                             <Table size="small">
                               <TableHead>
-                                <TableRow sx={{ backgroundColor: "rgba(248,250,252,0.9)" }}>
-                                  <TableCell sx={{ fontWeight: 900, width: 120 }}>Status</TableCell>
-                                  <TableCell sx={{ fontWeight: 900, width: 260 }}>Student</TableCell>
-                                  <TableCell sx={{ fontWeight: 900 }}>File(s)</TableCell>
-                                  <TableCell sx={{ fontWeight: 900, width: 120, textAlign: "center" }}>
-                                    Annotation
-                                  </TableCell>
+                                <TableRow sx={{ backgroundColor: "rgba(248,250,252,0.95)" }}>
+                                  <TableCell sx={{ fontWeight: 950, width: 140 }}>Status</TableCell>
+                                  <TableCell sx={{ fontWeight: 950, width: 320 }}>Student</TableCell>
+                                  <TableCell sx={{ fontWeight: 950 }}>Submission</TableCell>
                                 </TableRow>
                               </TableHead>
 
@@ -1218,38 +1413,44 @@ export default function TeacherTaskReadPage() {
                                   const avatar = st?.photo_url || st?.avatar_url || "";
 
                                   const sub = subByStudent.get(studentId) || null;
-                                  const files = Array.isArray(sub?.files) ? sub.files : [];
-                                  const submittedAt = sub?.submitted_at || null;
+                                  const history = getAttemptHistory(sub);
+                                  const latest = getLatestAttempt(sub);
+
+                                  const files = Array.isArray(latest?.files) ? latest.files : [];
+                                  const submittedAt = latest?.submitted_at || null;
 
                                   const status = computeSubmissionStatus({
                                     submittedAt,
                                     dueAt: task?.due_at || (dueDate ? `${dueDate}T00:00:00.000Z` : null),
                                   });
 
-                                  const annotationCount = Number(sub?.annotation_count || 0);
+                                  const attemptsCount = history.length;
 
                                   return (
                                     <TableRow key={studentId || displayName} hover>
                                       <TableCell>
-                                        <Chip
-                                          size="small"
-                                          label={status}
-                                          sx={{ borderRadius: 999, ...statusChipSx(status) }}
-                                        />
+                                        <Stack spacing={0.75} alignItems="flex-start">
+                                          <Chip
+                                            size="small"
+                                            label={status}
+                                            sx={{ borderRadius: 999, ...statusChipSx(status) }}
+                                          />
+                                          {submittedAt && (
+                                            <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                                              {formatDateTime(submittedAt)}
+                                            </Typography>
+                                          )}
+                                        </Stack>
                                       </TableCell>
 
                                       <TableCell>
                                         <Stack direction="row" spacing={1.2} alignItems="center">
-                                          <Avatar
-                                            src={avatar || undefined}
-                                            alt={displayName}
-                                            sx={{ width: 34, height: 34 }}
-                                          >
+                                          <Avatar src={avatar || undefined} alt={displayName} sx={{ width: 34, height: 34 }}>
                                             {displayName?.[0] || "S"}
                                           </Avatar>
 
                                           <Box sx={{ minWidth: 0 }}>
-                                            <Typography sx={{ fontWeight: 900, lineHeight: 1.1 }} noWrap>
+                                            <Typography sx={{ fontWeight: 950, lineHeight: 1.1 }} noWrap>
                                               {displayName}
                                             </Typography>
                                             <Typography variant="caption" sx={{ color: "text.secondary" }} noWrap>
@@ -1260,7 +1461,7 @@ export default function TeacherTaskReadPage() {
                                           <Box sx={{ ml: "auto" }}>
                                             <Tooltip title="Lock student submission (UI placeholder)">
                                               <span>
-                                                <IconButton size="small" disabled>
+                                                <IconButton size="small" disabled sx={ICON_BTN_SX}>
                                                   <LockIcon fontSize="small" />
                                                 </IconButton>
                                               </span>
@@ -1270,75 +1471,148 @@ export default function TeacherTaskReadPage() {
                                       </TableCell>
 
                                       <TableCell>
-                                        {files.length === 0 ? (
+                                        {attemptsCount === 0 ? (
                                           <Typography variant="body2" sx={{ color: "text.secondary" }}>
                                             No Submissions
                                           </Typography>
                                         ) : (
-                                          <Stack spacing={0.75}>
-                                            {files.map((f, idx) => {
-                                              const name = safeText(f?.file_name || f?.name || `File ${idx + 1}`);
-                                              const url = f?.file_url || f?.url || "";
-                                              return (
-                                                <Stack
-                                                  key={`${studentId}-${idx}`}
-                                                  direction="row"
-                                                  spacing={1}
-                                                  alignItems="center"
-                                                >
-                                                  <InsertDriveFileIcon fontSize="small" color="action" />
-                                                  {url ? (
-                                                    <Button
-                                                      variant="text"
-                                                      onClick={() =>
-                                                        window.open(url, "_blank", "noopener,noreferrer")
-                                                      }
+                                          <Stack spacing={0.9}>
+                                            {/* Latest attempt */}
+                                            <Stack spacing={0.6}>
+                                              {files.length === 0 ? (
+                                                <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                                                  Submitted (no file metadata)
+                                                </Typography>
+                                              ) : (
+                                                files.map((f, idx) => {
+                                                  const name = safeText(f?.file_name || f?.name || `File ${idx + 1}`);
+                                                  const urls = getFileUrls(f);
+                                                  const openUrl = urls.open_url;
+                                                  const downloadUrl = urls.download_url;
+
+                                                  return (
+                                                    <Stack
+                                                      key={`${studentId}-latest-${idx}`}
+                                                      direction="row"
+                                                      spacing={1}
+                                                      alignItems="center"
                                                       sx={{
-                                                        textTransform: "none",
-                                                        justifyContent: "flex-start",
-                                                        px: 0.5,
+                                                        px: 0.75,
+                                                        py: 0.25,
+                                                        borderRadius: 2,
+                                                        "&:hover": { backgroundColor: "rgba(15,23,42,0.03)" },
                                                       }}
                                                     >
-                                                      {name}
-                                                    </Button>
-                                                  ) : (
-                                                    <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                                                      {name}
-                                                    </Typography>
-                                                  )}
+                                                      <InsertDriveFileIcon fontSize="small" color="action" />
 
-                                                  <Box sx={{ ml: "auto" }}>
-                                                    <Tooltip title="Open / annotate (UI placeholder)">
-                                                      <span>
-                                                        <IconButton size="small" disabled>
-                                                          <DescriptionIcon fontSize="small" />
-                                                        </IconButton>
-                                                      </span>
-                                                    </Tooltip>
-                                                  </Box>
-                                                </Stack>
-                                              );
-                                            })}
+                                                      {(openUrl || downloadUrl) ? (
+                                                        <>
+                                                          <Button
+                                                            variant="text"
+                                                            onClick={() =>
+                                                              openFileInBrowser(openUrl || downloadUrl, name)
+                                                            }
+                                                            sx={{
+                                                              textTransform: "none",
+                                                              justifyContent: "flex-start",
+                                                              px: 0.5,
+                                                              fontWeight: 900,
+                                                              minWidth: 0,
+                                                              maxWidth: "100%",
+                                                            }}
+                                                          >
+                                                            <Typography
+                                                              component="span"
+                                                              sx={{
+                                                                fontWeight: 900,
+                                                                whiteSpace: "nowrap",
+                                                                overflow: "hidden",
+                                                                textOverflow: "ellipsis",
+                                                                maxWidth: { xs: 220, md: 520 },
+                                                                display: "inline-block",
+                                                              }}
+                                                            >
+                                                              {name}
+                                                            </Typography>
+                                                          </Button>
+
+                                                          {/* ✅ No preview column: only Open + Download */}
+                                                          <Box
+                                                            sx={{
+                                                              ml: "auto",
+                                                              display: "inline-flex",
+                                                              alignItems: "center",
+                                                              gap: 0.75,
+                                                              flexWrap: "nowrap",
+                                                              flexShrink: 0,
+                                                              pl: 1,
+                                                            }}
+                                                          >
+                                                            <Tooltip title="Open in new tab">
+                                                              <span>
+                                                                <IconButton
+                                                                  size="small"
+                                                                  sx={ICON_BTN_SX}
+                                                                  onClick={() =>
+                                                                    openFileInBrowser(openUrl || downloadUrl, name)
+                                                                  }
+                                                                  disabled={!openUrl && !downloadUrl}
+                                                                >
+                                                                  <OpenInNewIcon fontSize="small" />
+                                                                </IconButton>
+                                                              </span>
+                                                            </Tooltip>
+
+                                                            <Tooltip title="Download file">
+                                                              <span>
+                                                                <IconButton
+                                                                  size="small"
+                                                                  sx={ICON_BTN_SX}
+                                                                  onClick={() => downloadFile(downloadUrl || openUrl, name)}
+                                                                  disabled={!downloadUrl && !openUrl}
+                                                                >
+                                                                  <DownloadIcon fontSize="small" />
+                                                                </IconButton>
+                                                              </span>
+                                                            </Tooltip>
+                                                          </Box>
+                                                        </>
+                                                      ) : (
+                                                        <Typography variant="body2" sx={{ fontWeight: 900 }}>
+                                                          {name}
+                                                        </Typography>
+                                                      )}
+                                                    </Stack>
+                                                  );
+                                                })
+                                              )}
+                                            </Stack>
+
+                                            {/* Attempts control */}
+                                            <Stack direction="row" spacing={1} alignItems="center">
+                                              <Chip
+                                                size="small"
+                                                icon={<HistoryIcon fontSize="small" />}
+                                                label={`Attempts: ${attemptsCount}`}
+                                                variant="outlined"
+                                                sx={{
+                                                  borderRadius: 999,
+                                                  fontWeight: 950,
+                                                  bgcolor: "rgba(99,102,241,0.06)",
+                                                  border: "1px solid rgba(226,232,240,0.9)",
+                                                }}
+                                              />
+                                              <Button
+                                                size="small"
+                                                variant="text"
+                                                onClick={() => handleOpenAttempts(st, sub)}
+                                                sx={{ textTransform: "none", fontWeight: 900 }}
+                                              >
+                                                View history
+                                              </Button>
+                                            </Stack>
                                           </Stack>
                                         )}
-                                      </TableCell>
-
-                                      <TableCell align="center">
-                                        <Box
-                                          sx={{
-                                            width: 34,
-                                            height: 34,
-                                            borderRadius: "50%",
-                                            display: "inline-flex",
-                                            alignItems: "center",
-                                            justifyContent: "center",
-                                            border: "2px solid rgba(226,232,240,0.9)",
-                                            color: "rgba(100,116,139,0.9)",
-                                            fontWeight: 900,
-                                          }}
-                                        >
-                                          {annotationCount || 0}
-                                        </Box>
                                       </TableCell>
                                     </TableRow>
                                   );
@@ -1346,12 +1620,6 @@ export default function TeacherTaskReadPage() {
                               </TableBody>
                             </Table>
                           </Box>
-                        )}
-
-                        {!subLoading && task?.allow_dropbox_submission && submissions.length === 0 && (
-                          <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                            Note: “files submitted” will show once you add a submissions endpoint.
-                          </Typography>
                         )}
                       </Stack>
                     </Paper>
@@ -1365,19 +1633,21 @@ export default function TeacherTaskReadPage() {
 
       <Box
         sx={{
-          py: 2.5,
+          py: 2.25,
           textAlign: "center",
           fontSize: "0.85rem",
           color: "rgba(100, 116, 139, 0.9)",
           borderTop: (theme) => `1px solid ${theme.palette.divider}`,
           backgroundColor: "background.paper",
+          fontFamily: APP_FONT,
         }}
       >
         © 2025 South Pacific Software Solutions Nigeria Limited.
       </Box>
 
+      {/* Delete confirm */}
       <Dialog open={confirmOpen} onClose={() => (deleting ? null : setConfirmOpen(false))}>
-        <DialogTitle>Delete task?</DialogTitle>
+        <DialogTitle sx={{ fontWeight: 950 }}>Delete task?</DialogTitle>
         <DialogContent>
           <Typography variant="body2" sx={{ color: "text.secondary" }}>
             This will permanently delete <strong>{task?.title || "this task"}</strong>.
@@ -1387,7 +1657,7 @@ export default function TeacherTaskReadPage() {
           <Button
             onClick={() => setConfirmOpen(false)}
             disabled={deleting}
-            sx={{ textTransform: "none" }}
+            sx={{ textTransform: "none", fontWeight: 800 }}
           >
             Cancel
           </Button>
@@ -1397,9 +1667,284 @@ export default function TeacherTaskReadPage() {
             startIcon={deleting ? <CircularProgress size={16} /> : <DeleteOutlineIcon />}
             onClick={handleDelete}
             disabled={deleting}
-            sx={{ textTransform: "none" }}
+            sx={{ textTransform: "none", fontWeight: 900, borderRadius: 2 }}
           >
             {deleting ? "Deleting…" : "Delete"}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* ✅ DOC/DOCX Preview dialog (NEW) */}
+      <Dialog
+        open={docPreviewOpen}
+        onClose={closeDocPreview}
+        fullWidth
+        maxWidth="md"
+        PaperProps={{ sx: { borderRadius: 3 } }}
+      >
+        <DialogTitle sx={{ fontWeight: 950 }}>
+          Document preview
+          <Typography variant="body2" sx={{ color: "text.secondary", mt: 0.5 }} noWrap>
+            {docPreviewName || "Document"}
+          </Typography>
+        </DialogTitle>
+
+        <DialogContent dividers sx={{ p: 0, backgroundColor: "rgba(248,250,252,0.6)" }}>
+          {docPreviewEmbedUrl ? (
+            <Box
+              sx={{
+                width: "100%",
+                height: { xs: "70vh", md: "72vh" },
+                backgroundColor: "#fff",
+              }}
+            >
+              <iframe
+                title="DOC Preview"
+                src={docPreviewEmbedUrl}
+                style={{ width: "100%", height: "100%", border: "0" }}
+                sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-downloads"
+              />
+            </Box>
+          ) : (
+            <Box sx={{ p: 2 }}>
+              <Alert severity="warning">
+                Preview unavailable. Use “Open in new tab” or “Download”.
+              </Alert>
+            </Box>
+          )}
+        </DialogContent>
+
+        <DialogActions sx={{ px: 2, py: 1.25 }}>
+          <Button onClick={closeDocPreview} sx={{ textTransform: "none", fontWeight: 900 }}>
+            Close
+          </Button>
+
+          <Box sx={{ flex: 1 }} />
+
+         {/* <Button
+            variant="outlined"
+            startIcon={<OpenInNewIcon />}
+            sx={{ borderRadius: 999, textTransform: "none", fontWeight: 900 }}
+            onClick={() => {
+              if (docPreviewOpenUrl) window.open(docPreviewOpenUrl, "_blank", "noopener,noreferrer");
+              else if (docPreviewDownloadUrl)
+                window.open(docPreviewDownloadUrl, "_blank", "noopener,noreferrer");
+            }}
+            disabled={!docPreviewOpenUrl && !docPreviewDownloadUrl}
+          >
+            Open in new tab
+          </Button> */ }
+
+          <Button
+            variant="contained"
+            startIcon={<DownloadIcon />}
+            sx={{ borderRadius: 999, textTransform: "none", fontWeight: 900 }}
+            onClick={() => downloadFile(docPreviewDownloadUrl || docPreviewOpenUrl, docPreviewName)}
+            disabled={!docPreviewDownloadUrl && !docPreviewOpenUrl}
+          >
+            Download
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* ✅ Attempts dialog (kept) */}
+      <Dialog
+        open={attemptsOpen}
+        onClose={handleCloseAttempts}
+        fullWidth
+        maxWidth="md"
+        PaperProps={{ sx: { borderRadius: 3 } }}
+      >
+        <DialogTitle sx={{ fontWeight: 950 }}>
+          Submission history
+          <Typography variant="body2" sx={{ color: "text.secondary", mt: 0.5 }}>
+            {safeText(
+              attemptsStudent?.student?.display_name ||
+                attemptsStudent?.student?.full_name ||
+                attemptsStudent?.student?.first_name ||
+                ""
+            ) || "Student"}
+          </Typography>
+        </DialogTitle>
+
+        <DialogContent dividers sx={{ backgroundColor: "rgba(248,250,252,0.6)" }}>
+          {attemptsStudent?.history?.length ? (
+            <Stack spacing={1.25}>
+              {attemptsStudent.history.map((a, idx) => {
+                const attemptNo = idx + 1;
+                const submittedAt = a?.submitted_at || null;
+                const files = Array.isArray(a?.files) ? a.files : [];
+                return (
+                  <Paper
+                    key={a?.submission_id || `${attemptNo}-${submittedAt || "na"}`}
+                    elevation={0}
+                    sx={{
+                      p: 1.5,
+                      borderRadius: 3,
+                      backgroundColor: "#fff",
+                      border: "1px solid rgba(226,232,240,0.9)",
+                    }}
+                  >
+                    <Stack spacing={1}>
+                      <Stack
+                        direction={{ xs: "column", sm: "row" }}
+                        spacing={1}
+                        alignItems={{ xs: "flex-start", sm: "center" }}
+                        justifyContent="space-between"
+                      >
+                        <Stack direction="row" spacing={1} alignItems="center">
+                          <Chip
+                            size="small"
+                            label={`Attempt ${attemptNo}`}
+                            sx={{ borderRadius: 999, fontWeight: 950 }}
+                            variant="outlined"
+                          />
+                          {submittedAt && (
+                            <Chip
+                              size="small"
+                              icon={<AccessTimeIcon fontSize="small" />}
+                              label={formatDateTime(submittedAt)}
+                              sx={{
+                                borderRadius: 999,
+                                fontWeight: 900,
+                                bgcolor: "rgba(2,132,199,0.08)",
+                                border: "1px solid rgba(226,232,240,0.9)",
+                              }}
+                              variant="outlined"
+                            />
+                          )}
+                        </Stack>
+
+                        <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                          {a?.submission_id ? `Submission ID: ${a.submission_id}` : ""}
+                        </Typography>
+                      </Stack>
+
+                      {files.length === 0 ? (
+                        <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                          No file attached for this attempt.
+                        </Typography>
+                      ) : (
+                        <Stack spacing={0.75}>
+                          {files.map((f, fIdx) => {
+                            const name = safeText(f?.file_name || f?.name || `File ${fIdx + 1}`);
+                            const urls = getFileUrls(f);
+                            const openUrl = urls.open_url;
+                            const downloadUrl = urls.download_url;
+
+                            return (
+                              <Stack
+                                key={`${a?.submission_id || attemptNo}-file-${fIdx}`}
+                                direction="row"
+                                spacing={1}
+                                alignItems="center"
+                                sx={{
+                                  px: 0.75,
+                                  py: 0.25,
+                                  borderRadius: 2,
+                                  "&:hover": { backgroundColor: "rgba(15,23,42,0.03)" },
+                                }}
+                              >
+                                <InsertDriveFileIcon fontSize="small" color="action" />
+
+                                {(openUrl || downloadUrl) ? (
+                                  <>
+                                    <Button
+                                      variant="text"
+                                      onClick={() => openFileInBrowser(openUrl || downloadUrl, name)}
+                                      sx={{
+                                        textTransform: "none",
+                                        justifyContent: "flex-start",
+                                        px: 0.5,
+                                        fontWeight: 900,
+                                        minWidth: 0,
+                                      }}
+                                    >
+                                      <Typography
+                                        component="span"
+                                        sx={{
+                                          fontWeight: 900,
+                                          whiteSpace: "nowrap",
+                                          overflow: "hidden",
+                                          textOverflow: "ellipsis",
+                                          maxWidth: { xs: 220, md: 560 },
+                                          display: "inline-block",
+                                        }}
+                                      >
+                                        {name}
+                                      </Typography>
+                                    </Button>
+
+                                    <Box
+                                      sx={{
+                                        ml: "auto",
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        gap: 0.75,
+                                        flexWrap: "nowrap",
+                                        flexShrink: 0,
+                                        pl: 1,
+                                      }}
+                                    >
+                                      <Tooltip title="Open in new tab">
+                                        <span>
+                                          <IconButton
+                                            size="small"
+                                            sx={ICON_BTN_SX}
+                                            onClick={() => openFileInBrowser(openUrl || downloadUrl, name)}
+                                            disabled={!openUrl && !downloadUrl}
+                                          >
+                                            <OpenInNewIcon fontSize="small" />
+                                          </IconButton>
+                                        </span>
+                                      </Tooltip>
+
+                                      <Tooltip title="Download file">
+                                        <span>
+                                          <IconButton
+                                            size="small"
+                                            sx={ICON_BTN_SX}
+                                            onClick={() => downloadFile(downloadUrl || openUrl, name)}
+                                            disabled={!downloadUrl && !openUrl}
+                                          >
+                                            <DownloadIcon fontSize="small" />
+                                          </IconButton>
+                                        </span>
+                                      </Tooltip>
+                                    </Box>
+                                  </>
+                                ) : (
+                                  <Typography variant="body2" sx={{ fontWeight: 900 }}>
+                                    {name}
+                                  </Typography>
+                                )}
+                              </Stack>
+                            );
+                          })}
+                        </Stack>
+                      )}
+
+                      {a?.notes ? (
+                        <Box>
+                          <Typography variant="caption" sx={{ color: "text.secondary", fontWeight: 950 }}>
+                            Notes
+                          </Typography>
+                          <Typography variant="body2">{safeText(a.notes)}</Typography>
+                        </Box>
+                      ) : null}
+                    </Stack>
+                  </Paper>
+                );
+              })}
+            </Stack>
+          ) : (
+            <Alert severity="info">No submission history available for this student.</Alert>
+          )}
+        </DialogContent>
+
+        <DialogActions>
+          <Button onClick={handleCloseAttempts} sx={{ textTransform: "none", fontWeight: 900 }}>
+            Close
           </Button>
         </DialogActions>
       </Dialog>

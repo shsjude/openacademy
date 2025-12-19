@@ -2,14 +2,18 @@
 import express from "express";
 import { requireStudent } from "../middleware/authMiddleware.js";
 
-// ✅ S3 (for Unit Plan PDFs)
+// ✅ S3 (for Unit Plan PDFs + Student Submissions)
 import {
   S3Client,
   ListObjectsV2Command,
   HeadObjectCommand,
   GetObjectCommand,
+  PutObjectCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+
+import multer from "multer";
+import crypto from "crypto";
 
 const router = express.Router();
 
@@ -27,6 +31,10 @@ const router = express.Router();
  * - /classes/:sectionId/unit-plan
  * - /sections/:sectionId/unit-plan
  * - /units/:unitId/unit-plan/pdf
+ *
+ * ✅ Student Task Submissions (Dropbox):
+ * - GET  /tasks/:taskId/submission
+ * - POST /tasks/:taskId/submission (multipart; ONE file per submission; many submissions allowed)
  *
  * ✅ TEMP compat aliases (frontend typos):
  * - /units/:unitId/unit-pllan/pdf
@@ -204,7 +212,9 @@ function groupEventsByIsoDay(events) {
 }
 
 function taskColorFromType(type) {
-  const t = String(type || "").toUpperCase().trim();
+  const t = String(type || "")
+    .toUpperCase()
+    .trim();
   if (t === "SUMMATIVE") return "#7c3aed";
   if (t === "FORMATIVE") return "#2563eb";
   return "#94a3b8";
@@ -447,27 +457,15 @@ function missingCtx(res, req) {
    ✅ S3 HELPERS (UNIT PLAN PDFs)
    ========================= */
 
+// ✅ FIX: Prefer UNIT_PLAN_BUCKET/UNIT_PLAN_REGION, fall back to old AWS_AVATAR_*
+// (so you can set proper envs without breaking older deployments)
 function getUnitPlanBucket() {
-  return (
-    process.env.UNIT_PLAN_BUCKET ||
-    process.env.S3_UNIT_PLAN_BUCKET ||
-    process.env.AWS_AVATAR_BUCKET ||
-    process.env.AWS_S3_BUCKET ||
-    process.env.S3_BUCKET ||
-    process.env.S3_BUCKET_NAME ||
-    process.env.S3_BUCKET_NAME ||
-    ""
-  );
+  return process.env.UNIT_PLAN_BUCKET || process.env.AWS_AVATAR_BUCKET || "";
 }
 
 function getUnitPlanRegion() {
   return (
-    process.env.UNIT_PLAN_REGION ||
-    process.env.S3_UNIT_PLAN_REGION ||
-    process.env.AWS_AVATAR_REGION ||
-    process.env.AWS_REGION ||
-    process.env.AWS_DEFAULT_REGION ||
-    "us-east-1"
+    process.env.UNIT_PLAN_REGION || process.env.AWS_AVATAR_REGION || "us-east-1"
   );
 }
 
@@ -483,7 +481,13 @@ function getS3() {
   console.log("[student] S3 client init", {
     region,
     bucket: bucket || "(missing)",
-    hint: "If you see 'bucket does not exist', your region is probably wrong. Set UNIT_PLAN_BUCKET + UNIT_PLAN_REGION to the same bucket/region used by teacher unit PDFs.",
+    envHint: {
+      UNIT_PLAN_BUCKET: !!process.env.UNIT_PLAN_BUCKET,
+      UNIT_PLAN_REGION: !!process.env.UNIT_PLAN_REGION,
+      AWS_AVATAR_BUCKET: !!process.env.AWS_AVATAR_BUCKET,
+      AWS_AVATAR_REGION: !!process.env.AWS_AVATAR_REGION,
+    },
+    hint: "Set UNIT_PLAN_BUCKET + UNIT_PLAN_REGION (preferred). AWS_AVATAR_* still supported as fallback.",
   });
 
   return _s3;
@@ -534,7 +538,8 @@ async function findLatestUnitPlanPdfObject({ tenantId, unitId }) {
   const region = getUnitPlanRegion();
   if (!bucket) {
     return {
-      error: "Missing unit plan bucket env (UNIT_PLAN_BUCKET recommended)",
+      error:
+        "Missing unit plan bucket env. Set UNIT_PLAN_BUCKET (preferred) or AWS_AVATAR_BUCKET (fallback).",
     };
   }
 
@@ -618,15 +623,27 @@ async function findLatestUnitPlanPdfObject({ tenantId, unitId }) {
   };
 }
 
-async function signPdfUrl({ bucket, key }) {
+// ✅ FIX: support both inline + attachment urls (so UI can "Open in new tab" AND "Download")
+async function signPdfUrl({
+  bucket,
+  key,
+  fileName = "unit-plan.pdf",
+  disposition = "inline", // "inline" | "attachment"
+}) {
   const s3 = getS3();
+  const safe = String(fileName || "unit-plan.pdf").replace(/[/\\]/g, "_");
+  const cd =
+    disposition === "attachment"
+      ? `attachment; filename="${safe}"`
+      : `inline; filename="${safe}"`;
+
   const url = await getSignedUrl(
     s3,
     new GetObjectCommand({
       Bucket: bucket,
       Key: key,
       ResponseContentType: "application/pdf",
-      ResponseContentDisposition: `inline; filename="unit-plan.pdf"`,
+      ResponseContentDisposition: cd,
     }),
     { expiresIn: 60 * 10 }
   );
@@ -773,13 +790,10 @@ async function loadUnitCatalogContextTx(db, tenantId, unitId) {
   return rows?.[0] || null;
 }
 
-async function loadCatalogTextForUnitStandardsTx(db, {
-  tenantId,
-  unitId,
-  curriculumName,
-  subjectCode,
-  subjectName,
-}) {
+async function loadCatalogTextForUnitStandardsTx(
+  db,
+  { tenantId, unitId, curriculumName, subjectCode, subjectName }
+) {
   const superTenantId = await getSuperadminTenantId(db);
 
   // read view as SUPERADMIN
@@ -863,12 +877,7 @@ async function loadCatalogTextForUnitStandardsTx(db, {
         usn.standard_code_norm ASC,
         usn.strand_code_norm ASC
     `,
-    [
-      tenantId,
-      unitId,
-      String(curriculumName || ""),
-      String(subjectCode || ""),
-    ]
+    [tenantId, unitId, String(curriculumName || ""), String(subjectCode || "")]
   );
 
   // restore student tenant
@@ -925,6 +934,288 @@ async function loadCatalogTextForUnitStandardsTx(db, {
   }
 
   return normalized;
+}
+
+/* =========================================================
+   ✅ STUDENT SUBMISSIONS (ONE FILE PER SUBMISSION; MANY ALLOWED)
+   - Uses SAME bucket/region as unit plans
+   - Persists metadata in DB table task_submissions
+   ========================================================= */
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 25 * 1024 * 1024 }, // 25MB
+});
+
+let _submissionsTableReady = false;
+
+async function ensureSubmissionsTableTx(db) {
+  if (_submissionsTableReady) return true;
+
+  try {
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS task_submissions (
+        submission_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id uuid NOT NULL,
+        task_id uuid NOT NULL,
+        student_id uuid NOT NULL,
+
+        file_key text NOT NULL,
+        file_name text NOT NULL,
+        file_size bigint,
+        content_type text,
+
+        created_at timestamptz NOT NULL DEFAULT now(),
+        is_locked boolean NOT NULL DEFAULT false
+      );
+    `);
+
+    await db.query(`
+      CREATE INDEX IF NOT EXISTS idx_task_submissions_tenant_task_student_created
+      ON task_submissions (tenant_id, task_id, student_id, created_at DESC);
+    `);
+
+    try {
+      await db.query(`ALTER TABLE task_submissions ENABLE ROW LEVEL SECURITY;`);
+    } catch (_) {}
+
+    try {
+      await db.query(`
+        DO $$
+        BEGIN
+          IF NOT EXISTS (
+            SELECT 1
+            FROM pg_policies
+            WHERE schemaname = 'public'
+              AND tablename = 'task_submissions'
+              AND policyname = 'task_submissions_tenant_isolation'
+          ) THEN
+            CREATE POLICY task_submissions_tenant_isolation
+            ON task_submissions
+            USING (tenant_id = current_setting('app.current_tenant_id')::uuid)
+            WITH CHECK (tenant_id = current_setting('app.current_tenant_id')::uuid);
+          END IF;
+        END $$;
+      `);
+    } catch (_) {}
+
+    _submissionsTableReady = true;
+    console.log("[student/submissions] task_submissions table ready");
+    return true;
+  } catch (e) {
+    console.error("[student/submissions] ensureSubmissionsTableTx failed", e);
+    return false;
+  }
+}
+
+function sanitizeFilename(name) {
+  const raw = String(name || "file").trim() || "file";
+  return raw
+    .replace(/[/\\]/g, "_")
+    .replace(/\s+/g, " ")
+    .replace(/[^\w.\- ()]/g, "_")
+    .slice(0, 180);
+}
+
+function guessExtFromMime(mime) {
+  const m = String(mime || "").toLowerCase();
+  if (m.includes("pdf")) return ".pdf";
+  if (m.includes("png")) return ".png";
+  if (m.includes("jpeg") || m.includes("jpg")) return ".jpg";
+  if (m.includes("webp")) return ".webp";
+  if (m.includes("msword")) return ".doc";
+  if (m.includes("officedocument.wordprocessingml")) return ".docx";
+  if (m.includes("officedocument.spreadsheetml")) return ".xlsx";
+  if (m.includes("officedocument.presentationml")) return ".pptx";
+  if (m.includes("plain")) return ".txt";
+  return "";
+}
+
+function getSubmissionBucket() {
+  return getUnitPlanBucket();
+}
+function getSubmissionRegion() {
+  return getUnitPlanRegion();
+}
+
+async function signSubmissionFileUrl({
+  bucket,
+  key,
+  fileName,
+  contentType,
+  disposition = "inline", // "inline" | "attachment"
+}) {
+  const s3 = getS3();
+
+  const safeName = sanitizeFilename(fileName || "submission");
+
+  const cd =
+    disposition === "attachment"
+      ? `attachment; filename="${safeName}"`
+      : `inline; filename="${safeName}"`;
+
+  const url = await getSignedUrl(
+    s3,
+    new GetObjectCommand({
+      Bucket: bucket,
+      Key: key,
+      ResponseContentType: contentType || "application/octet-stream",
+      ResponseContentDisposition: cd,
+    }),
+    { expiresIn: 60 * 10 }
+  );
+
+  return url;
+}
+
+async function loadTaskForSubmissionGateTx(db, tenantId, studentId, taskId) {
+  const r = await db.query(
+    `
+      WITH enrolled AS (
+        SELECT DISTINCT e.section_id
+        FROM enrollments e
+        WHERE e.tenant_id = $1::uuid
+          AND e.student_id = $2::uuid
+          AND COALESCE(e.status, 'ACTIVE') = 'ACTIVE'
+      )
+      SELECT
+        t.task_id,
+        t.section_id,
+        t.unit_id,
+        t.title,
+        t.due_at,
+        t.allow_dropbox_submission
+      FROM tasks t
+      JOIN enrolled en ON en.section_id = t.section_id
+      WHERE t.tenant_id = $1::uuid
+        AND t.task_id   = $3::uuid
+      LIMIT 1
+    `,
+    [tenantId, studentId, taskId]
+  );
+
+  return r.rows?.[0] || null;
+}
+
+async function loadSubmissionPayloadTx(db, tenantId, studentId, taskId) {
+  const bucket = getSubmissionBucket();
+  const region = getSubmissionRegion();
+
+  if (!bucket) {
+    return {
+      task_id: taskId,
+      student_id: studentId,
+      is_locked: false,
+      files: [],
+      zip_url: null,
+      debug: {
+        error:
+          "Missing S3 bucket. Set UNIT_PLAN_BUCKET (preferred) or AWS_AVATAR_BUCKET (fallback).",
+        region,
+      },
+    };
+  }
+
+  const ready = await ensureSubmissionsTableTx(db);
+  if (!ready) {
+    return {
+      task_id: taskId,
+      student_id: studentId,
+      is_locked: false,
+      files: [],
+      zip_url: null,
+      debug: {
+        error: "DB table task_submissions could not be created/verified.",
+      },
+    };
+  }
+
+  const r = await db.query(
+    `
+      SELECT
+        submission_id,
+        task_id,
+        student_id,
+        file_key,
+        file_name,
+        file_size,
+        content_type,
+        created_at,
+        is_locked
+      FROM task_submissions
+      WHERE tenant_id = $1::uuid
+        AND task_id   = $2::uuid
+        AND student_id= $3::uuid
+      ORDER BY created_at DESC
+      LIMIT 200
+    `,
+    [tenantId, taskId, studentId]
+  );
+
+  const rows = r.rows || [];
+
+  const files = [];
+  for (const row of rows) {
+    let viewUrl = null;
+    let downloadUrl = null;
+
+    try {
+      viewUrl = await signSubmissionFileUrl({
+        bucket,
+        key: row.file_key,
+        fileName: row.file_name,
+        contentType: row.content_type,
+        disposition: "inline",
+      });
+    } catch (e) {
+      console.warn("[student/submission] sign view url failed", {
+        submission_id: row.submission_id,
+        key: row.file_key,
+        err: e?.message,
+      });
+    }
+
+    try {
+      downloadUrl = await signSubmissionFileUrl({
+        bucket,
+        key: row.file_key,
+        fileName: row.file_name,
+        contentType: row.content_type,
+        disposition: "attachment",
+      });
+    } catch (e) {
+      console.warn("[student/submission] sign download url failed", {
+        submission_id: row.submission_id,
+        key: row.file_key,
+        err: e?.message,
+      });
+    }
+
+    files.push({
+      submission_id: row.submission_id,
+      file_key: row.file_key,
+      file_name: row.file_name,
+      file_size: row.file_size,
+      content_type: row.content_type,
+      submitted_at: row.created_at,
+      file_url: viewUrl,
+      url: viewUrl,
+      download_url: downloadUrl,
+    });
+  }
+
+  const latest = files[0] || null;
+
+  return {
+    task_id: taskId,
+    student_id: studentId,
+    submitted_at: latest?.submitted_at || null,
+    is_locked: !!rows?.[0]?.is_locked || false,
+    locked: !!rows?.[0]?.is_locked || false,
+    submissions_count: rows.length,
+    files,
+    zip_url: null,
+  };
 }
 
 /* =========================
@@ -1299,6 +1590,285 @@ router.get("/tasks/:taskId", requireStudent, async (req, res) => {
   }
 });
 
+/* =========================================================
+   ✅ STUDENT: TASK SUBMISSION (READ)
+   ========================================================= */
+router.get("/tasks/:taskId/submission", requireStudent, async (req, res) => {
+  const db = req.db;
+  if (!db?.query)
+    return res.status(500).json({ error: "DB not available on req.db" });
+
+  const { taskId } = req.params;
+
+  try {
+    const out = await withTx(db, async () => {
+      await ensureStudentContextTx(req);
+
+      const tenantId = req.user?.tenant_id;
+      const studentId = req.user?.student_id;
+
+      if (!tenantId || !studentId) return { __missing: true };
+
+      await setRlsTenantLocal(db, tenantId);
+
+      const gate = await loadTaskForSubmissionGateTx(
+        db,
+        tenantId,
+        studentId,
+        taskId
+      );
+
+      if (!gate) return { __notFound: true };
+
+      if (!gate.allow_dropbox_submission) {
+        return {
+          task_id: taskId,
+          student_id: studentId,
+          is_locked: false,
+          files: [],
+          zip_url: null,
+          note: "Dropbox disabled for this task.",
+        };
+      }
+
+      const payload = await loadSubmissionPayloadTx(
+        db,
+        tenantId,
+        studentId,
+        taskId
+      );
+
+      console.log("[student/submission] read ok", {
+        tenantId,
+        studentId,
+        taskId,
+        submissions_count: payload?.submissions_count || 0,
+      });
+
+      return payload;
+    });
+
+    if (out?.__missing) return missingCtx(res, req);
+
+    if (out?.__notFound) {
+      return res.status(404).json({
+        error: "Task not found (or not enrolled).",
+        debug: { task_id: taskId, auth: snapshotAuth(req) },
+      });
+    }
+
+    return res.json(out);
+  } catch (e) {
+    console.error("[student/submission] read error:", e);
+    return res.status(500).json({ error: "Failed to load submission" });
+  }
+});
+
+/* =========================================================
+   ✅ STUDENT: TASK SUBMISSION (UPLOAD)
+   ========================================================= */
+router.post(
+  "/tasks/:taskId/submission",
+  requireStudent,
+  upload.any(),
+  async (req, res) => {
+    const db = req.db;
+    if (!db?.query)
+      return res.status(500).json({ error: "DB not available on req.db" });
+
+    const { taskId } = req.params;
+
+    try {
+      const out = await withTx(db, async () => {
+        await ensureStudentContextTx(req);
+
+        const tenantId = req.user?.tenant_id;
+        const studentId = req.user?.student_id;
+        const userId = req.user?.user_id;
+
+        if (!tenantId || !studentId) return { __missing: true };
+
+        await setRlsTenantLocal(db, tenantId);
+
+        const gate = await loadTaskForSubmissionGateTx(
+          db,
+          tenantId,
+          studentId,
+          taskId
+        );
+
+        if (!gate) return { __notFound: true };
+
+        if (!gate.allow_dropbox_submission) {
+          return { __disabled: true };
+        }
+
+        const bucket = getSubmissionBucket();
+        const region = getSubmissionRegion();
+        if (!bucket)
+          return {
+            __cfgError:
+              "Missing S3 bucket. Set UNIT_PLAN_BUCKET (preferred) or AWS_AVATAR_BUCKET (fallback).",
+          };
+
+        const ready = await ensureSubmissionsTableTx(db);
+        if (!ready) {
+          return {
+            __cfgError:
+              "DB table task_submissions could not be created/verified. Check DB permissions.",
+          };
+        }
+
+        const incoming = [].concat(req.files || []).filter(Boolean);
+        const file = incoming[0] || null;
+
+        console.log("[student/submission] upload request", {
+          tenantId,
+          studentId,
+          userId,
+          taskId,
+          files_count: incoming.length,
+          first: file
+            ? {
+                originalname: file.originalname,
+                mimetype: file.mimetype,
+                size: file.size,
+                fieldname: file.fieldname,
+              }
+            : null,
+        });
+
+        if (!file) {
+          const err = new Error("No file uploaded. Choose one file.");
+          err.statusCode = 400;
+          throw err;
+        }
+
+        if (incoming.length > 1) {
+          console.warn(
+            "[student/submission] multiple files provided; using first ONLY",
+            {
+              count: incoming.length,
+              used: file.originalname,
+            }
+          );
+        }
+
+        const submissionId =
+          typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID()
+            : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
+        const safeName = sanitizeFilename(file.originalname);
+        const ext = safeName.includes(".")
+          ? ""
+          : guessExtFromMime(file.mimetype);
+        const finalName = safeName + ext;
+
+        const key = `task-submissions/${tenantId}/${taskId}/${studentId}/${submissionId}/${finalName}`;
+
+        const s3 = getS3();
+        await s3.send(
+          new PutObjectCommand({
+            Bucket: bucket,
+            Key: key,
+            Body: file.buffer,
+            ContentType: file.mimetype || "application/octet-stream",
+          })
+        );
+
+        await db.query(
+          `
+            INSERT INTO task_submissions (
+              submission_id,
+              tenant_id,
+              task_id,
+              student_id,
+              file_key,
+              file_name,
+              file_size,
+              content_type
+            )
+            VALUES (
+              $1::uuid,
+              $2::uuid,
+              $3::uuid,
+              $4::uuid,
+              $5::text,
+              $6::text,
+              $7::bigint,
+              $8::text
+            )
+          `,
+          [
+            submissionId,
+            tenantId,
+            taskId,
+            studentId,
+            key,
+            finalName,
+            typeof file.size === "number" ? file.size : null,
+            file.mimetype || null,
+          ]
+        );
+
+        console.log("[student/submission] upload stored", {
+          tenantId,
+          studentId,
+          taskId,
+          submissionId,
+          bucket,
+          region,
+          key,
+          file_name: finalName,
+          size: file.size,
+        });
+
+        const payload = await loadSubmissionPayloadTx(
+          db,
+          tenantId,
+          studentId,
+          taskId
+        );
+
+        return payload;
+      });
+
+      if (out?.__missing) return missingCtx(res, req);
+
+      if (out?.__notFound) {
+        return res.status(404).json({
+          error: "Task not found (or not enrolled).",
+          debug: { task_id: taskId, auth: snapshotAuth(req) },
+        });
+      }
+
+      if (out?.__disabled) {
+        return res.status(400).json({
+          error: "Dropbox is disabled for this task.",
+          debug: { task_id: taskId },
+        });
+      }
+
+      if (out?.__cfgError) {
+        return res.status(500).json({
+          error: out.__cfgError,
+          debug: {
+            hint: "Ensure UNIT_PLAN_BUCKET/UNIT_PLAN_REGION (preferred) or AWS_AVATAR_BUCKET/AWS_AVATAR_REGION (fallback) is set, and DB user can create/alter tables (or create task_submissions manually).",
+          },
+        });
+      }
+
+      return res.status(201).json(out);
+    } catch (e) {
+      console.error("[student/submission] upload error:", e);
+      return res.status(e.statusCode || 500).json({
+        error: e.message || "Failed to upload submission",
+      });
+    }
+  }
+);
+
 /* =========================
    ✅ STUDENT: EVENTS
    ========================= */
@@ -1344,6 +1914,7 @@ router.get("/events", requireStudent, async (req, res) => {
         SELECT
           e.event_id,
           e.title,
+          e.description,
           e.start_at,
           e.end_at,
           e.audience_type
@@ -1420,6 +1991,7 @@ router.get("/events", requireStudent, async (req, res) => {
         event_id: `EVT-${r.event_id}`,
         kind: "SCHOOL_EVENT",
         title: r.title,
+        description: r.description || "",
         audience_type: r.audience_type || "ALL_SCHOOL",
         color: "#2563eb",
         dateISO: isoDateOnly(r.start_at),
@@ -1505,78 +2077,94 @@ router.get("/dashboard", requireStudent, async (req, res) => {
         endISOZ,
       });
 
-      const [ev, tk] = await Promise.all([
-        db.query(
-          `
-            SELECT e.event_id, e.title, e.start_at, e.end_at, e.audience_type
-            FROM school_calendar_events e
-            WHERE e.tenant_id = $1
-              AND e.start_at <  $3::timestamptz
-              AND COALESCE(e.end_at, e.start_at) >= $2::timestamptz
-              AND (
-                e.audience_type = 'ALL_SCHOOL'
-                OR (
-                  e.audience_type = 'GUARDIANS_BY_YEAR_LEVEL'
-                  AND $4 <> ''
-                  AND EXISTS (
-                    SELECT 1
-                    FROM school_calendar_event_year_levels yl
-                    WHERE yl.event_id = e.event_id
-                      AND yl.tenant_id = e.tenant_id
-                      AND yl.year_level = $4
-                  )
-                )
+      const eventsSql = `
+        SELECT
+          e.event_id,
+          e.title,
+          e.description,
+          e.start_at,
+          e.end_at,
+          e.audience_type
+        FROM school_calendar_events e
+        WHERE e.tenant_id = $1
+          AND e.start_at <  $3::timestamptz
+          AND COALESCE(e.end_at, e.start_at) >= $2::timestamptz
+          AND (
+            e.audience_type = 'ALL_SCHOOL'
+            OR (
+              e.audience_type = 'GUARDIANS_BY_YEAR_LEVEL'
+              AND $4 <> ''
+              AND EXISTS (
+                SELECT 1
+                FROM school_calendar_event_year_levels yl
+                WHERE yl.event_id = e.event_id
+                  AND yl.tenant_id = e.tenant_id
+                  AND yl.year_level = $4
               )
-            ORDER BY e.start_at ASC
-          `,
-          [tenantId, startISOZ, endISOZ, String(yearLevel || "")]
-        ),
-        db.query(
-          `
-            WITH enrolled AS (
-              SELECT DISTINCT e.section_id
-              FROM enrollments e
-              WHERE e.tenant_id = $1
-                AND e.student_id = $2
-                AND COALESCE(e.status, 'ACTIVE') = 'ACTIVE'
             )
-            SELECT
-              t.task_id,
-              t.unit_id,
-              t.section_id,
-              t.title,
-              t.type,
-              t.due_at,
-              t.weight,
-              s.code AS section_code,
-              c.name AS class_name,
-              c.year_level,
-              sub.name AS subject_name
-            FROM tasks t
-            JOIN enrolled en
-              ON en.section_id = t.section_id
-            JOIN sections s
-              ON s.tenant_id = t.tenant_id
-             AND s.section_id = t.section_id
-            JOIN classes c
-              ON c.tenant_id = s.tenant_id
-             AND c.class_id = s.class_id
-            LEFT JOIN subjects sub
-              ON sub.tenant_id = c.tenant_id
-             AND sub.subject_id = c.subject_id
-            WHERE t.tenant_id = $1
-              AND t.due_at >= $3::timestamp
-              AND t.due_at <  $4::timestamp
-            ORDER BY t.due_at ASC NULLS LAST, t.created_at DESC NULLS LAST
-          `,
-          [tenantId, studentId, startTS, endTS]
-        ),
+          )
+        ORDER BY e.start_at ASC
+      `;
+
+      const tasksSql = `
+        WITH enrolled AS (
+          SELECT DISTINCT e.section_id
+          FROM enrollments e
+          WHERE e.tenant_id = $1
+            AND e.student_id = $2
+            AND COALESCE(e.status, 'ACTIVE') = 'ACTIVE'
+        )
+        SELECT
+          t.task_id,
+          t.unit_id,
+          t.section_id,
+          t.title,
+          t.type,
+          t.due_at,
+          t.weight,
+          s.code AS section_code,
+          c.name AS class_name,
+          c.year_level,
+          sub.name AS subject_name
+        FROM tasks t
+        JOIN enrolled en
+          ON en.section_id = t.section_id
+        JOIN sections s
+          ON s.tenant_id = t.tenant_id
+         AND s.section_id = t.section_id
+        JOIN classes c
+          ON c.tenant_id = s.tenant_id
+         AND c.class_id = s.class_id
+        LEFT JOIN subjects sub
+          ON sub.tenant_id = c.tenant_id
+         AND sub.subject_id = c.subject_id
+        WHERE t.tenant_id = $1
+          AND t.due_at >= $3::timestamp
+          AND t.due_at <  $4::timestamp
+        ORDER BY t.due_at ASC NULLS LAST, t.created_at DESC NULLS LAST
+      `;
+
+      const [ev, tk] = await Promise.all([
+        db.query(eventsSql, [
+          tenantId,
+          startISOZ,
+          endISOZ,
+          String(yearLevel || ""),
+        ]),
+        db.query(tasksSql, [tenantId, studentId, startTS, endTS]),
       ]);
+
+      const normalizeDesc = (v) => {
+        if (v == null) return "";
+        const s = String(v);
+        return s.replace(/\s+/g, " ").trim();
+      };
 
       const schoolEvents = (ev.rows || []).map((r) => ({
         event_id: `EVT-${r.event_id}`,
         kind: "SCHOOL_EVENT",
         title: r.title,
+        description: normalizeDesc(r.description),
         audience_type: r.audience_type || "ALL_SCHOOL",
         color: "#2563eb",
         dateISO: isoDateOnly(r.start_at),
@@ -1673,12 +2261,22 @@ async function handleSectionUnitPlan(req, res) {
           if (found?.error || found?.notFound) {
             pdf = null;
           } else if (found?.bucket && found?.key) {
-            const url = await signPdfUrl({
+            const viewUrl = await signPdfUrl({
               bucket: found.bucket,
               key: found.key,
+              fileName: "unit-plan.pdf",
+              disposition: "inline",
             });
+            const downloadUrl = await signPdfUrl({
+              bucket: found.bucket,
+              key: found.key,
+              fileName: "unit-plan.pdf",
+              disposition: "attachment",
+            });
+
             pdf = {
-              url,
+              url: viewUrl,
+              download_url: downloadUrl,
               key: found.key,
               last_modified: found.last_modified || null,
               size: found.size || null,
@@ -1801,13 +2399,25 @@ async function handleUnitPlanPdf(req, res) {
       if (found?.error) return { __cfgError: found.error };
       if (found?.notFound) return { __notFound: true };
 
-      const url = await signPdfUrl({ bucket: found.bucket, key: found.key });
+      const viewUrl = await signPdfUrl({
+        bucket: found.bucket,
+        key: found.key,
+        fileName: "unit-plan.pdf",
+        disposition: "inline",
+      });
+      const downloadUrl = await signPdfUrl({
+        bucket: found.bucket,
+        key: found.key,
+        fileName: "unit-plan.pdf",
+        disposition: "attachment",
+      });
 
       return {
         unit_id: unitId,
         section_id: rel.section_id,
         pdf: {
-          url,
+          url: viewUrl,
+          download_url: downloadUrl,
           key: found.key,
           last_modified: found.last_modified || null,
           size: found.size || null,
@@ -1829,7 +2439,7 @@ async function handleUnitPlanPdf(req, res) {
       return res.status(500).json({
         error: out.__cfgError,
         debug: {
-          hint: "Set UNIT_PLAN_BUCKET + UNIT_PLAN_REGION to the same bucket/region used by teacher PDFs (teacher writes to AWS_AVATAR_BUCKET/AWS_AVATAR_REGION).",
+          hint: "Set UNIT_PLAN_BUCKET + UNIT_PLAN_REGION (preferred) to the same bucket/region used by teacher PDFs. AWS_AVATAR_* still works as fallback.",
         },
       });
     }
@@ -1890,7 +2500,6 @@ router.get(
 
 /* =========================
    ✅ STUDENT: UNIT READ (WITH FULL CATALOG TEXT)
-   This is the route your StudentTaskReadPage calls:
    GET /student/units/:unitId
    ========================= */
 
@@ -1919,10 +2528,8 @@ router.get("/units/:unitId", requireStudent, async (req, res) => {
 
       if (!tenantId || !studentId) return { __missing: true };
 
-      // Student tenant for security checks
       await setRlsTenantLocal(db, tenantId);
 
-      // ✅ SECURITY GATE: must be enrolled in the section that owns this unit
       const unitRes = await db.query(
         `
           SELECT
@@ -1952,7 +2559,6 @@ router.get("/units/:unitId", requireStudent, async (req, res) => {
 
       const unit = unitRes.rows[0];
 
-      // ✅ Pull curriculum + subject context for this unit (so view returns the right AO text)
       const ctx = await loadUnitCatalogContextTx(db, tenantId, unitId);
 
       console.log("[student] unit catalog ctx", {
@@ -1974,7 +2580,6 @@ router.get("/units/:unitId", requireStudent, async (req, res) => {
       const subjectCode = String(ctx?.subject_code || "").trim();
       const subjectName = String(ctx?.subject_name || "").trim();
 
-      // ✅ Standards + Strands text from v_admin_catalog_standards_strands (SUPERADMIN view)
       const standards = await loadCatalogTextForUnitStandardsTx(db, {
         tenantId,
         unitId,

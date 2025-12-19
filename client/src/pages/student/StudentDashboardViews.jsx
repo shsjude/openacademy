@@ -421,6 +421,7 @@ export function StudentCalendarCard({
   dueDaySet,
   pad2,
   openTask,
+  openSchoolEvent, // ✅ NEW
 }) {
   return (
     <Paper elevation={0} sx={CARD_SX}>
@@ -499,6 +500,7 @@ export function StudentCalendarCard({
               {(todaysEvents || []).slice(0, 4).map((evt, i) => {
                 const isTask =
                   evt?.kind === "TASK" || !!evt?.task || !!evt?.task_id;
+
                 const bg = isTask
                   ? `${evt?.color || evt?.task?.color || "#94a3b8"}22`
                   : evt?.audience_type === "ALL_SCHOOL"
@@ -511,25 +513,45 @@ export function StudentCalendarCard({
                   evt?.task?.task_id ||
                   `${dateISO}-${i}`;
 
+                const canOpen = isTask
+                  ? typeof openTask === "function"
+                  : typeof openSchoolEvent === "function";
+
                 return (
                   <Box
                     key={key}
                     onClick={(e) => {
                       e.preventDefault?.();
                       e.stopPropagation?.();
-                      if (!isTask) return;
-                      if (typeof openTask === "function")
-                        openTask(evt?.task || evt, "calendar-pill");
+
+                      if (isTask) {
+                        if (typeof openTask === "function") {
+                          openTask(evt?.task || evt, "calendar-pill");
+                        }
+                        return;
+                      }
+
+                      if (typeof openSchoolEvent === "function") {
+                        openSchoolEvent(evt, "calendar-school-event");
+                      }
                     }}
-                    role={isTask ? "button" : undefined}
-                    tabIndex={isTask ? 0 : -1}
+                    role={canOpen ? "button" : undefined}
+                    tabIndex={canOpen ? 0 : -1}
                     onKeyDown={(e) => {
-                      if (!isTask) return;
+                      if (!canOpen) return;
                       if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
                         e.stopPropagation?.();
-                        if (typeof openTask === "function")
-                          openTask(evt?.task || evt, "calendar-pill-key");
+
+                        if (isTask) {
+                          if (typeof openTask === "function") {
+                            openTask(evt?.task || evt, "calendar-pill-key");
+                          }
+                        } else {
+                          if (typeof openSchoolEvent === "function") {
+                            openSchoolEvent(evt, "calendar-school-event-key");
+                          }
+                        }
                       }
                     }}
                     sx={{
@@ -542,14 +564,16 @@ export function StudentCalendarCard({
                       whiteSpace: "nowrap",
                       overflow: "hidden",
                       textOverflow: "ellipsis",
-                      cursor: isTask ? "pointer" : "default",
+                      cursor: canOpen ? "pointer" : "default",
                       transition: "filter 120ms ease",
-                      "&:hover": isTask
+                      "&:hover": canOpen
                         ? { filter: "brightness(0.985)" }
                         : undefined,
                     }}
                     title={
-                      isTask ? "Task (click to open)" : evt?.title || "Event"
+                      isTask
+                        ? "Task (click to open)"
+                        : "School event (click to view details)"
                     }
                   >
                     {evt?.title || "Event"}
