@@ -1,13 +1,246 @@
-body {
-  margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
-    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
-    sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+/* client/src/index.css */
+
+/* =========================================================
+   Global Design Tokens (light theme)
+   (KEEP your original colors)
+   ========================================================= */
+:root {
+  /* Modern, fast system font stack */
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, "Noto Sans", "Apple Color Emoji", "Segoe UI Emoji";
+
+  /* Optional: mono stack for code */
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    "Liberation Mono", "Courier New", monospace;
+
+  /* Core colors (KEEP) */
+  --bg: #f8fafc;            /* slate-50 */
+  --surface: #ffffff;       /* white */
+  --surface-2: #f1f5f9;     /* slate-100 */
+  --text: #0f172a;          /* slate-900 */
+  --muted: #475569;         /* slate-600 */
+  --border: rgba(15, 23, 42, 0.12);
+
+  /* Focus ring (KEEP but polish usage) */
+  --focus: rgba(59, 130, 246, 0.35);
+
+  /* Radius scale */
+  --r-sm: 10px;
+  --r-md: 14px;
+  --r-lg: 18px;
+  --r-xl: 22px;
+
+  /* Subtle shadows (slightly more premium but still safe) */
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 12px 30px rgba(15, 23, 42, 0.10);
+  --shadow-lg: 0 18px 48px rgba(15, 23, 42, 0.14);
+
+  /* Typography tuning */
+  --letter-tight: -0.02em;
+  --letter-tighter: -0.03em;
+
+  /* ✅ Readability: global “de-heaviness” */
+  --fw-base: 450;     /* normal body */
+  --fw-semi: 650;     /* labels / captions */
+  --fw-strong: 720;   /* headings */
 }
 
-code {
-  font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
-    monospace;
+/* =========================================================
+   Base layout + smoothing
+   ========================================================= */
+
+/* Ensure full-height layout + stable scrolling */
+html,
+body,
+#root {
+  height: 100%;
+}
+
+html {
+  /* keeps font sizing consistent */
+  text-size-adjust: 100%;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* High-quality rendering */
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  color: var(--text);
+  background: var(--bg);
+
+  /* ✅ Global readability: lighter default weight */
+  font-weight: var(--fw-base);
+
+  /* crisp text */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: geometricPrecision;
+
+  /* Avoid mobile overscroll bounce glitches inside modal */
+  overscroll-behavior: none;
+}
+
+/* Premium selection (uses your primary blue tint, no palette change) */
+::selection {
+  background: rgba(37, 99, 235, 0.18);
+}
+
+/* Box model */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* Cleaner defaults */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p {
+  margin: 0;
+}
+
+/* Links */
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* =========================================================
+   ✅ HARD OVERRIDES (global)
+   These are intentionally strong to override any stray boldness
+   without changing layout/features.
+   ========================================================= */
+
+/* Default all text to a calmer weight */
+html body,
+#root,
+button,
+input,
+textarea,
+select,
+label,
+span,
+div,
+p {
+  font-weight: var(--fw-base) !important;
+}
+
+/* Headings still strong but not “ink-heavy” */
+h1,
+h2,
+h3 {
+  font-weight: var(--fw-strong) !important;
+  letter-spacing: -0.02em;
+  line-height: 1.18;
+}
+h4,
+h5,
+h6 {
+  font-weight: var(--fw-semi) !important;
+  letter-spacing: -0.015em;
+  line-height: 1.22;
+}
+
+/* Make headings look “product-grade” even outside MUI */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  letter-spacing: -0.02em;
+}
+
+/* Better code */
+code,
+pre,
+kbd,
+samp {
+  font-family: var(--font-mono);
+  font-weight: var(--fw-base) !important;
+}
+
+/* Nicer <pre> blocks if they appear anywhere */
+pre {
+  background: rgba(15, 23, 42, 0.035);
+  border: 1px solid rgba(15, 23, 42, 0.10);
+  border-radius: var(--r-lg);
+  padding: 12px 14px;
+  overflow: auto;
+}
+
+/* =========================================================
+   Accessibility / focus
+   ========================================================= */
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+
+/* Remove ugly tap highlight */
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Respect reduced motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    scroll-behavior: auto !important;
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* =========================================================
+   PDF / Modal UX hardening
+   ========================================================= */
+
+/* Prevent canvas selecting / dragging artifacts */
+canvas {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* =========================================================
+   Optional global scrollbar polish (safe)
+   ========================================================= */
+@media (pointer: fine) {
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: rgba(15, 23, 42, 0.18);
+    border-radius: 999px;
+    border: 2px solid rgba(248, 250, 252, 1);
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(15, 23, 42, 0.28);
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+/* =========================================================
+   Print sanity
+   ========================================================= */
+@media print {
+  body {
+    background: #fff;
+  }
 }

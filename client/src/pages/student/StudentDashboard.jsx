@@ -1,7 +1,7 @@
 // C:\Users\otunb\openacademy\client\src\pages\student\StudentDashboard.jsx
 import React from "react";
 import { useAuth } from "react-oidc-context";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 
 import {
   Box,
@@ -333,6 +333,7 @@ function getEventWhenLine(evt) {
 export default function StudentDashboard() {
   const auth = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const token = getBearerToken(auth);
 
@@ -436,6 +437,12 @@ export default function StudentDashboard() {
   const [activeView, setActiveView] = React.useState("dashboard"); // dashboard | class | timetable
   const [selectedClassId, setSelectedClassId] = React.useState(null);
   const [selectedSection, setSelectedSection] = React.useState(null);
+
+  /**
+   * ✅ Forces the class workspace to "go home" (overview) every time a class is picked
+   * by remounting StudentClassWorkspace via a changing key.
+   */
+  const [classWorkspaceNonce, setClassWorkspaceNonce] = React.useState(0);
 
   // Block times
   const [blockTimes] = React.useState(() => {
@@ -572,11 +579,35 @@ export default function StudentDashboard() {
     return s;
   }, [normalizedTasks]);
 
+  // ✅ Split month tasks into Upcoming vs Past (date-only)
+  const todayISO = React.useMemo(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  }, []);
+
   const upcomingTasks = React.useMemo(() => {
     const list = [...normalizedTasks];
     list.sort((a, b) => safeDateMs(a._due) - safeDateMs(b._due));
-    return list.slice(0, 10);
-  }, [normalizedTasks]);
+    // upcoming = due today or in future, OR missing due
+    const upcoming = list.filter((t) => {
+      const due = t?._due || "";
+      if (!due) return true;
+      return due >= todayISO;
+    });
+    return upcoming.slice(0, 10);
+  }, [normalizedTasks, todayISO]);
+
+  const pastTasks = React.useMemo(() => {
+    const list = [...normalizedTasks];
+    // past = due strictly before today
+    const past = list.filter((t) => {
+      const due = t?._due || "";
+      if (!due) return false;
+      return due < todayISO;
+    });
+    past.sort((a, b) => safeDateMs(b._due) - safeDateMs(a._due)); // most recent past first
+    return past.slice(0, 10);
+  }, [normalizedTasks, todayISO]);
 
   const formattedMonthTitle = React.useMemo(() => {
     const d = new Date(year, monthIndex0, 1);
@@ -1065,6 +1096,41 @@ export default function StudentDashboard() {
     };
   }, []);
 
+  /**
+   * ✅ If StudentSidebar navigates here from another page (or passes opts),
+   * automatically open the class and force the class overview home.
+   *
+   * We support BOTH shapes:
+   * - location.state.openSectionId
+   * - location.state.sectionId
+   */
+  React.useEffect(() => {
+    const st = location?.state || null;
+    const openId =
+      st?.openSectionId || st?.sectionId || st?.selectedSectionId || null;
+
+    if (openId) {
+      console.log("[StudentDashboard] navigation state open class detected", {
+        openId,
+        state: st,
+      });
+
+      setSelectedClassId(openId);
+      setSelectedSection(openId);
+      setActiveView("class");
+      setClassWorkspaceNonce((n) => n + 1);
+
+      // Clear state so refresh/back doesn't re-trigger it
+      try {
+        navigate(location.pathname + (location.search || ""), {
+          replace: true,
+          state: {},
+        });
+      } catch (_) {}
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location?.state]);
+
   // ✅ CLICK HANDLING (go to task page)
   const openTask = React.useCallback(
     (taskLike, source = "unknown") => {
@@ -1145,7 +1211,7 @@ export default function StudentDashboard() {
       (t) => String(t?.section_id || "") === String(sid)
     );
     filtered.sort((a, b) => safeDateMs(a?._due) - safeDateMs(b?._due));
-    return filtered.slice(0, 30);
+    return filtered.slice(0, 60);
   }, [normalizedTasks, selectedSection, selectedClassId]);
 
   const classUnits = React.useMemo(() => {
@@ -1213,9 +1279,13 @@ export default function StudentDashboard() {
         source,
         sectionId,
       });
+
       setSelectedClassId(sectionId);
       setSelectedSection(sectionId);
       setActiveView("class");
+
+      // ✅ Force class workspace to "Overview home"
+      setClassWorkspaceNonce((n) => n + 1);
     },
     []
   );
@@ -1272,24 +1342,31 @@ export default function StudentDashboard() {
           classes={classes}
           classesLoading={classesLoading}
           classesError={classesError}
-          onSelectClass={(sectionId) => {
+          onSelectClass={(sectionId, opts) => {
             console.log("[StudentDashboard] sidebar class select", {
               sectionId,
+              opts,
             });
+
+            // Always open class view
             setSelectedClassId(sectionId);
             setSelectedSection(sectionId);
             setActiveView("class");
+
+            // ✅ Always force "Overview home" when selecting from sidebar
+            setClassWorkspaceNonce((n) => n + 1);
           }}
           mobileOpen={mobileOpen}
           onCloseMobile={() => setMobileOpen(false)}
         />
 
-        <Box
-          sx={{ flex: 1, px: { xs: 2, md: 4 }, pt: { xs: 2, md: 3 }, pb: 4 }}
-        >
+        <Box sx={{ flex: 1, px: { xs: 2, md: 4 }, pt: { xs: 2, md: 3 }, pb: 4 }}>
           <Box sx={{ maxWidth: 1320, mx: "auto" }}>
             {activeView === "class" && (selectedSection || selectedClassId) ? (
               <StudentClassWorkspace
+                key={`class-workspace-${
+                  selectedSection || selectedClassId
+                }-${classWorkspaceNonce}`}
                 sectionId={selectedSection || selectedClassId}
                 classObj={selectedClassObj}
                 tasks={classTasks}
@@ -1512,10 +1589,108 @@ export default function StudentDashboard() {
                     />
 
                     <Stack spacing={3}>
-                      <StudentTasksCard
-                        tasks={upcomingTasks}
-                        onOpenTask={openTask}
-                      />
+                      <StudentTasksCard tasks={upcomingTasks} onOpenTask={openTask} />
+
+                      {/* ✅ Past Tasks (deadline passed) */}
+                      <Paper
+                        elevation={0}
+                        sx={{
+                          p: 2.75,
+                          borderRadius: 3,
+                          backgroundColor: "#fff",
+                          border: "1px solid rgba(226,232,240,0.92)",
+                          boxShadow: "0 18px 50px rgba(15,23,42,0.06)",
+                        }}
+                      >
+                        <Stack
+                          direction="row"
+                          justifyContent="space-between"
+                          alignItems="center"
+                          sx={{ mb: 1.25 }}
+                        >
+                          <Typography
+                            variant="h6"
+                            sx={{ fontWeight: 950, letterSpacing: "-0.02em" }}
+                          >
+                            Past Tasks (overdue)
+                          </Typography>
+
+                          <Chip
+                            size="small"
+                            label={`${pastTasks.length} item${
+                              pastTasks.length === 1 ? "" : "s"
+                            }`}
+                            variant="outlined"
+                            sx={{
+                              borderRadius: 999,
+                              fontSize: 11,
+                              fontWeight: 900,
+                              borderColor: "rgba(239,68,68,0.45)",
+                            }}
+                          />
+                        </Stack>
+
+                        <Divider sx={{ mb: 1.75 }} />
+
+                        {pastTasks.length === 0 ? (
+                          <Typography
+                            variant="body2"
+                            sx={{ color: "text.secondary", fontSize: 13.5 }}
+                          >
+                            No overdue tasks found.
+                          </Typography>
+                        ) : (
+                          <Stack spacing={1.15}>
+                            {pastTasks.map((t) => (
+                              <Paper
+                                key={t._task_id}
+                                elevation={0}
+                                sx={{
+                                  p: 1.6,
+                                  borderRadius: 2.5,
+                                  display: "flex",
+                                  justifyContent: "space-between",
+                                  alignItems: "center",
+                                  borderLeft: `5px solid rgba(239,68,68,0.9)`,
+                                  background: "linear-gradient(135deg,#ffffff,#fff7f7)",
+                                  boxShadow: "0 10px 25px rgba(15,23,42,0.06)",
+                                }}
+                              >
+                                <Box sx={{ minWidth: 0 }}>
+                                  <Typography
+                                    sx={{ fontWeight: 950, fontSize: 14.25 }}
+                                    noWrap
+                                  >
+                                    {t._title}
+                                  </Typography>
+                                  <Typography
+                                    sx={{ fontSize: 12.5, color: "text.secondary" }}
+                                    noWrap
+                                  >
+                                    {t._type ? `${t._type} • ` : ""}Due:{" "}
+                                    {t._due || "—"}
+                                  </Typography>
+                                </Box>
+
+                                <Button
+                                  size="small"
+                                  variant="text"
+                                  onClick={() => openTask(t, "past-tasks-list")}
+                                  sx={{
+                                    textTransform: "none",
+                                    fontSize: 12.5,
+                                    fontWeight: 950,
+                                    borderRadius: 999,
+                                  }}
+                                >
+                                  View
+                                </Button>
+                              </Paper>
+                            ))}
+                          </Stack>
+                        )}
+                      </Paper>
+
                       <StudentTimetableCard
                         timetableItems={timetableItems}
                         onOpenTimetable={() => {

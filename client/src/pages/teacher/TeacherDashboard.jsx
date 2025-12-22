@@ -14,6 +14,7 @@ import {
   Divider,
   IconButton,
   Stack,
+  Paper,
 } from "@mui/material";
 import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
 import CloseIcon from "@mui/icons-material/Close";
@@ -416,7 +417,7 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
     [navigate, selectedClassId]
   );
 
-  // ===================== UNITS DATA =====================
+  // ===================== UNITS DATA (SELECTED CLASS ONLY) =====================
   const [units, setUnits] = useState([]);
   const [unitsLoading, setUnitsLoading] = useState(false);
   const [unitsError, setUnitsError] = useState("");
@@ -447,10 +448,10 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
     [authHeaders]
   );
 
-  // ===================== TASKS (REAL from DB) =====================
-  const [tasks, setTasks] = useState([]);
-  const [tasksLoading, setTasksLoading] = useState(false);
-  const [tasksError, setTasksError] = useState("");
+  // ===================== TASKS (SELECTED CLASS ONLY - for Class Overview) =====================
+  const [classTasks, setClassTasks] = useState([]);
+  const [classTasksLoading, setClassTasksLoading] = useState(false);
+  const [classTasksError, setClassTasksError] = useState("");
 
   const fetchTasksForUnits = useCallback(
     async (unitList) => {
@@ -464,10 +465,10 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
 
       // no units => no tasks
       if (unitIds.length === 0) {
-        console.log("[TASKS] No units found => clearing tasks");
-        setTasks([]);
-        setTasksError("");
-        setTasksLoading(false);
+        console.log("[CLASS_TASKS] No units found => clearing classTasks");
+        setClassTasks([]);
+        setClassTasksError("");
+        setClassTasksLoading(false);
         return;
       }
 
@@ -475,16 +476,19 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
       const controller = new AbortController();
 
       console.groupCollapsed(
-        `[TASKS][${requestId}] Fetching tasks for units (${unitIds.length})`
+        `[CLASS_TASKS][${requestId}] Fetching tasks for units (${unitIds.length})`
       );
-      console.log("[TASKS] unitIds:", unitIds);
-      console.log("[TASKS] API_BASE:", API_BASE);
-      console.log("[TASKS] authHeaders present:", !!authHeaders?.Authorization);
+      console.log("[CLASS_TASKS] unitIds:", unitIds);
+      console.log("[CLASS_TASKS] API_BASE:", API_BASE);
+      console.log(
+        "[CLASS_TASKS] authHeaders present:",
+        !!authHeaders?.Authorization
+      );
       console.groupEnd();
 
       try {
-        setTasksLoading(true);
-        setTasksError("");
+        setClassTasksLoading(true);
+        setClassTasksError("");
 
         const settled = await Promise.allSettled(
           unitIds.map(async (unitId) => {
@@ -492,7 +496,7 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
               unitId
             )}/tasks`;
 
-            console.log(`[TASKS][${requestId}] GET`, url);
+            console.log(`[CLASS_TASKS][${requestId}] GET`, url);
 
             const res = await fetch(url, {
               headers: authHeaders,
@@ -502,10 +506,9 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
             const text = await res.text();
             const data = safeJsonParse(text);
 
-            // Always log server reply for debugging
             if (!res.ok) {
               console.error(
-                `[TASKS][${requestId}] ❌ ${res.status} for unit ${unitId}`,
+                `[CLASS_TASKS][${requestId}] ❌ ${res.status} for unit ${unitId}`,
                 {
                   url,
                   status: res.status,
@@ -518,7 +521,6 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
                 }
               );
 
-              // throw so this unit becomes "rejected" in allSettled
               const msg =
                 data?.error ||
                 (typeof data?.raw === "string" ? data.raw : null) ||
@@ -529,11 +531,10 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
             const unitTasks = Array.isArray(data?.tasks) ? data.tasks : [];
 
             console.log(
-              `[TASKS][${requestId}] ✅ unit ${unitId} tasks:`,
+              `[CLASS_TASKS][${requestId}] ✅ unit ${unitId} tasks:`,
               unitTasks.length
             );
 
-            // normalize + attach color for UI
             return unitTasks.map((t) => ({
               ...t,
               color: taskColor(t),
@@ -570,27 +571,27 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
           return aMs - bMs;
         });
 
-        console.groupCollapsed(`[TASKS][${requestId}] Summary`);
+        console.groupCollapsed(`[CLASS_TASKS][${requestId}] Summary`);
         console.log("success task rows:", deduped.length);
         console.log("failed unit calls:", failures.length);
         if (failures.length) console.log("failures:", failures);
         console.groupEnd();
 
-        setTasks(deduped);
+        setClassTasks(deduped);
 
         // show a friendly error only if EVERYTHING failed
         if (failures.length && deduped.length === 0) {
-          setTasksError(failures[0] || "Failed to load tasks");
+          setClassTasksError(failures[0] || "Failed to load tasks");
         } else {
-          setTasksError("");
+          setClassTasksError("");
         }
       } catch (err) {
         if (err?.name === "AbortError") return;
-        console.error("[TASKS] Failed to load tasks (top-level):", err);
-        setTasksError(err?.message || "Failed to load tasks");
-        setTasks([]);
+        console.error("[CLASS_TASKS] Failed to load tasks (top-level):", err);
+        setClassTasksError(err?.message || "Failed to load tasks");
+        setClassTasks([]);
       } finally {
-        setTasksLoading(false);
+        setClassTasksLoading(false);
       }
 
       return () => controller.abort();
@@ -603,26 +604,233 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
     if (!authHeaders) return;
 
     if (!selectedClassId) {
-      setTasks([]);
-      setTasksError("");
-      setTasksLoading(false);
+      setClassTasks([]);
+      setClassTasksError("");
+      setClassTasksLoading(false);
       return;
     }
 
     fetchTasksForUnits(units);
   }, [authHeaders, selectedClassId, units, fetchTasksForUnits]);
 
-  const upcomingCount = tasks.length;
+  // ===================== TASKS (ALL CLASSES - for DASHBOARD CALENDAR + UPCOMING/PAST) =====================
+  const [dashboardTasks, setDashboardTasks] = useState([]);
+  const [dashboardTasksLoading, setDashboardTasksLoading] = useState(false);
+  const [dashboardTasksError, setDashboardTasksError] = useState("");
+
+  // fetch units for a section WITHOUT touching selected-class units state
+  const fetchUnitsRaw = useCallback(
+    async (sectionId, signal) => {
+      const url = `${API_BASE}/teacher/classes/${encodeURIComponent(
+        sectionId
+      )}/units`;
+      const res = await fetch(url, { headers: authHeaders, signal });
+      const text = await res.text();
+      const data = safeJsonParse(text);
+
+      if (!res.ok) {
+        const msg =
+          data?.error ||
+          (typeof data?.raw === "string" ? data.raw : null) ||
+          `Failed to load units (${res.status})`;
+        throw new Error(msg);
+      }
+
+      return Array.isArray(data?.units) ? data.units : [];
+    },
+    [authHeaders]
+  );
+
+  const fetchTasksForUnitIdsRaw = useCallback(
+    async (unitIds, signal, requestId = "DASH") => {
+      const ids = Array.isArray(unitIds)
+        ? unitIds.map(String).filter(Boolean)
+        : [];
+
+      if (ids.length === 0) return { tasks: [], failures: [] };
+
+      const settled = await Promise.allSettled(
+        ids.map(async (unitId) => {
+          const url = `${API_BASE}/teacher/units/${encodeURIComponent(
+            unitId
+          )}/tasks`;
+
+          const res = await fetch(url, { headers: authHeaders, signal });
+          const text = await res.text();
+          const data = safeJsonParse(text);
+
+          if (!res.ok) {
+            console.error(
+              `[DASH_TASKS][${requestId}] ❌ ${res.status} for unit ${unitId}`,
+              {
+                url,
+                status: res.status,
+                statusText: res.statusText,
+                bodyPreview:
+                  typeof text === "string" ? text.slice(0, 500) : "(no text)",
+                parsed: data,
+              }
+            );
+            const msg =
+              data?.error ||
+              (typeof data?.raw === "string" ? data.raw : null) ||
+              `Failed to load tasks for unit ${unitId} (${res.status})`;
+            throw new Error(msg);
+          }
+
+          const unitTasks = Array.isArray(data?.tasks) ? data.tasks : [];
+          return unitTasks.map((t) => ({ ...t, color: taskColor(t) }));
+        })
+      );
+
+      const failures = settled
+        .filter((r) => r.status === "rejected")
+        .map((r) => r.reason?.message || String(r.reason));
+
+      const successes = settled
+        .filter((r) => r.status === "fulfilled")
+        .flatMap((r) => (Array.isArray(r.value) ? r.value : []));
+
+      return { tasks: successes, failures };
+    },
+    [authHeaders]
+  );
+
+  const fetchDashboardTasksForAllClasses = useCallback(async () => {
+    if (!authHeaders) return;
+
+    const classList = Array.isArray(classes) ? classes : [];
+    const sectionIds = classList
+      .map((c) => c?.section_id || c?.id || c?.sectionId)
+      .filter(Boolean)
+      .map(String);
+
+    // no classes => empty dashboard tasks
+    if (sectionIds.length === 0) {
+      setDashboardTasks([]);
+      setDashboardTasksError("");
+      setDashboardTasksLoading(false);
+      return;
+    }
+
+    const requestId = `${Date.now()}_${Math.random().toString(16).slice(2)}`;
+    const controller = new AbortController();
+
+    console.groupCollapsed(
+      `[DASH_TASKS][${requestId}] Fetching tasks for ALL classes (${sectionIds.length})`
+    );
+    console.log("[DASH_TASKS] sectionIds:", sectionIds);
+    console.groupEnd();
+
+    try {
+      setDashboardTasksLoading(true);
+      setDashboardTasksError("");
+
+      // 1) Fetch all units for all classes (in parallel, settle)
+      const unitsSettled = await Promise.allSettled(
+        sectionIds.map(async (sid) => {
+          const units = await fetchUnitsRaw(sid, controller.signal);
+          return { sectionId: sid, units };
+        })
+      );
+
+      const unitFailures = unitsSettled
+        .filter((r) => r.status === "rejected")
+        .map((r) => r.reason?.message || String(r.reason));
+
+      const unitsByClass = unitsSettled
+        .filter((r) => r.status === "fulfilled")
+        .map((r) => r.value);
+
+      // collect unitIds
+      const unitIds = unitsByClass
+        .flatMap((x) => (Array.isArray(x?.units) ? x.units : []))
+        .map((u) => u?.unit_id)
+        .filter(Boolean)
+        .map(String);
+
+      // de-dupe unitIds
+      const unitIdSet = new Set(unitIds);
+      const dedupUnitIds = Array.from(unitIdSet);
+
+      console.groupCollapsed(`[DASH_TASKS][${requestId}] Units Summary`);
+      console.log("classes units fetched:", unitsByClass.length);
+      console.log("unitIds (deduped):", dedupUnitIds.length);
+      if (unitFailures.length) console.log("unitFailures:", unitFailures);
+      console.groupEnd();
+
+      // 2) Fetch tasks for all unitIds (parallel, settle)
+      const { tasks: rawTasks, failures: taskFailures } =
+        await fetchTasksForUnitIdsRaw(
+          dedupUnitIds,
+          controller.signal,
+          requestId
+        );
+
+      // 3) De-dupe tasks by task_id and sort
+      const seen = new Set();
+      const deduped = [];
+      for (const t of rawTasks) {
+        const key = getTaskId(t) ? String(getTaskId(t)) : JSON.stringify(t);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        deduped.push(t);
+      }
+
+      deduped.sort((a, b) => {
+        const aMs = a?.due_at
+          ? new Date(a.due_at).getTime()
+          : Number.POSITIVE_INFINITY;
+        const bMs = b?.due_at
+          ? new Date(b.due_at).getTime()
+          : Number.POSITIVE_INFINITY;
+        return aMs - bMs;
+      });
+
+      console.groupCollapsed(`[DASH_TASKS][${requestId}] Final Summary`);
+      console.log("dashboard tasks:", deduped.length);
+      console.log("taskFailures:", taskFailures.length);
+      console.groupEnd();
+
+      setDashboardTasks(deduped);
+
+      // Only show a friendly error if EVERYTHING failed
+      if (deduped.length === 0 && (unitFailures.length || taskFailures.length)) {
+        setDashboardTasksError(
+          unitFailures[0] || taskFailures[0] || "Failed to load dashboard tasks"
+        );
+      } else {
+        setDashboardTasksError("");
+      }
+    } catch (err) {
+      if (err?.name === "AbortError") return;
+      console.error("[DASH_TASKS] Failed to load dashboard tasks:", err);
+      setDashboardTasksError(err?.message || "Failed to load dashboard tasks");
+      setDashboardTasks([]);
+    } finally {
+      setDashboardTasksLoading(false);
+    }
+
+    return () => controller.abort();
+  }, [authHeaders, classes, fetchUnitsRaw, fetchTasksForUnitIdsRaw]);
+
+  // ✅ keep dashboard tasks always based on ALL classes, independent of selectedClassId
+  useEffect(() => {
+    if (!authHeaders) return;
+    if (!classesLoaded) return;
+
+    fetchDashboardTasksForAllClasses();
+  }, [authHeaders, classesLoaded, classes, fetchDashboardTasksForAllClasses]);
+
+  // count shown in top bar should reflect ALL classes on dashboard
+  const upcomingCount = dashboardTasks.length;
 
   /* =========================================================
      ✅ ADD TASK DUE DATES INTO CALENDAR EVENTS (NO BREAKING)
-     - We keep server events exactly as-is.
-     - We create "task events" for tasks that have due_at in this visible month.
-     - We merge them into a single eventsByDay map that DashboardGrid already uses.
      ========================================================= */
   const taskEventsByDay = useMemo(() => {
     const map = {};
-    const list = Array.isArray(tasks) ? tasks : [];
+    const list = Array.isArray(dashboardTasks) ? dashboardTasks : [];
 
     for (const t of list) {
       const due = t?.due_at ? new Date(t.due_at) : null;
@@ -637,7 +845,6 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
       const taskId = getTaskId(t);
 
       map[key].push({
-        // keep a predictable id field without assuming DashboardGrid's schema
         event_id: taskId ? `task_${taskId}` : `task_${key}_${map[key].length}`,
         kind: "TASK",
         title:
@@ -646,29 +853,22 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
           t?.name ||
           t?.task_name ||
           "Task Due",
-        start_at: t.due_at, // align with existing eventsByDay logic (uses start_at)
+        start_at: t.due_at,
         color: t?.color || taskColor(t),
-        // include original task so downstream UI can use it if needed
         task: t,
-        // keep due_at too (harmless)
         due_at: t.due_at,
       });
     }
 
     return map;
-  }, [tasks, year, month]);
+  }, [dashboardTasks, year, month]);
 
   const calendarEventsByDay = useMemo(() => {
-    // merge without mutating the original map
     const merged = { ...(eventsByDay || {}) };
 
     Object.entries(taskEventsByDay || {}).forEach(([key, taskEvts]) => {
       if (!merged[key]) merged[key] = [];
-      // server events first, then tasks (so tasks don't hide announcements)
-      merged[key] = [
-        ...merged[key],
-        ...(Array.isArray(taskEvts) ? taskEvts : []),
-      ];
+      merged[key] = [...merged[key], ...(Array.isArray(taskEvts) ? taskEvts : [])];
     });
 
     return merged;
@@ -690,7 +890,6 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
 
       const isTask = evt?.kind === "TASK" || !!evt?.task;
 
-      // ✅ Task event -> open task view page (same UX as Upcoming Tasks "View")
       if (isTask) {
         const taskId = getTaskId(evt.task) || getTaskId(evt);
         if (taskId) {
@@ -699,7 +898,6 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
         }
       }
 
-      // ✅ School event -> open full detail dialog (description is already in payload)
       setSelectedEvent(evt);
       setOpenEventDialog(true);
     },
@@ -823,10 +1021,6 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
     setHeaderSearch(e.target.value);
   };
 
-  // ✅ NO DIALOG:
-  // - Search
-  // - if one match => open profile
-  // - if many => go to /teacher/students/search?q=...
   const handleHeaderSearchSubmit = async (q) => {
     const term = (q || "").trim();
     setHeaderSearch(term);
@@ -836,10 +1030,8 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
       return;
     }
 
-    // load results in memory first (fast UX)
     await searchStudents({ q: term, limit: 25 });
 
-    // decide action based on results (after hook updates)
     queueMicrotask(() => {
       const results = Array.isArray(studentSearchResults)
         ? studentSearchResults
@@ -854,14 +1046,12 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
         }
       }
 
-      // many (or zero) => go to search page (no dialog)
       navigate(`/teacher/students/search?q=${encodeURIComponent(term)}`, {
         state: { seededResults: results },
       });
     });
   };
 
-  // fallback if hook updates after submit: useEffect to auto-open if exactly 1
   useEffect(() => {
     const term = (headerSearch || "").trim();
     if (!term) return;
@@ -884,13 +1074,36 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
     goStudentProfile,
   ]);
 
+  // 2025-feel button style (no behavior changes)
+  const pillBtnSx = {
+    borderRadius: 999,
+    px: 2.4,
+    height: 40,
+    fontSize: 13,
+    fontWeight: 700,
+    letterSpacing: 0.2,
+    textTransform: "none",
+    "&.MuiButton-outlined": {
+      backgroundColor: "rgba(255,255,255,0.75)",
+      borderColor: "rgba(148,163,184,0.55)",
+      "&:hover": {
+        backgroundColor: "rgba(255,255,255,0.95)",
+        borderColor: "rgba(59,130,246,0.45)",
+      },
+    },
+    "&.MuiButton-contained": {
+      boxShadow: "0 8px 20px rgba(2, 6, 23, 0.08)",
+    },
+  };
+
   return (
     <Box
       sx={{
         minHeight: "100vh",
         display: "flex",
         flexDirection: "column",
-        backgroundColor: (theme) => theme.palette.grey[50],
+        background:
+          "linear-gradient(180deg, rgba(241,245,249,1) 0%, rgba(248,250,252,1) 45%, rgba(241,245,249,1) 100%)",
       }}
     >
       <TeacherTopBar
@@ -932,197 +1145,311 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
         <Box
           sx={{
             flexGrow: 1,
-            px: { xs: 2.5, md: 4 },
+            px: { xs: 2.25, md: 4 },
             pt: { xs: 2, md: 3 },
             pb: 4,
           }}
         >
-          <Box sx={{ maxWidth: 1200, mx: "auto" }}>
-            <Box
+          <Box sx={{ maxWidth: 1280, mx: "auto" }}>
+            {/* Header */}
+            <Paper
+              elevation={0}
               sx={{
-                mb: 3,
-                display: "flex",
-                flexDirection: { xs: "column", md: "row" },
-                justifyContent: "space-between",
-                alignItems: { xs: "flex-start", md: "center" },
-                gap: 2.5,
+                mb: 2.75,
+                borderRadius: 4,
+                overflow: "hidden",
+                border: "1px solid rgba(226,232,240,0.9)",
+                background:
+                  "linear-gradient(180deg, rgba(255,255,255,0.92) 0%, rgba(248,250,252,0.92) 100%)",
               }}
             >
-              <Box>
-                <Typography variant="h5" sx={{ fontWeight: 600, mb: 0.25 }}>
-                  Welcome back, {fullName}
-                </Typography>
-                <Typography
-                  variant="body2"
-                  sx={{ color: "text.secondary", fontSize: 13 }}
+              <Box
+                sx={{
+                  px: { xs: 2.25, md: 3 },
+                  py: { xs: 2, md: 2.25 },
+                }}
+              >
+                <Stack
+                  direction={{ xs: "column", md: "row" }}
+                  alignItems={{ xs: "flex-start", md: "center" }}
+                  justifyContent="space-between"
+                  spacing={2}
                 >
-                  Today is <strong>{formattedToday}</strong>.
-                </Typography>
-
-                {/* Optional: show search loading/errors inline (no dialog) */}
-                {studentSearchLoading && (
-                  <Box
-                    sx={{
-                      mt: 1,
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 1,
-                    }}
-                  >
-                    <CircularProgress size={16} />
+                  <Box>
                     <Typography
-                      variant="caption"
-                      sx={{ color: "text.secondary" }}
+                      variant="h5"
+                      sx={{
+                        fontWeight: 900,
+                        letterSpacing: -0.3,
+                        mb: 0.35,
+                        lineHeight: 1.15,
+                      }}
                     >
-                      Searching students…
+                      Welcome back, {fullName}
                     </Typography>
-                  </Box>
-                )}
-                {!studentSearchLoading && studentSearchError && (
-                  <Typography
-                    variant="caption"
-                    sx={{
-                      color: "error.main",
-                      display: "block",
-                      mt: 1,
-                    }}
-                  >
-                    {studentSearchError}
-                  </Typography>
-                )}
-
-                {/* Tasks load state (no placeholders) */}
-                {selectedClassId && tasksLoading && (
-                  <Box
-                    sx={{
-                      mt: 1,
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 1,
-                    }}
-                  >
-                    <CircularProgress size={16} />
                     <Typography
-                      variant="caption"
-                      sx={{ color: "text.secondary" }}
+                      variant="body2"
+                      sx={{
+                        color: "text.secondary",
+                        fontSize: 13.5,
+                        lineHeight: 1.5,
+                      }}
                     >
-                      Loading tasks…
+                      Today is{" "}
+                      <Box component="span" sx={{ fontWeight: 800 }}>
+                        {formattedToday}
+                      </Box>
+                      .
                     </Typography>
+
+                    {/* Optional: show search loading/errors inline (no dialog) */}
+                    {studentSearchLoading && (
+                      <Box
+                        sx={{
+                          mt: 1.1,
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 1,
+                        }}
+                      >
+                        <CircularProgress size={16} />
+                        <Typography
+                          variant="caption"
+                          sx={{ color: "text.secondary", fontSize: 12.5 }}
+                        >
+                          Searching students…
+                        </Typography>
+                      </Box>
+                    )}
+                    {!studentSearchLoading && studentSearchError && (
+                      <Typography
+                        variant="caption"
+                        sx={{
+                          color: "error.main",
+                          display: "block",
+                          mt: 1.1,
+                          fontSize: 12.5,
+                        }}
+                      >
+                        {studentSearchError}
+                      </Typography>
+                    )}
+
+                    {/* ✅ Dashboard tasks load state (ALL classes) */}
+                    {(activeView === "dashboard" || activeView === "calendar") &&
+                      dashboardTasksLoading && (
+                        <Box
+                          sx={{
+                            mt: 1.1,
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 1,
+                          }}
+                        >
+                          <CircularProgress size={16} />
+                          <Typography
+                            variant="caption"
+                            sx={{ color: "text.secondary", fontSize: 12.5 }}
+                          >
+                            Loading tasks across all classes…
+                          </Typography>
+                        </Box>
+                      )}
+
+                    {(activeView === "dashboard" || activeView === "calendar") &&
+                      !dashboardTasksLoading &&
+                      dashboardTasksError && (
+                        <Typography
+                          variant="caption"
+                          sx={{
+                            color: "error.main",
+                            display: "block",
+                            mt: 1.1,
+                            fontSize: 12.5,
+                          }}
+                        >
+                          {dashboardTasksError}
+                        </Typography>
+                      )}
+
+                    {/* ✅ Selected class tasks load state (Class Overview only) */}
+                    {activeView === "classes" &&
+                      selectedClassId &&
+                      classTasksLoading && (
+                        <Box
+                          sx={{
+                            mt: 1.1,
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 1,
+                          }}
+                        >
+                          <CircularProgress size={16} />
+                          <Typography
+                            variant="caption"
+                            sx={{ color: "text.secondary", fontSize: 12.5 }}
+                          >
+                            Loading tasks…
+                          </Typography>
+                        </Box>
+                      )}
+                    {activeView === "classes" &&
+                      selectedClassId &&
+                      !classTasksLoading &&
+                      classTasksError && (
+                        <Typography
+                          variant="caption"
+                          sx={{
+                            color: "error.main",
+                            display: "block",
+                            mt: 1.1,
+                            fontSize: 12.5,
+                          }}
+                        >
+                          {classTasksError}
+                        </Typography>
+                      )}
                   </Box>
-                )}
-                {selectedClassId && !tasksLoading && tasksError && (
-                  <Typography
-                    variant="caption"
+
+                  {/* Quick action strip (keeps same behavior) */}
+                  <Stack
+                    direction="row"
+                    spacing={1}
                     sx={{
-                      color: "error.main",
-                      display: "block",
-                      mt: 1,
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      justifyContent: { xs: "flex-start", md: "flex-end" },
+                      rowGap: 1,
                     }}
                   >
-                    {tasksError}
-                  </Typography>
-                )}
+                    <Chip
+                      label="Today"
+                      icon={<CalendarMonthIcon />}
+                      variant="outlined"
+                      sx={{
+                        borderRadius: 999,
+                        fontSize: 13,
+                        px: 1,
+                        height: 40,
+                        backgroundColor: "rgba(255,255,255,0.75)",
+                        borderColor: "rgba(148,163,184,0.55)",
+                        "& .MuiChip-label": { fontWeight: 700 },
+                      }}
+                    />
+                  </Stack>
+                </Stack>
+
+                <Divider sx={{ my: 2 }} />
+
+                <Box
+                  sx={{
+                    display: "flex",
+                    gap: 1.25,
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                  }}
+                >
+                  <Button
+                    variant={activeView === "classes" ? "contained" : "outlined"}
+                    sx={pillBtnSx}
+                    onClick={() => handleViewChange("classes")}
+                    disabled={classesLoading || classes.length === 0}
+                  >
+                    My Classes
+                  </Button>
+                  <Button
+                    variant={activeView === "timetable" ? "contained" : "outlined"}
+                    sx={pillBtnSx}
+                    onClick={() => handleViewChange("timetable")}
+                  >
+                    Timetable
+                  </Button>
+                  <Button
+                    variant={
+                      activeView === "calendar" || activeView === "dashboard"
+                        ? "contained"
+                        : "outlined"
+                    }
+                    sx={pillBtnSx}
+                    onClick={() => handleViewChange("calendar")}
+                  >
+                    Calendar
+                  </Button>
+                  <Button
+                    variant={activeView === "attendance" ? "contained" : "outlined"}
+                    sx={pillBtnSx}
+                    onClick={() => handleViewChange("attendance")}
+                    disabled={!selectedClassId}
+                  >
+                    Attendance
+                  </Button>
+                  <Button
+                    variant={activeView === "units" ? "contained" : "outlined"}
+                    sx={pillBtnSx}
+                    onClick={() => handleViewChange("units")}
+                    disabled={!selectedClassId}
+                  >
+                    Units
+                  </Button>
+                  <Button
+                    variant="contained"
+                    color="success"
+                    sx={{
+                      ...pillBtnSx,
+                      px: 2.7,
+                      fontWeight: 900,
+                      "&:hover": { boxShadow: "0 10px 26px rgba(2, 6, 23, 0.14)" },
+                    }}
+                    disabled={!selectedClassId}
+                    onClick={() => {
+                      navigate("/teacher/tasks/new", {
+                        state: {
+                          selectedClassId,
+                          selectedSection,
+                          classes,
+                          classesLoading,
+                          classesError,
+                          units,
+                        },
+                      });
+                    }}
+                  >
+                    Create New Task
+                  </Button>
+                </Box>
               </Box>
-            </Box>
+            </Paper>
 
-            <Box
-              sx={{
-                display: "flex",
-                gap: 1.5,
-                mb: 4,
-                flexWrap: "wrap",
-                alignItems: "center",
-              }}
-            >
-              <Chip
-                label="Today"
-                icon={<CalendarMonthIcon />}
-                variant="outlined"
-                sx={{ borderRadius: 999, fontSize: 13, px: 1 }}
-              />
-
-              <Button
-                variant={activeView === "classes" ? "contained" : "outlined"}
-                sx={{ borderRadius: 999, px: 2.5, fontSize: 13 }}
-                onClick={() => handleViewChange("classes")}
-                disabled={classesLoading || classes.length === 0}
-              >
-                My Classes
-              </Button>
-              <Button
-                variant={activeView === "timetable" ? "contained" : "outlined"}
-                sx={{ borderRadius: 999, px: 2.5, fontSize: 13 }}
-                onClick={() => handleViewChange("timetable")}
-              >
-                Timetable
-              </Button>
-              <Button
-                variant={
-                  activeView === "calendar" || activeView === "dashboard"
-                    ? "contained"
-                    : "outlined"
-                }
-                sx={{ borderRadius: 999, px: 2.5, fontSize: 13 }}
-                onClick={() => handleViewChange("calendar")}
-              >
-                Calendar
-              </Button>
-              <Button
-                variant={activeView === "attendance" ? "contained" : "outlined"}
-                sx={{ borderRadius: 999, px: 2.5, fontSize: 13 }}
-                onClick={() => handleViewChange("attendance")}
-                disabled={!selectedClassId}
-              >
-                Attendance
-              </Button>
-              <Button
-                variant={activeView === "units" ? "contained" : "outlined"}
-                sx={{ borderRadius: 999, px: 2.5, fontSize: 13 }}
-                onClick={() => handleViewChange("units")}
-                disabled={!selectedClassId}
-              >
-                Units
-              </Button>
-              <Button
-                variant="contained"
-                color="success"
-                sx={{ borderRadius: 999, px: 2.8, fontSize: 13 }}
-                disabled={!selectedClassId}
-                onClick={() => {
-                  // Full-page task creation (no dialog), pre-seeded with current class + units
-                  navigate("/teacher/tasks/new", {
-                    state: {
-                      selectedClassId,
-                      selectedSection,
-                      classes,
-                      classesLoading,
-                      classesError,
-                      units,
-                    },
-                  });
-                }}
-              >
-                Create New Task
-              </Button>
-            </Box>
-
+            {/* Main content */}
             {(activeView === "dashboard" || activeView === "calendar") && (
-              <DashboardGrid
-                today={today}
-                year={year}
-                month={month}
-                calendarDays={calendarDays}
-                eventsByDay={calendarEventsByDay} // ✅ includes task due dates as events
-                loadingEvents={loadingEvents}
-                tasks={tasks}
-                upcomingCount={upcomingCount}
-                onTaskView={(task) => {
-                  const taskId = getTaskId(task);
-                  if (!taskId) return;
-                  navigate(`/teacher/tasks/${encodeURIComponent(taskId)}`);
+              <Paper
+                elevation={0}
+                sx={{
+                  borderRadius: 4,
+                  border: "1px solid rgba(226,232,240,0.95)",
+                  backgroundColor: "rgba(255,255,255,0.9)",
+                  overflow: "hidden",
                 }}
-                onEventClick={handleCalendarEventClick} // ✅ now handles TASK + SCHOOL EVENT
-              />
+              >
+                <Box sx={{ p: { xs: 1.25, md: 2 } }}>
+                  <DashboardGrid
+                    today={today}
+                    year={year}
+                    month={month}
+                    calendarDays={calendarDays}
+                    eventsByDay={calendarEventsByDay} // ✅ includes task due dates across ALL classes
+                    loadingEvents={loadingEvents}
+                    tasks={dashboardTasks} // ✅ IMPORTANT: ALL classes tasks for the dashboard
+                    upcomingCount={upcomingCount}
+                    onTaskView={(task) => {
+                      const taskId = getTaskId(task);
+                      if (!taskId) return;
+                      navigate(`/teacher/tasks/${encodeURIComponent(taskId)}`);
+                    }}
+                    onEventClick={handleCalendarEventClick}
+                  />
+                </Box>
+              </Paper>
             )}
 
             {activeView === "classes" && (
@@ -1141,7 +1468,7 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
                 units={units}
                 unitsLoading={unitsLoading}
                 unitsError={unitsError}
-                tasks={tasks}
+                tasks={classTasks} // ✅ keep class overview behaving exactly like before
                 onGoToAttendance={() => handleViewChange("attendance")}
                 onGoToUnits={() => handleViewChange("units")}
                 authHeaders={authHeaders}
@@ -1168,7 +1495,7 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
                 units={units}
                 unitsLoading={unitsLoading}
                 unitsError={unitsError}
-                tasks={tasks}
+                tasks={classTasks} // ✅ selected class tasks
                 onGoToAttendance={() => handleViewChange("attendance")}
                 onGoToUnits={() => handleViewChange("units")}
                 authHeaders={authHeaders}
@@ -1218,7 +1545,7 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
         maxWidth="sm"
       >
         <DialogTitle sx={{ pr: 6 }}>
-          <Typography sx={{ fontWeight: 800, fontSize: 16 }} noWrap>
+          <Typography sx={{ fontWeight: 900, fontSize: 16 }} noWrap>
             {selectedEvent?.title || "School Event"}
           </Typography>
 
@@ -1237,9 +1564,11 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
               <Typography variant="caption" sx={{ color: "text.secondary" }}>
                 When
               </Typography>
-              <Typography sx={{ fontWeight: 600, fontSize: 14 }}>
+              <Typography sx={{ fontWeight: 700, fontSize: 14 }}>
                 {fmtDateTime(selectedEvent?.start_at)}{" "}
-                {selectedEvent?.end_at ? `→ ${fmtDateTime(selectedEvent?.end_at)}` : ""}
+                {selectedEvent?.end_at
+                  ? `→ ${fmtDateTime(selectedEvent?.end_at)}`
+                  : ""}
               </Typography>
             </Box>
 
@@ -1247,8 +1576,11 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
               <Typography variant="caption" sx={{ color: "text.secondary" }}>
                 Audience
               </Typography>
-              <Typography sx={{ fontWeight: 600, fontSize: 14 }}>
-                {fmtAudience(selectedEvent?.audience_type, selectedEvent?.year_levels)}
+              <Typography sx={{ fontWeight: 700, fontSize: 14 }}>
+                {fmtAudience(
+                  selectedEvent?.audience_type,
+                  selectedEvent?.year_levels
+                )}
               </Typography>
             </Box>
 
@@ -1257,7 +1589,7 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
                 <Typography variant="caption" sx={{ color: "text.secondary" }}>
                   Location
                 </Typography>
-                <Typography sx={{ fontWeight: 600, fontSize: 14 }}>
+                <Typography sx={{ fontWeight: 700, fontSize: 14 }}>
                   {selectedEvent.location}
                 </Typography>
               </Box>
@@ -1274,7 +1606,7 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
                   mt: 0.75,
                   fontSize: 14,
                   whiteSpace: "pre-wrap",
-                  lineHeight: 1.55,
+                  lineHeight: 1.6,
                 }}
               >
                 {selectedEvent?.description?.trim?.()
@@ -1286,7 +1618,11 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
         </DialogContent>
 
         <DialogActions sx={{ px: 2, py: 1.25 }}>
-          <Button onClick={closeEventDialog} variant="contained" sx={{ borderRadius: 999 }}>
+          <Button
+            onClick={closeEventDialog}
+            variant="contained"
+            sx={{ borderRadius: 999, textTransform: "none", fontWeight: 800 }}
+          >
             Close
           </Button>
         </DialogActions>
@@ -1299,7 +1635,7 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
           fontSize: "0.85rem",
           color: "rgba(100, 116, 139, 0.9)",
           borderTop: (theme) => `1px solid ${theme.palette.divider}`,
-          backgroundColor: "background.paper",
+          backgroundColor: "rgba(255,255,255,0.92)",
         }}
       >
         © 2025 South Pacific Software Solutions Nigeria Limited.
@@ -1307,3 +1643,5 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
     </Box>
   );
 }
+
+

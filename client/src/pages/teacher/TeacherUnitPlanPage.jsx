@@ -22,6 +22,14 @@ import {
   Link,
   IconButton,
   MenuItem,
+  Checkbox,
+  FormControlLabel,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  Snackbar,
+  Alert,
 } from "@mui/material";
 
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
@@ -145,11 +153,67 @@ function draftKey(sectionId, unitIdOrNew) {
 function uiKey(sectionId, unitIdOrNew) {
   return `unit_plan_ui:${sectionId}:${unitIdOrNew}`;
 }
+function shareUiKey(sectionId, unitIdOrNew) {
+  return `unit_plan_share_ui:${sectionId}:${unitIdOrNew}`;
+}
 
 function computeAcademicYearFromYear(startYear) {
   const y = Number(startYear);
   if (!Number.isFinite(y)) return "";
   return `${y}/${y + 1}`;
+}
+
+/* =========================================================
+   ✅ SHARE UNIT (FRONTEND)
+   - Create mode: teacher can pick target classes BEFORE saving.
+   - Edit mode: teacher can pick target classes ANYTIME and share again.
+   - Does NOT break existing save/update flow.
+   ========================================================= */
+function getSectionIdAny(x) {
+  return x?.section_id ?? x?.sectionId ?? x?.id ?? null;
+}
+function getSubjectIdAny(x) {
+  return (
+    x?.subject_id ??
+    x?.subjectId ??
+    x?.class_subject_id ??
+    x?.classSubjectId ??
+    null
+  );
+}
+function getYearLevelAny(x) {
+  return x?.year_level ?? x?.yearLevel ?? null;
+}
+function getClassNameAny(x) {
+  return (
+    x?.class_name ??
+    x?.className ??
+    x?.name ??
+    x?.section_name ??
+    x?.sectionName ??
+    "Class"
+  );
+}
+function getSectionCodeAny(x) {
+  return x?.section_code ?? x?.sectionCode ?? x?.code ?? "";
+}
+function getAcademicYearAny(x) {
+  return x?.academic_year ?? x?.academicYear ?? "";
+}
+function formatShareCandidateLabel(c) {
+  const className = getClassNameAny(c);
+  const sectionCode = getSectionCodeAny(c);
+  const ay = getAcademicYearAny(c);
+  const yl = getYearLevelAny(c);
+
+  const bits = [
+    className || "Class",
+    sectionCode ? `• ${sectionCode}` : "",
+    ay ? `• ${ay}` : "",
+    yl ? `• Year ${yl}` : "",
+  ].filter(Boolean);
+
+  return bits.join(" ").trim();
 }
 
 export default function TeacherUnitPlanPage({ mode }) {
@@ -396,11 +460,7 @@ export default function TeacherUnitPlanPage({ mode }) {
       null;
 
     const rawCode =
-      sec?.subject_code ??
-      sec?.subjectCode ??
-      sec?.subject?.code ??
-      sec?.code ??
-      null;
+      sec?.subject_code ?? sec?.subjectCode ?? sec?.subject?.code ?? sec?.code ?? null;
 
     const parsedCode = rawName ? parseSubjectCodeFromName(rawName) : null;
 
@@ -428,6 +488,11 @@ export default function TeacherUnitPlanPage({ mode }) {
   const [loadingPlan, setLoadingPlan] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [savingError, setSavingError] = React.useState("");
+
+  // ✅ FIX: separate "draft saved" time from "server saved" time
+  // - draftSavedAt updates on autosave debounce
+  // - lastSavedAt updates only after successful Save (server)
+  const [draftSavedAt, setDraftSavedAt] = React.useState(null);
   const [lastSavedAt, setLastSavedAt] = React.useState(null);
 
   const [plan, setPlan] = React.useState(() => emptyPlan());
@@ -461,7 +526,11 @@ export default function TeacherUnitPlanPage({ mode }) {
         label: "Objectives & Concepts",
         icon: <TrackChangesIcon fontSize="small" />,
       },
-      { id: "inquiry", label: "Inquiry", icon: <HelpOutlineIcon fontSize="small" /> },
+      {
+        id: "inquiry",
+        label: "Inquiry",
+        icon: <HelpOutlineIcon fontSize="small" />,
+      },
       {
         id: "experiences",
         label: "Learning Experiences",
@@ -477,7 +546,11 @@ export default function TeacherUnitPlanPage({ mode }) {
         label: "Planned Assessments",
         icon: <FactCheckIcon fontSize="small" />,
       },
-      { id: "reflection", label: "Reflections", icon: <ChatIcon fontSize="small" /> },
+      {
+        id: "reflection",
+        label: "Reflections",
+        icon: <ChatIcon fontSize="small" />,
+      },
     ],
     []
   );
@@ -504,10 +577,175 @@ export default function TeacherUnitPlanPage({ mode }) {
     }
   };
 
+  // ============ SHARE UI STATE (restored + autosaved) ============
+  const [shareEnabled, setShareEnabled] = React.useState(false);
+  const [shareTargetSectionIds, setShareTargetSectionIds] = React.useState([]);
+  const [shareCandidates, setShareCandidates] = React.useState([]);
+  const [shareCandidatesLoading, setShareCandidatesLoading] =
+    React.useState(false);
+  const [shareCandidatesError, setShareCandidatesError] = React.useState("");
+  const [shareInProgress, setShareInProgress] = React.useState(false);
+
+  const [shareSnack, setShareSnack] = React.useState({
+    open: false,
+    severity: "success",
+    message: "",
+  });
+
+  const [shareResult, setShareResult] = React.useState(null);
+  const [shareResultOpen, setShareResultOpen] = React.useState(false);
+
+  const shareSubjectId = React.useMemo(() => {
+    const s =
+      selectedSection?.class_subject_id ??
+      selectedSection?.subject_id ??
+      selectedSection?.subject?.subject_id ??
+      subjectId ??
+      null;
+    return s ? String(s) : null;
+  }, [selectedSection, subjectId]);
+
+  const shareCandidatesCreate = React.useMemo(() => {
+    if (!shareSubjectId) return [];
+    const currentSectionId = String(sectionId || "");
+    const out = (classes || [])
+      .filter((c) => {
+        const sid = getSectionIdAny(c);
+        if (!sid) return false;
+        if (currentSectionId && String(sid) === currentSectionId) return false;
+
+        const subj = getSubjectIdAny(c);
+        if (!subj) return false;
+        return String(subj) === String(shareSubjectId);
+      })
+      .map((c) => ({
+        ...c,
+        section_id: getSectionIdAny(c),
+        subject_id: getSubjectIdAny(c),
+      }));
+    return out;
+  }, [classes, sectionId, shareSubjectId]);
+
+  const shareOptions = isEdit ? shareCandidates : shareCandidatesCreate;
+
+  const shareSelectedObjects = React.useMemo(() => {
+    const map = new Map();
+    (shareOptions || []).forEach((o) => {
+      const sid = getSectionIdAny(o);
+      if (sid) map.set(String(sid), o);
+    });
+    return (shareTargetSectionIds || [])
+      .map((sid) => map.get(String(sid)) || null)
+      .filter(Boolean);
+  }, [shareOptions, shareTargetSectionIds]);
+
+  const loadShareCandidatesFromApi = React.useCallback(async () => {
+    if (!authHeaders) return;
+    if (!isEdit) return;
+    if (!unitIdOrNew) return;
+
+    setShareCandidatesLoading(true);
+    setShareCandidatesError("");
+    try {
+      const res = await fetch(
+        `${API_BASE}/teacher/units/${encodeURIComponent(
+          unitIdOrNew
+        )}/share/candidates`,
+        { headers: authHeaders }
+      );
+      const data = await res.json();
+      if (!res.ok)
+        throw new Error(data.error || "Failed to load share candidates");
+
+      // ✅ BACKEND RETURNS `targets` (per your logs), not `candidates`
+      const arr =
+        (Array.isArray(data?.candidates) && data.candidates) ||
+        (Array.isArray(data?.targets) && data.targets) ||
+        (Array.isArray(data?.items) && data.items) ||
+        [];
+
+      setShareCandidates(arr);
+    } catch (e) {
+      console.error(
+        "[TeacherUnitPlanPage] loadShareCandidatesFromApi failed:",
+        e
+      );
+      setShareCandidates([]);
+      setShareCandidatesError(e?.message || "Failed to load share candidates");
+    } finally {
+      setShareCandidatesLoading(false);
+    }
+  }, [authHeaders, isEdit, unitIdOrNew]);
+
+  // Load share candidates when user enables share in edit mode (only then)
+  React.useEffect(() => {
+    if (!shareEnabled) return;
+    if (!isEdit) return;
+    if (!authHeaders) return;
+    if (shareCandidatesLoading) return;
+    // if already loaded once and no error, don't refetch
+    if ((shareCandidates || []).length > 0 && !shareCandidatesError) return;
+    loadShareCandidatesFromApi();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shareEnabled, isEdit, authHeaders]);
+
+  const runShare = React.useCallback(
+    async (sourceUnitId, targetSectionIds) => {
+      if (!authHeaders) throw new Error("Not authenticated");
+      if (!sourceUnitId) throw new Error("Missing unit id");
+      const ids = Array.isArray(targetSectionIds)
+        ? targetSectionIds.map((x) => String(x)).filter(Boolean)
+        : [];
+      if (!ids.length)
+        throw new Error("Please select at least one class to share to.");
+
+      setShareInProgress(true);
+      try {
+        const res = await fetch(
+          `${API_BASE}/teacher/units/${encodeURIComponent(sourceUnitId)}/share`,
+          {
+            method: "POST",
+            headers: { ...authHeaders, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              target_section_ids: ids,
+              include_tasks: true,
+              include_standards: true,
+              copy_title_suffix: "", // keep same title (no "(Copy)")
+              regenerate_pdf: false,
+            }),
+          }
+        );
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to share unit");
+
+        setShareResult(data);
+        setShareResultOpen(true);
+
+        const createdCount = Array.isArray(data?.created)
+          ? data.created.length
+          : Array.isArray(data?.results)
+          ? data.results.length
+          : ids.length;
+
+        setShareSnack({
+          open: true,
+          severity: "success",
+          message: `Shared to ${createdCount} class(es).`,
+        });
+
+        return data;
+      } finally {
+        setShareInProgress(false);
+      }
+    },
+    [authHeaders]
+  );
+
   // Load draft first (if exists)
   React.useEffect(() => {
     const dk = draftKey(sectionId, unitIdOrNew);
     const uk = uiKey(sectionId, unitIdOrNew);
+    const sk = shareUiKey(sectionId, unitIdOrNew);
 
     try {
       const rawDraft = sessionStorage.getItem(dk);
@@ -515,14 +753,26 @@ export default function TeacherUnitPlanPage({ mode }) {
         const parsed = JSON.parse(rawDraft);
         if (parsed && typeof parsed === "object" && parsed.plan) {
           setPlan(parsed.plan);
+          // ✅ support both old and new draft timestamps
           setLastSavedAt(parsed.lastSavedAt || null);
+          setDraftSavedAt(parsed.draftSavedAt || parsed.updatedAt || null);
         }
       }
 
       const rawUI = sessionStorage.getItem(uk);
       if (rawUI) {
         const parsedUI = JSON.parse(rawUI);
-        if (parsedUI?.activeSectionId) setActiveSectionId(parsedUI.activeSectionId);
+        if (parsedUI?.activeSectionId)
+          setActiveSectionId(parsedUI.activeSectionId);
+      }
+
+      const rawShare = sessionStorage.getItem(sk);
+      if (rawShare) {
+        const parsedS = JSON.parse(rawShare);
+        if (typeof parsedS?.shareEnabled === "boolean")
+          setShareEnabled(parsedS.shareEnabled);
+        if (Array.isArray(parsedS?.shareTargetSectionIds))
+          setShareTargetSectionIds(parsedS.shareTargetSectionIds);
       }
     } catch (_) {
       // ignore
@@ -555,10 +805,12 @@ export default function TeacherUnitPlanPage({ mode }) {
           if (row?.strand_code) byStd.get(sc).add(row.strand_code);
         }
 
-        const selections = Array.from(byStd.entries()).map(([standard_code, set]) => ({
-          standard_code,
-          strand_codes: Array.from(set.values()),
-        }));
+        const selections = Array.from(byStd.entries()).map(
+          ([standard_code, set]) => ({
+            standard_code,
+            strand_codes: Array.from(set.values()),
+          })
+        );
 
         if (!alive) return;
 
@@ -610,22 +862,36 @@ export default function TeacherUnitPlanPage({ mode }) {
   React.useEffect(() => {
     const dk = draftKey(sectionId, unitIdOrNew);
     const uk = uiKey(sectionId, unitIdOrNew);
+    const sk = shareUiKey(sectionId, unitIdOrNew);
 
     const t = setTimeout(() => {
+      const now = Date.now();
       try {
+        // ✅ FIX: update draftSavedAt every autosave so the chip reflects reality
+        setDraftSavedAt(now);
+
         sessionStorage.setItem(
           dk,
           JSON.stringify({
             plan,
-            lastSavedAt,
-            updatedAt: Date.now(),
+            lastSavedAt, // server-save timestamp (if any)
+            draftSavedAt: now, // autosave timestamp
+            updatedAt: now,
           })
         );
         sessionStorage.setItem(
           uk,
           JSON.stringify({
             activeSectionId,
-            updatedAt: Date.now(),
+            updatedAt: now,
+          })
+        );
+        sessionStorage.setItem(
+          sk,
+          JSON.stringify({
+            shareEnabled,
+            shareTargetSectionIds,
+            updatedAt: now,
           })
         );
       } catch (_) {
@@ -634,7 +900,15 @@ export default function TeacherUnitPlanPage({ mode }) {
     }, 350);
 
     return () => clearTimeout(t);
-  }, [plan, activeSectionId, lastSavedAt, sectionId, unitIdOrNew]);
+  }, [
+    plan,
+    activeSectionId,
+    lastSavedAt,
+    sectionId,
+    unitIdOrNew,
+    shareEnabled,
+    shareTargetSectionIds,
+  ]);
 
   // ============ Catalog standards + strands ============
   const [standardsLoading, setStandardsLoading] = React.useState(false);
@@ -721,7 +995,8 @@ export default function TeacherUnitPlanPage({ mode }) {
       const sc = standardCode ? String(standardCode).trim() : "";
       if (!sc) return;
 
-      if (Object.prototype.hasOwnProperty.call(strandsByStandard || {}, sc)) return;
+      if (Object.prototype.hasOwnProperty.call(strandsByStandard || {}, sc))
+        return;
 
       setStrandsLoadingCodes((prev) => ({ ...prev, [sc]: true }));
       try {
@@ -794,21 +1069,28 @@ export default function TeacherUnitPlanPage({ mode }) {
     return uniq;
   }, [selectedStandardsObjects, strandsByStandard, standards]);
 
+  // ✅ FIXED: selectedStrandObjects must respect standard_code + strand_code (not strand_code alone)
   const selectedStrandObjects = React.useMemo(() => {
     const map = new Map(
       allStrandOptions.map((x) => [`${x.standard_code}|||${x.strand_code}`, x])
     );
-    return selectedStrandCodesFlat
-      .map((strand_code) => {
-        const hit = allStrandOptions.find((x) => x.strand_code === strand_code);
-        if (!hit) return null;
-        return map.get(`${hit.standard_code}|||${strand_code}`) || null;
-      })
-      .filter(Boolean);
-  }, [allStrandOptions, selectedStrandCodesFlat]);
+
+    const out = [];
+    for (const sel of plan.selections || []) {
+      const sc = sel?.standard_code;
+      if (!sc) continue;
+      for (const strand_code of sel?.strand_codes || []) {
+        const hit = map.get(`${sc}|||${strand_code}`);
+        if (hit) out.push(hit);
+      }
+    }
+    return out;
+  }, [allStrandOptions, plan.selections]);
 
   const setSelectionsFromStandards = async (newStandards) => {
-    const newCodes = (newStandards || []).map((s) => s.standard_code).filter(Boolean);
+    const newCodes = (newStandards || [])
+      .map((s) => s.standard_code)
+      .filter(Boolean);
 
     setPlan((prev) => {
       const existingMap = new Map(
@@ -830,7 +1112,8 @@ export default function TeacherUnitPlanPage({ mode }) {
     const byStandard = new Map();
     (newSelectedStrands || []).forEach((st) => {
       if (!st?.standard_code || !st?.strand_code) return;
-      if (!byStandard.has(st.standard_code)) byStandard.set(st.standard_code, []);
+      if (!byStandard.has(st.standard_code))
+        byStandard.set(st.standard_code, []);
       byStandard.get(st.standard_code).push(st.strand_code);
     });
 
@@ -842,6 +1125,24 @@ export default function TeacherUnitPlanPage({ mode }) {
       })),
     }));
   };
+
+  // ✅ NEW: per-standard strand selection updater (teacher selects strands while selecting standards)
+  const updateStandardStrands = React.useCallback((standardCode, newStrandObjects) => {
+    const sc = String(standardCode || "").trim();
+    if (!sc) return;
+
+    const codes = (newStrandObjects || [])
+      .map((x) => x?.strand_code)
+      .filter(Boolean)
+      .map((x) => String(x).trim());
+
+    setPlan((prev) => ({
+      ...prev,
+      selections: (prev.selections || []).map((sel) =>
+        String(sel.standard_code) === sc ? { ...sel, strand_codes: codes } : sel
+      ),
+    }));
+  }, []);
 
   const ensureAllSelectedStandardsStrandsLoaded = React.useCallback(async () => {
     for (const sc of selectedStandardCodes) {
@@ -883,13 +1184,22 @@ export default function TeacherUnitPlanPage({ mode }) {
 
     setSavingError("");
     setSaving(true);
+
+    let createdUnitId = null;
+
     try {
       const payload = {
         ...plan,
-        term_number: plan.term_number ? parseInt(String(plan.term_number), 10) : null,
-        unit_objectives: Array.isArray(plan.unit_objectives) ? plan.unit_objectives : [],
+        term_number: plan.term_number
+          ? parseInt(String(plan.term_number), 10)
+          : null,
+        unit_objectives: Array.isArray(plan.unit_objectives)
+          ? plan.unit_objectives
+          : [],
         key_concepts: Array.isArray(plan.key_concepts) ? plan.key_concepts : [],
-        related_concepts: Array.isArray(plan.related_concepts) ? plan.related_concepts : [],
+        related_concepts: Array.isArray(plan.related_concepts)
+          ? plan.related_concepts
+          : [],
         selections: (plan.selections || [])
           .map((s) => ({
             standard_code: s?.standard_code ? String(s.standard_code).trim() : null,
@@ -900,6 +1210,7 @@ export default function TeacherUnitPlanPage({ mode }) {
           .filter((s) => !!s.standard_code),
       };
 
+      // ✅ 1) Save / Update
       if (isEdit) {
         await updateUnitPlan({ unitId: unitIdOrNew, payload });
       } else {
@@ -907,16 +1218,47 @@ export default function TeacherUnitPlanPage({ mode }) {
           sectionId: selectedSection.section_id,
           payload,
         });
+
         if (out?.unit_id) {
+          createdUnitId = String(out.unit_id);
+
+          // move to edit route immediately (non-breaking)
           navigate(
-            `/teacher/units/${encodeURIComponent(selectedSection.section_id)}/${encodeURIComponent(
-              out.unit_id
-            )}`,
+            `/teacher/units/${encodeURIComponent(
+              selectedSection.section_id
+            )}/${encodeURIComponent(out.unit_id)}`,
             { replace: true, state: location.state || null }
           );
         }
       }
 
+      // ✅ 2) Share AFTER successful save (never blocks save)
+      try {
+        const shouldShare =
+          shareEnabled &&
+          Array.isArray(shareTargetSectionIds) &&
+          shareTargetSectionIds.length > 0;
+
+        if (shouldShare) {
+          const sourceUnitId = isEdit ? unitIdOrNew : createdUnitId;
+
+          if (!sourceUnitId) {
+            throw new Error("Unit saved but could not share (missing new unit id).");
+          }
+
+          await runShare(sourceUnitId, shareTargetSectionIds);
+        }
+      } catch (shareErr) {
+        console.error("Share unit failed:", shareErr);
+
+        setShareSnack({
+          open: true,
+          severity: "error",
+          message: shareErr?.message || "Unit saved, but sharing failed.",
+        });
+      }
+
+      // ✅ 3) Draft bookkeeping
       const now = Date.now();
       setLastSavedAt(now);
 
@@ -924,6 +1266,7 @@ export default function TeacherUnitPlanPage({ mode }) {
         sessionStorage.removeItem(draftKey(sectionId, unitIdOrNew));
       } catch (_) {}
 
+      // ✅ 4) Close after save if requested
       if (closeAfter) handleBack();
     } catch (e) {
       console.error("Save unit plan failed:", e);
@@ -948,6 +1291,7 @@ export default function TeacherUnitPlanPage({ mode }) {
       try {
         sessionStorage.removeItem(draftKey(sectionId, unitIdOrNew));
         sessionStorage.removeItem(uiKey(sectionId, unitIdOrNew));
+        sessionStorage.removeItem(shareUiKey(sectionId, unitIdOrNew));
       } catch (_) {}
 
       handleBack();
@@ -964,11 +1308,16 @@ export default function TeacherUnitPlanPage({ mode }) {
     : selectedSection?.class_name || "Class";
 
   const headerSubtitle = selectedSection
-    ? `${sectionLabel}${selectedSection.year_level ? ` • Year ${selectedSection.year_level}` : ""}`
+    ? `${sectionLabel}${
+        selectedSection.year_level ? ` • Year ${selectedSection.year_level}` : ""
+      }`
     : "Unit Planning";
 
-  const lastSavedLabel = lastSavedAt
-    ? new Date(lastSavedAt).toLocaleString(undefined, { hour: "2-digit", minute: "2-digit" })
+  const draftSavedLabel = draftSavedAt
+    ? new Date(draftSavedAt).toLocaleString(undefined, {
+        hour: "2-digit",
+        minute: "2-digit",
+      })
     : null;
 
   return (
@@ -1028,7 +1377,9 @@ export default function TeacherUnitPlanPage({ mode }) {
           classes={classes}
           classesLoading={classesLoading}
           classesError={classesError}
-          onSelectClass={(sid) => navigate(`/teacher/units/${encodeURIComponent(sid)}/new`)}
+          onSelectClass={(sid) =>
+            navigate(`/teacher/units/${encodeURIComponent(sid)}/new`)
+          }
           mobileOpen={sidebarMobileOpen}
           onCloseMobile={() => setSidebarMobileOpen(false)}
         />
@@ -1069,19 +1420,30 @@ export default function TeacherUnitPlanPage({ mode }) {
                   </IconButton>
 
                   <Box>
-                    <Typography variant="h6" sx={{ fontWeight: 800, lineHeight: 1.2 }}>
+                    <Typography
+                      variant="h6"
+                      sx={{ fontWeight: 800, lineHeight: 1.2 }}
+                    >
                       {isEdit ? "Unit Plan" : "Create Unit Plan"}
                     </Typography>
-                    <Typography variant="body2" sx={{ color: "text.secondary", fontSize: 13 }}>
+                    <Typography
+                      variant="body2"
+                      sx={{ color: "text.secondary", fontSize: 13 }}
+                    >
                       {headerSubtitle}
                     </Typography>
                   </Box>
                 </Stack>
 
-                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-                  {lastSavedLabel ? (
+                <Stack
+                  direction="row"
+                  spacing={1}
+                  alignItems="center"
+                  flexWrap="wrap"
+                >
+                  {draftSavedLabel ? (
                     <Chip
-                      label={`Draft saved ${lastSavedLabel}`}
+                      label={`Draft saved ${draftSavedLabel}`}
                       size="small"
                       variant="outlined"
                       sx={{ borderRadius: 999 }}
@@ -1113,9 +1475,9 @@ export default function TeacherUnitPlanPage({ mode }) {
                     startIcon={<SaveIcon />}
                     sx={{ borderRadius: 999, textTransform: "none" }}
                     onClick={() => handleSave({ closeAfter: false })}
-                    disabled={saving}
+                    disabled={saving || shareInProgress}
                   >
-                    {saving ? "Saving…" : "Save"}
+                    {saving ? "Saving…" : shareInProgress ? "Sharing…" : "Save"}
                   </Button>
 
                   <Button
@@ -1123,9 +1485,13 @@ export default function TeacherUnitPlanPage({ mode }) {
                     startIcon={<SaveIcon />}
                     sx={{ borderRadius: 999, textTransform: "none" }}
                     onClick={() => handleSave({ closeAfter: true })}
-                    disabled={saving}
+                    disabled={saving || shareInProgress}
                   >
-                    {saving ? "Saving…" : "Save & Close"}
+                    {saving
+                      ? "Saving…"
+                      : shareInProgress
+                      ? "Sharing…"
+                      : "Save & Close"}
                   </Button>
                 </Stack>
               </Stack>
@@ -1228,7 +1594,12 @@ export default function TeacherUnitPlanPage({ mode }) {
                     top: { md: 96 },
                   }}
                 >
-                  <Stack direction="row" spacing={1.25} alignItems="center" sx={{ px: 1, py: 1 }}>
+                  <Stack
+                    direction="row"
+                    spacing={1.25}
+                    alignItems="center"
+                    sx={{ px: 1, py: 1 }}
+                  >
                     <Box
                       sx={{
                         width: 36,
@@ -1244,10 +1615,16 @@ export default function TeacherUnitPlanPage({ mode }) {
                       <PsychologyIcon fontSize="small" />
                     </Box>
                     <Box>
-                      <Typography sx={{ fontWeight: 800, fontSize: 13 }}>Planner</Typography>
+                      <Typography sx={{ fontWeight: 800, fontSize: 13 }}>
+                        Planner
+                      </Typography>
                       <Typography sx={{ color: "text.secondary", fontSize: 12 }}>
-                        {selectedSection.section_code ? selectedSection.section_code : "Section"}
-                        {selectedSection.year_level ? ` • Year ${selectedSection.year_level}` : ""}
+                        {selectedSection.section_code
+                          ? selectedSection.section_code
+                          : "Section"}
+                        {selectedSection.year_level
+                          ? ` • Year ${selectedSection.year_level}`
+                          : ""}
                       </Typography>
                     </Box>
                   </Stack>
@@ -1265,7 +1642,9 @@ export default function TeacherUnitPlanPage({ mode }) {
                         <ListItemIcon sx={{ minWidth: 34 }}>{s.icon}</ListItemIcon>
                         <ListItemText
                           primary={
-                            <Typography sx={{ fontWeight: 700, fontSize: 13 }}>{s.label}</Typography>
+                            <Typography sx={{ fontWeight: 700, fontSize: 13 }}>
+                              {s.label}
+                            </Typography>
                           }
                         />
                       </ListItemButton>
@@ -1274,7 +1653,12 @@ export default function TeacherUnitPlanPage({ mode }) {
 
                   <Divider sx={{ my: 1 }} />
 
-                  <Stack direction="row" spacing={1} alignItems="center" sx={{ px: 1, pb: 0.75 }}>
+                  <Stack
+                    direction="row"
+                    spacing={1}
+                    alignItems="center"
+                    sx={{ px: 1, pb: 0.75 }}
+                  >
                     <Chip
                       size="small"
                       variant="outlined"
@@ -1303,13 +1687,142 @@ export default function TeacherUnitPlanPage({ mode }) {
                       border: "1px solid rgba(226,232,240,0.9)",
                     }}
                   >
-                    <Typography sx={{ fontWeight: 900, mb: 1 }}>Unit Basics</Typography>
+                    <Typography sx={{ fontWeight: 900, mb: 1 }}>
+                      Unit Basics
+                    </Typography>
+
+                    {/* ✅ SHARE UNIT UI (only addition) */}
+                    <Paper
+                      elevation={0}
+                      sx={{
+                        p: 1.5,
+                        borderRadius: 2.5,
+                        border: "1px solid rgba(226,232,240,0.9)",
+                        bgcolor: "rgba(248,250,252,0.9)",
+                        mb: 2,
+                      }}
+                    >
+                      <Stack spacing={1}>
+                        <Stack
+                          direction={{ xs: "column", md: "row" }}
+                          spacing={1.25}
+                          alignItems={{ xs: "flex-start", md: "center" }}
+                          justifyContent="space-between"
+                        >
+                          <FormControlLabel
+                            control={
+                              <Checkbox
+                                checked={shareEnabled}
+                                onChange={(e) => {
+                                  const on = e.target.checked === true;
+                                  setShareEnabled(on);
+                                  if (!on) {
+                                    // keep selection in case they toggle back on (do not destroy)
+                                    setShareCandidatesError("");
+                                  } else {
+                                    // in edit mode, load candidates on demand
+                                    if (isEdit) loadShareCandidatesFromApi();
+                                  }
+                                }}
+                              />
+                            }
+                            label={
+                              <Stack spacing={0.25}>
+                                <Typography sx={{ fontWeight: 800, fontSize: 13 }}>
+                                  Share this unit to other classes
+                                </Typography>
+                                <Typography
+                                  sx={{ color: "text.secondary", fontSize: 12 }}
+                                >
+                                  Only classes you teach in the same subject area.
+                                </Typography>
+                              </Stack>
+                            }
+                          />
+
+                          {shareEnabled ? (
+                            <Stack direction="row" spacing={1} alignItems="center">
+                              <Chip
+                                size="small"
+                                variant="outlined"
+                                sx={{ borderRadius: 999 }}
+                                label={`${shareTargetSectionIds.length} selected`}
+                              />
+                              {isEdit ? (
+                                <Button
+                                  variant="outlined"
+                                  size="small"
+                                  sx={{
+                                    borderRadius: 999,
+                                    textTransform: "none",
+                                  }}
+                                  onClick={() => loadShareCandidatesFromApi()}
+                                  disabled={shareCandidatesLoading || !authHeaders}
+                                >
+                                  {shareCandidatesLoading ? "Loading…" : "Refresh list"}
+                                </Button>
+                              ) : null}
+                            </Stack>
+                          ) : null}
+                        </Stack>
+
+                        {shareEnabled ? (
+                          <>
+                            {shareCandidatesError ? (
+                              <Alert severity="warning" sx={{ borderRadius: 2 }}>
+                                {shareCandidatesError}
+                              </Alert>
+                            ) : null}
+
+                            <Autocomplete
+                              multiple
+                              options={shareOptions || []}
+                              value={shareSelectedObjects}
+                              loading={shareCandidatesLoading}
+                              disabled={shareInProgress || saving || shareCandidatesLoading}
+                              isOptionEqualToValue={(opt, val) =>
+                                String(getSectionIdAny(opt) || "") ===
+                                String(getSectionIdAny(val) || "")
+                              }
+                              getOptionLabel={(opt) => formatShareCandidateLabel(opt)}
+                              onChange={(_, newValue) => {
+                                const ids = (newValue || [])
+                                  .map((x) => getSectionIdAny(x))
+                                  .filter(Boolean)
+                                  .map((x) => String(x));
+                                setShareTargetSectionIds(ids);
+                              }}
+                              renderInput={(params) => (
+                                <TextField
+                                  {...params}
+                                  label="Select classes to share to"
+                                  placeholder={
+                                    shareCandidatesLoading
+                                      ? "Loading…"
+                                      : (shareOptions || []).length
+                                      ? "Pick one or more classes"
+                                      : "No eligible classes found"
+                                  }
+                                  helperText={
+                                    (shareOptions || []).length
+                                      ? "These classes will get a cloned unit + tasks when you click Save."
+                                      : "No other classes in this subject area were found for you."
+                                  }
+                                />
+                              )}
+                            />
+                          </>
+                        ) : null}
+                      </Stack>
+                    </Paper>
 
                     <Stack spacing={2} direction={{ xs: "column", md: "row" }}>
                       <TextField
                         label="Unit Title"
                         value={plan.title}
-                        onChange={(e) => setPlan((p) => ({ ...p, title: e.target.value }))}
+                        onChange={(e) =>
+                          setPlan((p) => ({ ...p, title: e.target.value }))
+                        }
                         placeholder='Example: "Ecosystems & Energy Flow"'
                         helperText="What is this unit called? Keep it short and specific."
                         fullWidth
@@ -1319,7 +1832,9 @@ export default function TeacherUnitPlanPage({ mode }) {
                         label="Academic Year"
                         placeholder={selectedSection.academic_year || "e.g. 2025/2026"}
                         value={plan.academic_year}
-                        onChange={(e) => setPlan((p) => ({ ...p, academic_year: e.target.value }))}
+                        onChange={(e) =>
+                          setPlan((p) => ({ ...p, academic_year: e.target.value }))
+                        }
                         helperText="Auto-filled. Example: 2025/2026"
                         fullWidth
                       />
@@ -1328,7 +1843,9 @@ export default function TeacherUnitPlanPage({ mode }) {
                         select
                         label="Term"
                         value={plan.term_number ?? ""}
-                        onChange={(e) => setPlan((p) => ({ ...p, term_number: e.target.value }))}
+                        onChange={(e) =>
+                          setPlan((p) => ({ ...p, term_number: e.target.value }))
+                        }
                         helperText="Select the term this unit is taught in (Term 1, Term 2, or Term 3)."
                         fullWidth
                       >
@@ -1338,12 +1855,18 @@ export default function TeacherUnitPlanPage({ mode }) {
                       </TextField>
                     </Stack>
 
-                    <Stack spacing={2} direction={{ xs: "column", md: "row" }} sx={{ mt: 2 }}>
+                    <Stack
+                      spacing={2}
+                      direction={{ xs: "column", md: "row" }}
+                      sx={{ mt: 2 }}
+                    >
                       <TextField
                         label="Start Date"
                         type="date"
                         value={plan.start_date}
-                        onChange={(e) => setPlan((p) => ({ ...p, start_date: e.target.value }))}
+                        onChange={(e) =>
+                          setPlan((p) => ({ ...p, start_date: e.target.value }))
+                        }
                         InputLabelProps={{ shrink: true }}
                         helperText="When does the unit start? Example: 2025-09-02"
                         fullWidth
@@ -1352,7 +1875,9 @@ export default function TeacherUnitPlanPage({ mode }) {
                         label="End Date"
                         type="date"
                         value={plan.end_date}
-                        onChange={(e) => setPlan((p) => ({ ...p, end_date: e.target.value }))}
+                        onChange={(e) =>
+                          setPlan((p) => ({ ...p, end_date: e.target.value }))
+                        }
                         InputLabelProps={{ shrink: true }}
                         helperText="When does the unit end? Example: 2025-10-11"
                         fullWidth
@@ -1362,7 +1887,9 @@ export default function TeacherUnitPlanPage({ mode }) {
                     <TextField
                       label="Unit Overview"
                       value={plan.overview}
-                      onChange={(e) => setPlan((p) => ({ ...p, overview: e.target.value }))}
+                      onChange={(e) =>
+                        setPlan((p) => ({ ...p, overview: e.target.value }))
+                      }
                       placeholder={
                         "Guiding questions:\n" +
                         "• What will students learn and why does it matter?\n" +
@@ -1394,16 +1921,25 @@ export default function TeacherUnitPlanPage({ mode }) {
                       border: "1px solid rgba(226,232,240,0.9)",
                     }}
                   >
-                    <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+                    <Stack
+                      direction="row"
+                      spacing={1}
+                      alignItems="center"
+                      sx={{ mb: 1 }}
+                    >
                       <AutoStoriesIcon fontSize="small" />
-                      <Typography sx={{ fontWeight: 900 }}>Standards & Strands</Typography>
+                      <Typography sx={{ fontWeight: 900 }}>
+                        Standards & Strands
+                      </Typography>
                       <Chip
                         size="small"
                         variant="outlined"
                         label={
                           standardsLastMeta
                             ? `Loaded ${standardsLastMeta.count}${
-                                standardsLastMeta.reason ? ` • ${standardsLastMeta.reason}` : ""
+                                standardsLastMeta.reason
+                                  ? ` • ${standardsLastMeta.reason}`
+                                  : ""
                               }`
                             : "Catalog"
                         }
@@ -1411,16 +1947,21 @@ export default function TeacherUnitPlanPage({ mode }) {
                       />
                     </Stack>
 
-                    <Typography variant="body2" sx={{ color: "text.secondary", fontSize: 13, mb: 1.5 }}>
-                      These come from the SUPERADMIN catalog (read-only). Your selections are stored
-                      in your school tenant unit plan.
+                    <Typography
+                      variant="body2"
+                      sx={{ color: "text.secondary", fontSize: 13, mb: 1.5 }}
+                    >
+                      These come from the SUPERADMIN catalog (read-only). Your
+                      selections are stored in your school tenant unit plan.
                     </Typography>
 
                     <Autocomplete
                       multiple
                       options={standards}
                       loading={standardsLoading}
-                      isOptionEqualToValue={(opt, val) => opt?.standard_code === val?.standard_code}
+                      isOptionEqualToValue={(opt, val) =>
+                        opt?.standard_code === val?.standard_code
+                      }
                       getOptionLabel={(opt) => {
                         if (!opt) return "";
                         const code = opt.standard_code || "";
@@ -1431,7 +1972,8 @@ export default function TeacherUnitPlanPage({ mode }) {
                       value={selectedStandardsObjects}
                       onChange={(_, newValue) => setSelectionsFromStandards(newValue)}
                       onOpen={() => {
-                        if (!standardsLoading && (!standards || standards.length === 0)) loadStandards("");
+                        if (!standardsLoading && (!standards || standards.length === 0))
+                          loadStandards("");
                       }}
                       inputValue={standardsQuery}
                       onInputChange={(_, value, reason) => {
@@ -1443,22 +1985,165 @@ export default function TeacherUnitPlanPage({ mode }) {
                           {...params}
                           label="Select Standards"
                           placeholder={
-                            standardsLoading ? "Loading..." : "Search standards (e.g. Ecosystems, Energy, Forces)"
+                            standardsLoading
+                              ? "Loading..."
+                              : "Search standards (e.g. Ecosystems, Energy, Forces)"
                           }
                           helperText="Guiding question: Which standards does this unit directly teach?"
                         />
                       )}
                     />
 
+                    {/* ✅ NEW: teacher selects strands per selected standard (without breaking existing global picker) */}
+                    {selectedStandardsObjects.length > 0 ? (
+                      <Box sx={{ mt: 2 }}>
+                        <Typography
+                          variant="body2"
+                          sx={{ fontWeight: 800, mb: 1, fontSize: 13 }}
+                        >
+                          Pick strands for each selected standard
+                        </Typography>
+
+                        <Stack spacing={1.5}>
+                          {selectedStandardsObjects.map((std) => {
+                            const sc = std?.standard_code;
+                            if (!sc) return null;
+
+                            const loaded = Object.prototype.hasOwnProperty.call(
+                              strandsByStandard || {},
+                              sc
+                            );
+
+                            const strandOptionsRaw = strandsByStandard?.[sc] || [];
+
+                            const strandOptions = strandOptionsRaw.map((s) => ({
+                              ...s,
+                              standard_code: sc,
+                              standard_title: std?.standard_title || "",
+                              standard_description: std?.standard_description || "",
+                            }));
+
+                            const selectedCodes =
+                              (plan.selections || []).find(
+                                (x) => String(x.standard_code) === String(sc)
+                              )?.strand_codes || [];
+
+                            const valueObjects = selectedCodes
+                              .map((code) =>
+                                strandOptions.find(
+                                  (o) => String(o.strand_code) === String(code)
+                                )
+                              )
+                              .filter(Boolean);
+
+                            const loading = !!strandsLoadingCodes?.[sc];
+
+                            return (
+                              <Paper
+                                key={sc}
+                                elevation={0}
+                                sx={{
+                                  p: 1.25,
+                                  borderRadius: 2.5,
+                                  border: "1px solid rgba(226,232,240,0.9)",
+                                  bgcolor: "rgba(248,250,252,0.75)",
+                                }}
+                              >
+                                <Stack spacing={1}>
+                                  <Stack
+                                    direction={{ xs: "column", md: "row" }}
+                                    spacing={1}
+                                    alignItems={{ xs: "flex-start", md: "center" }}
+                                    justifyContent="space-between"
+                                  >
+                                    <Box>
+                                      <Typography sx={{ fontWeight: 900, fontSize: 13 }}>
+                                        {std.standard_code}
+                                        {std.standard_title ? ` — ${std.standard_title}` : ""}
+                                      </Typography>
+                                      {std.standard_description ? (
+                                        <Typography
+                                          sx={{
+                                            color: "text.secondary",
+                                            fontSize: 12,
+                                            mt: 0.25,
+                                          }}
+                                        >
+                                          {std.standard_description}
+                                        </Typography>
+                                      ) : null}
+                                    </Box>
+
+                                    <Button
+                                      size="small"
+                                      variant="outlined"
+                                      sx={{ borderRadius: 999, textTransform: "none" }}
+                                      onClick={() => ensureStrandsLoaded(sc)}
+                                      disabled={loading}
+                                    >
+                                      {loading
+                                        ? "Loading…"
+                                        : loaded
+                                        ? "Refresh strands"
+                                        : "Load strands"}
+                                    </Button>
+                                  </Stack>
+
+                                  <Autocomplete
+                                    multiple
+                                    options={strandOptions}
+                                    value={valueObjects}
+                                    loading={loading}
+                                    disabled={selectedStandardsObjects.length === 0}
+                                    isOptionEqualToValue={(opt, val) =>
+                                      String(opt?.standard_code) === String(val?.standard_code) &&
+                                      String(opt?.strand_code) === String(val?.strand_code)
+                                    }
+                                    getOptionLabel={(opt) => {
+                                      if (!opt) return "";
+                                      const code = opt?.strand_code ? `${opt.strand_code} — ` : "";
+                                      return `${code}${opt.title || ""}`.trim();
+                                    }}
+                                    onOpen={() => ensureStrandsLoaded(sc)}
+                                    onChange={(_, newValue) =>
+                                      updateStandardStrands(sc, newValue)
+                                    }
+                                    renderInput={(params) => (
+                                      <TextField
+                                        {...params}
+                                        label="Strands"
+                                        placeholder={
+                                          loading
+                                            ? "Loading…"
+                                            : loaded
+                                            ? "Select strand(s)"
+                                            : "Open to load strands"
+                                        }
+                                        helperText="These strands will be saved under this specific standard."
+                                      />
+                                    )}
+                                  />
+                                </Stack>
+                              </Paper>
+                            );
+                          })}
+                        </Stack>
+                      </Box>
+                    ) : null}
+
+                    {/* Existing global picker (kept) */}
                     <Box sx={{ mt: 2 }}>
                       <Autocomplete
                         multiple
                         options={allStrandOptions}
                         value={selectedStrandObjects}
                         disabled={selectedStandardsObjects.length === 0}
-                        loading={selectedStandardCodes.some((sc) => !!strandsLoadingCodes[sc])}
+                        loading={selectedStandardCodes.some(
+                          (sc) => !!strandsLoadingCodes[sc]
+                        )}
                         isOptionEqualToValue={(opt, val) =>
-                          opt?.standard_code === val?.standard_code && opt?.strand_code === val?.strand_code
+                          opt?.standard_code === val?.standard_code &&
+                          opt?.strand_code === val?.strand_code
                         }
                         groupBy={(opt) => opt?.standard_code || "Strands"}
                         getOptionLabel={(opt) => {
@@ -1488,7 +2173,8 @@ export default function TeacherUnitPlanPage({ mode }) {
                       variant="caption"
                       sx={{ display: "block", mt: 1.25, color: "text.secondary" }}
                     >
-                      Subject: {subjectName || "—"} {subjectCode ? `(${subjectCode})` : ""}{" "}
+                      Subject: {subjectName || "—"}{" "}
+                      {subjectCode ? `(${subjectCode})` : ""}{" "}
                       {curriculumName ? `• ${curriculumName}` : ""}
                     </Typography>
                   </Paper>
@@ -1506,7 +2192,9 @@ export default function TeacherUnitPlanPage({ mode }) {
                   >
                     <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
                       <TrackChangesIcon fontSize="small" />
-                      <Typography sx={{ fontWeight: 900 }}>Objectives & Concepts</Typography>
+                      <Typography sx={{ fontWeight: 900 }}>
+                        Objectives & Concepts
+                      </Typography>
                     </Stack>
 
                     <Stack spacing={2}>
@@ -1560,7 +2248,9 @@ export default function TeacherUnitPlanPage({ mode }) {
                               related_concepts: splitBulletLines(e.target.value),
                             }))
                           }
-                          placeholder={"Examples:\n• Interdependence\n• Cause and effect\n• Sustainability"}
+                          placeholder={
+                            "Examples:\n• Interdependence\n• Cause and effect\n• Sustainability"
+                          }
                           helperText="Supporting ideas that connect to the key concepts."
                           multiline
                           minRows={4}
@@ -1571,8 +2261,10 @@ export default function TeacherUnitPlanPage({ mode }) {
                       <TextField
                         label="Global Context"
                         value={plan.global_context}
-                        onChange={(e) => setPlan((p) => ({ ...p, global_context: e.target.value }))}
-                        placeholder={"Example: Globalization and sustainability (how human choices affect ecosystems)"}
+                        onChange={(e) =>
+                          setPlan((p) => ({ ...p, global_context: e.target.value }))
+                        }
+                        placeholder="Example: Globalization and sustainability (how human choices affect ecosystems)"
                         helperText="Guiding question: How does this unit connect to real life or the wider world?"
                         fullWidth
                       />
@@ -1600,7 +2292,10 @@ export default function TeacherUnitPlanPage({ mode }) {
                         label="Statement of Inquiry"
                         value={plan.statement_of_inquiry}
                         onChange={(e) =>
-                          setPlan((p) => ({ ...p, statement_of_inquiry: e.target.value }))
+                          setPlan((p) => ({
+                            ...p,
+                            statement_of_inquiry: e.target.value,
+                          }))
                         }
                         placeholder={
                           "Guiding questions:\n" +
@@ -1710,11 +2405,14 @@ export default function TeacherUnitPlanPage({ mode }) {
                   >
                     <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
                       <ExtensionIcon fontSize="small" />
-                      <Typography sx={{ fontWeight: 900 }}>Learning Experiences</Typography>
+                      <Typography sx={{ fontWeight: 900 }}>
+                        Learning Experiences
+                      </Typography>
                     </Stack>
 
                     <Typography variant="body2" sx={{ color: "text.secondary", mb: 1 }}>
-                      For now, this is a simple list. We can upgrade this to lesson-by-lesson later.
+                      For now, this is a simple list. We can upgrade this to
+                      lesson-by-lesson later.
                     </Typography>
 
                     <TextField
@@ -1727,10 +2425,12 @@ export default function TeacherUnitPlanPage({ mode }) {
                       onChange={(e) =>
                         setPlan((p) => ({
                           ...p,
-                          learning_experiences: splitBulletLines(e.target.value).map((line) => ({
-                            title: line,
-                            description: "",
-                          })),
+                          learning_experiences: splitBulletLines(e.target.value).map(
+                            (line) => ({
+                              title: line,
+                              description: "",
+                            })
+                          ),
                         }))
                       }
                       placeholder={
@@ -1762,7 +2462,9 @@ export default function TeacherUnitPlanPage({ mode }) {
                   >
                     <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
                       <MenuBookIcon fontSize="small" />
-                      <Typography sx={{ fontWeight: 900 }}>Resources & Differentiation</Typography>
+                      <Typography sx={{ fontWeight: 900 }}>
+                        Resources & Differentiation
+                      </Typography>
                     </Stack>
 
                     <Stack spacing={2}>
@@ -1770,7 +2472,10 @@ export default function TeacherUnitPlanPage({ mode }) {
                         label="Resources (one per line)"
                         value={joinBulletLines(plan.resources || [])}
                         onChange={(e) =>
-                          setPlan((p) => ({ ...p, resources: splitBulletLines(e.target.value) }))
+                          setPlan((p) => ({
+                            ...p,
+                            resources: splitBulletLines(e.target.value),
+                          }))
                         }
                         placeholder={
                           "Guiding question: What materials will you use?\n\n" +
@@ -1789,7 +2494,10 @@ export default function TeacherUnitPlanPage({ mode }) {
                         label="Differentiation"
                         value={plan.differentiation}
                         onChange={(e) =>
-                          setPlan((p) => ({ ...p, differentiation: e.target.value }))
+                          setPlan((p) => ({
+                            ...p,
+                            differentiation: e.target.value,
+                          }))
                         }
                         placeholder={
                           "Guiding questions:\n" +
@@ -1818,7 +2526,9 @@ export default function TeacherUnitPlanPage({ mode }) {
                   >
                     <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
                       <FactCheckIcon fontSize="small" />
-                      <Typography sx={{ fontWeight: 900 }}>Planned Assessments</Typography>
+                      <Typography sx={{ fontWeight: 900 }}>
+                        Planned Assessments
+                      </Typography>
                     </Stack>
 
                     <Typography variant="body2" sx={{ color: "text.secondary", mb: 1 }}>
@@ -1835,11 +2545,13 @@ export default function TeacherUnitPlanPage({ mode }) {
                       onChange={(e) =>
                         setPlan((p) => ({
                           ...p,
-                          planned_assessments: splitBulletLines(e.target.value).map((line) => ({
-                            title: line,
-                            linked_standard_codes: [],
-                            linked_strand_codes: [],
-                          })),
+                          planned_assessments: splitBulletLines(e.target.value).map(
+                            (line) => ({
+                              title: line,
+                              linked_standard_codes: [],
+                              linked_strand_codes: [],
+                            })
+                          ),
                         }))
                       }
                       placeholder={
@@ -1881,7 +2593,10 @@ export default function TeacherUnitPlanPage({ mode }) {
                         onChange={(e) =>
                           setPlan((p) => ({
                             ...p,
-                            reflections: { ...(p.reflections || {}), before: e.target.value },
+                            reflections: {
+                              ...(p.reflections || {}),
+                              before: e.target.value,
+                            },
                           }))
                         }
                         placeholder={
@@ -1901,7 +2616,10 @@ export default function TeacherUnitPlanPage({ mode }) {
                         onChange={(e) =>
                           setPlan((p) => ({
                             ...p,
-                            reflections: { ...(p.reflections || {}), during: e.target.value },
+                            reflections: {
+                              ...(p.reflections || {}),
+                              during: e.target.value,
+                            },
                           }))
                         }
                         placeholder={
@@ -1921,7 +2639,10 @@ export default function TeacherUnitPlanPage({ mode }) {
                         onChange={(e) =>
                           setPlan((p) => ({
                             ...p,
-                            reflections: { ...(p.reflections || {}), after: e.target.value },
+                            reflections: {
+                              ...(p.reflections || {}),
+                              after: e.target.value,
+                            },
                           }))
                         }
                         placeholder={
@@ -1940,8 +2661,8 @@ export default function TeacherUnitPlanPage({ mode }) {
                     <Divider sx={{ my: 2 }} />
 
                     <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                      Saving writes only to the current school tenant. Standards/Strands are fetched
-                      read-only from SUPERADMIN tenant catalog.
+                      Saving writes only to the current school tenant.
+                      Standards/Strands are fetched read-only from SUPERADMIN tenant catalog.
                     </Typography>
                   </Paper>
 
@@ -1952,6 +2673,121 @@ export default function TeacherUnitPlanPage({ mode }) {
           </Box>
         </Box>
       </Box>
+
+      {/* Share results dialog */}
+      <Dialog
+        open={shareResultOpen}
+        onClose={() => setShareResultOpen(false)}
+        fullWidth
+        maxWidth="md"
+      >
+        <DialogTitle sx={{ fontWeight: 900 }}>Unit shared</DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={1.25}>
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+              We cloned this unit (and tasks) to the selected classes.
+            </Typography>
+
+            {Array.isArray(shareResult?.created) && shareResult.created.length ? (
+              <Paper
+                elevation={0}
+                sx={{
+                  p: 1.25,
+                  borderRadius: 2.5,
+                  border: "1px solid rgba(226,232,240,0.9)",
+                  bgcolor: "rgba(248,250,252,0.9)",
+                }}
+              >
+                <Stack spacing={1}>
+                  {shareResult.created.map((row, idx) => (
+                    <Stack
+                      key={`${row?.unit_id || idx}`}
+                      direction={{ xs: "column", md: "row" }}
+                      spacing={1}
+                      alignItems={{ xs: "flex-start", md: "center" }}
+                      justifyContent="space-between"
+                      sx={{
+                        p: 1,
+                        borderRadius: 2,
+                        border: "1px solid rgba(226,232,240,0.9)",
+                        bgcolor: "#fff",
+                      }}
+                    >
+                      <Box>
+                        <Typography sx={{ fontWeight: 800, fontSize: 13 }}>
+                          {row?.target_class_name || "Class"}
+                          {row?.target_section_code
+                            ? ` • ${row.target_section_code}`
+                            : ""}
+                        </Typography>
+                        <Typography sx={{ color: "text.secondary", fontSize: 12 }}>
+                          Unit: {row?.title || "Untitled"} {"  "}•{"  "}
+                          Standards: {row?.cloned_standards ?? 0} {"  "}•{"  "}
+                          Tasks: {row?.cloned_tasks ?? 0}
+                        </Typography>
+                        {row?.pdfError ? (
+                          <Typography
+                            sx={{ color: "warning.main", fontSize: 12, mt: 0.25 }}
+                          >
+                            PDF: {row.pdfError}
+                          </Typography>
+                        ) : null}
+                      </Box>
+
+                      {row?.target_section_id && row?.unit_id ? (
+                        <Button
+                          variant="outlined"
+                          size="small"
+                          sx={{ borderRadius: 999, textTransform: "none" }}
+                          onClick={() => {
+                            setShareResultOpen(false);
+                            navigate(
+                              `/teacher/units/${encodeURIComponent(
+                                row.target_section_id
+                              )}/${encodeURIComponent(row.unit_id)}`
+                            );
+                          }}
+                        >
+                          Open unit
+                        </Button>
+                      ) : null}
+                    </Stack>
+                  ))}
+                </Stack>
+              </Paper>
+            ) : (
+              <Alert severity="info" sx={{ borderRadius: 2 }}>
+                Share completed, but no detailed results were returned.
+              </Alert>
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button
+            onClick={() => setShareResultOpen(false)}
+            variant="contained"
+            sx={{ borderRadius: 999, textTransform: "none" }}
+          >
+            Done
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Share snackbar */}
+      <Snackbar
+        open={shareSnack.open}
+        autoHideDuration={4500}
+        onClose={() => setShareSnack((s) => ({ ...s, open: false }))}
+        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+      >
+        <Alert
+          severity={shareSnack.severity}
+          onClose={() => setShareSnack((s) => ({ ...s, open: false }))}
+          sx={{ borderRadius: 2 }}
+        >
+          {shareSnack.message}
+        </Alert>
+      </Snackbar>
 
       <Box
         sx={{

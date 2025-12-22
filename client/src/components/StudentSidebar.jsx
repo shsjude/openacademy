@@ -1,4 +1,6 @@
+// C:\Users\otunb\openacademy\client\src\components\StudentSidebar.jsx
 import React from "react";
+import { useNavigate, useLocation } from "react-router-dom";
 import {
   Box,
   Paper,
@@ -43,19 +45,77 @@ function StudentSidebar({
   const theme = useTheme();
   const isMdUp = useMediaQuery(theme.breakpoints.up("md"));
 
+  const navigate = useNavigate();
+  const location = useLocation();
+
   const [collapsed, setCollapsed] = React.useState(false);
   const [classesNavOpen, setClassesNavOpen] = React.useState(true);
 
   const drawerWidth = collapsed && isMdUp ? 80 : 260;
 
-  const handleSelectNav = (view) => {
-    if (typeof onViewChange === "function") onViewChange(view);
+  const isOnStudentDashboard = React.useMemo(() => {
+    const p = String(location?.pathname || "");
+    // covers:
+    // - /student/dashboard
+    // - /student/dashboard/anything (if you ever add nested routes)
+    return p === "/student/dashboard" || p.startsWith("/student/dashboard/");
+  }, [location?.pathname]);
+
+  const closeMobileIfNeeded = React.useCallback(() => {
     if (!isMdUp && typeof onCloseMobile === "function") onCloseMobile();
+  }, [isMdUp, onCloseMobile]);
+
+  const handleSelectNav = (view) => {
+    // If you're not on dashboard, "Overview" should still go to dashboard route.
+    // (Timetable in your student app appears to be a view inside dashboard, so we go there too.)
+    if (!isOnStudentDashboard) {
+      navigate("/student/dashboard", {
+        state: { view, source: "sidebar-nav", from: location?.pathname || "" },
+      });
+      closeMobileIfNeeded();
+      return;
+    }
+
+    if (typeof onViewChange === "function") onViewChange(view);
+    closeMobileIfNeeded();
   };
 
+  /**
+   * ✅ IMPORTANT FIX:
+   * When clicking a class from ANY page (task page, etc),
+   * route to /student/dashboard AND pass openSectionId so StudentDashboard
+   * auto-opens that class overview.
+   */
   const handleSelectClassInternal = (sectionId) => {
-    if (typeof onSelectClass === "function") onSelectClass(sectionId);
-    if (!isMdUp && typeof onCloseMobile === "function") onCloseMobile();
+    if (!sectionId) return;
+
+    // If we are NOT currently on /student/dashboard, route there with state
+    if (!isOnStudentDashboard) {
+      navigate("/student/dashboard", {
+        state: {
+          openSectionId: sectionId,
+          goToOverview: true,
+          source: "sidebar-class",
+          from: (location?.pathname || "") + (location?.search || ""),
+        },
+      });
+      closeMobileIfNeeded();
+      return;
+    }
+
+    // Already on dashboard: use the existing in-page behavior
+    if (typeof onViewChange === "function") onViewChange("class");
+
+    if (typeof onSelectClass === "function") {
+      try {
+        onSelectClass(sectionId, { goToOverview: true, source: "sidebar" });
+      } catch (e) {
+        // Backwards compatible: parent may accept only (sectionId)
+        onSelectClass(sectionId);
+      }
+    }
+
+    closeMobileIfNeeded();
   };
 
   const content = (
@@ -136,7 +196,7 @@ function StudentSidebar({
             disableHoverListener={!collapsed}
           >
             <ListItemButton
-              selected={activeView === "dashboard"}
+              selected={activeView === "dashboard" && isOnStudentDashboard}
               onClick={() => handleSelectNav("dashboard")}
               sx={{ borderRadius: 2, mb: 0.5, px: collapsed ? 1.2 : 1.6 }}
             >
@@ -161,7 +221,7 @@ function StudentSidebar({
             disableHoverListener={!collapsed}
           >
             <ListItemButton
-              selected={activeView === "timetable"}
+              selected={activeView === "timetable" && isOnStudentDashboard}
               onClick={() => handleSelectNav("timetable")}
               sx={{ borderRadius: 2, mb: 0.5, px: collapsed ? 1.2 : 1.6 }}
             >
@@ -250,7 +310,10 @@ function StudentSidebar({
                     {classes.map((cls) => (
                       <ListItemButton
                         key={cls.section_id}
-                        selected={selectedClassId === cls.section_id}
+                        selected={
+                          String(selectedClassId) === String(cls.section_id) ||
+                          String(selectedSection) === String(cls.section_id)
+                        }
                         onClick={() => handleSelectClassInternal(cls.section_id)}
                         sx={{ borderRadius: 2, mb: 0.25, pl: 4 }}
                       >
@@ -271,7 +334,11 @@ function StudentSidebar({
                           primaryTypographyProps={{
                             fontSize: 13,
                             fontWeight:
-                              selectedClassId === cls.section_id ? 600 : 500,
+                              String(selectedClassId) ===
+                                String(cls.section_id) ||
+                              String(selectedSection) === String(cls.section_id)
+                                ? 600
+                                : 500,
                           }}
                           secondaryTypographyProps={{
                             fontSize: 11,

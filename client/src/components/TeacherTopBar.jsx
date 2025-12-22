@@ -51,6 +51,7 @@ function TeacherTopBar({
 }) {
   const theme = useTheme();
   const isMdUp = useMediaQuery(theme.breakpoints.up("md"));
+  const isSmDown = useMediaQuery(theme.breakpoints.down("sm")); // ✅ mobile sizing
 
   const [localSearch, setLocalSearch] = useState("");
 
@@ -65,6 +66,42 @@ function TeacherTopBar({
 
   const value = isControlled ? searchValue : localSearch;
 
+  // ✅ small/tight sizing for mobile (keep everything, just smaller)
+  const sizes = useMemo(() => {
+    if (!isSmDown) {
+      return {
+        toolbarGap: 2,
+        toolbarPy: 0,
+        toolbarPx: 2,
+        iconBtnPad: 0.75,
+        leftAvatar: 36,
+        rightAvatar: 36,
+        titleVariant: "h6",
+        titleSx: { fontWeight: 600, letterSpacing: 0.3, lineHeight: 1.1 },
+        subVariant: "caption",
+        subSx: { opacity: 0.85, display: "block" },
+        rightStackSpacing: 1.5,
+        logoutPx: 2,
+        logoutFont: 13,
+      };
+    }
+    return {
+      toolbarGap: 1,
+      toolbarPy: 0.5,
+      toolbarPx: 1,
+      iconBtnPad: 0.4,
+      leftAvatar: 28,
+      rightAvatar: 28,
+      titleVariant: "subtitle2",
+      titleSx: { fontWeight: 700, letterSpacing: 0.2, lineHeight: 1.05, fontSize: 13 },
+      subVariant: "caption",
+      subSx: { opacity: 0.85, display: "block", fontSize: 10, lineHeight: 1.1 },
+      rightStackSpacing: 0.75,
+      logoutPx: 1.2,
+      logoutFont: 12,
+    };
+  }, [isSmDown]);
+
   return (
     <AppBar
       position="fixed"
@@ -76,47 +113,66 @@ function TeacherTopBar({
           "linear-gradient(90deg, rgba(30,64,175,0.98), rgba(37,99,235,0.98))",
       }}
     >
-      <Toolbar sx={{ display: "flex", gap: 2 }}>
+      <Toolbar
+        disableGutters
+        sx={{
+          display: "flex",
+          alignItems: "center",
+          gap: sizes.toolbarGap,
+          px: sizes.toolbarPx,
+          py: sizes.toolbarPy,
+          minHeight: { xs: 56, sm: 64 },
+          overflow: "hidden",
+        }}
+      >
         {!isMdUp && (
           <IconButton
             color="inherit"
             edge="start"
             onClick={onToggleSidebar}
-            sx={{ mr: 1 }}
+            sx={{
+              mr: 0,
+              p: sizes.iconBtnPad,
+              flexShrink: 0,
+            }}
           >
-            <MenuIcon />
+            <MenuIcon fontSize={isSmDown ? "small" : "medium"} />
           </IconButton>
         )}
 
         <Stack
           direction="row"
           alignItems="center"
-          spacing={1.5}
+          spacing={isSmDown ? 0.8 : 1.5}
           sx={{ flexGrow: 1, minWidth: 0 }}
         >
           <Avatar
             sx={{
-              width: 36,
-              height: 36,
+              width: sizes.leftAvatar,
+              height: sizes.leftAvatar,
               bgcolor: "common.white",
               color: "primary.main",
               boxShadow: 2,
+              flexShrink: 0,
             }}
           >
-            <SchoolIcon />
+            <SchoolIcon fontSize={isSmDown ? "small" : "medium"} />
           </Avatar>
+
           <Box sx={{ minWidth: 0 }}>
             <Typography
-              variant="h6"
+              variant={sizes.titleVariant}
               noWrap
-              sx={{ fontWeight: 600, letterSpacing: 0.3, lineHeight: 1.1 }}
+              sx={sizes.titleSx}
+              title={brandName}
             >
               {brandName}
             </Typography>
             <Typography
-              variant="caption"
+              variant={sizes.subVariant}
               noWrap
-              sx={{ opacity: 0.85, display: "block" }}
+              sx={sizes.subSx}
+              title={`${school} • Teacher Workspace`}
             >
               {school} • Teacher Workspace
             </Typography>
@@ -152,7 +208,7 @@ function TeacherTopBar({
               }
             }}
             sx={{
-              width: { sm: 260, md: 320 },
+              width: { sm: 240, md: 320 },
               background: "#ffffff",
               borderRadius: 999,
               "& .MuiOutlinedInput-root": {
@@ -182,24 +238,29 @@ function TeacherTopBar({
 
         <IconButton
           color="inherit"
-          sx={{ display: { xs: "none", sm: "flex" } }}
+          sx={{ display: { xs: "none", sm: "flex" }, p: sizes.iconBtnPad }}
           onClick={onCalendarClick}
         >
-          <CalendarMonthIcon />
+          <CalendarMonthIcon fontSize={isSmDown ? "small" : "medium"} />
         </IconButton>
 
-        <IconButton color="inherit">
+        <IconButton color="inherit" sx={{ p: sizes.iconBtnPad, flexShrink: 0 }}>
           <Badge
             color="error"
             variant="dot"
             overlap="circular"
             invisible={upcomingCount === 0}
           >
-            <NotificationsIcon />
+            <NotificationsIcon fontSize={isSmDown ? "small" : "medium"} />
           </Badge>
         </IconButton>
 
-        <Stack direction="row" spacing={1.5} alignItems="center">
+        <Stack
+          direction="row"
+          spacing={sizes.rightStackSpacing}
+          alignItems="center"
+          sx={{ flexShrink: 0, minWidth: 0 }}
+        >
           <Box
             sx={{
               textAlign: "right",
@@ -207,7 +268,12 @@ function TeacherTopBar({
               maxWidth: 180,
             }}
           >
-            <Typography variant="body2" sx={{ fontWeight: 500 }} noWrap title={fullName}>
+            <Typography
+              variant="body2"
+              sx={{ fontWeight: 500 }}
+              noWrap
+              title={fullName}
+            >
               {fullName}
             </Typography>
             <Typography variant="caption" sx={{ opacity: 0.9 }}>
@@ -233,12 +299,12 @@ function TeacherTopBar({
             style={{ display: "none" }}
           />
 
-          <Box sx={{ position: "relative" }}>
+          <Box sx={{ position: "relative", flexShrink: 0 }}>
             <Avatar
               src={avatarUrl || undefined}
               sx={{
-                width: 36,
-                height: 36,
+                width: sizes.rightAvatar,
+                height: sizes.rightAvatar,
                 border: "2px solid rgba(255,255,255,0.85)",
                 boxShadow: 2,
                 cursor: uploadingAvatar ? "default" : "pointer",
@@ -260,22 +326,29 @@ function TeacherTopBar({
                   borderRadius: "50%",
                 }}
               >
-                <CircularProgress size={20} color="inherit" />
+                <CircularProgress size={isSmDown ? 16 : 20} color="inherit" />
               </Box>
             )}
           </Box>
 
           <Button
             color="inherit"
-            startIcon={<LogoutIcon />}
+            startIcon={<LogoutIcon fontSize="small" />}
             onClick={onLogout}
             sx={{
               textTransform: "none",
               borderRadius: 999,
-              px: 2,
-              ml: { xs: 0.5, sm: 1.5 },
+              px: sizes.logoutPx,
+              ml: { xs: 0.25, sm: 1.5 },
               border: "1px solid rgba(255,255,255,0.6)",
-              fontSize: 13,
+              fontSize: sizes.logoutFont,
+              minHeight: isSmDown ? 30 : 36,
+              lineHeight: 1,
+              flexShrink: 0,
+              "& .MuiButton-startIcon": {
+                mr: isSmDown ? 0.5 : 0.75,
+                ml: 0,
+              },
             }}
           >
             Logout

@@ -4,6 +4,25 @@ import { requireTeacher } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
+/* =========================================================
+   ✅ NORMAL DEBUG (SAFE / NOT NOISY)
+   - Adds a request id and logs only key attendance values
+   ========================================================= */
+
+function makeRid() {
+  return (
+    "att-" +
+    Date.now().toString(36) +
+    "-" +
+    Math.random().toString(36).slice(2, 8)
+  );
+}
+function log(req, label, obj) {
+  const id = req._rid || "no-rid";
+  if (obj === undefined) console.log(`[teacherAttendance][${id}] ${label}`);
+  else console.log(`[teacherAttendance][${id}] ${label}`, obj);
+}
+
 /**
  * Helper to get the current tenant from the logged-in teacher.
  */
@@ -111,22 +130,61 @@ async function ensureTeacherCanAccessStudent(
   }
 }
 
-/**
- * Normalise an incoming date string (any ISO-ish) to YYYY-MM-DD.
- * Throws 400 on invalid.
- */
+/* =========================================================
+   ✅ FIX: DATE NORMALIZATION (NO ROLLOVER)
+   - Your old version used toISOString()/UTC and getUTCDay()
+     which can shift the date (rollover) depending on timezone.
+   - This version:
+     1) treats YYYY-MM-DD as the literal date (no timezone math)
+     2) if given an ISO datetime, extracts YYYY-MM-DD if present
+     3) otherwise parses and formats using LOCAL date parts
+   ========================================================= */
+
+function pad2(n) {
+  return String(n).padStart(2, "0");
+}
+
+function formatLocalYYYYMMDD(d) {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
 function normalizeDateOrThrow(rawDate) {
-  if (!rawDate) {
-    const today = new Date();
-    return today.toISOString().slice(0, 10);
+  // default: today's LOCAL date (prevents UTC rollover)
+  if (!rawDate) return formatLocalYYYYMMDD(new Date());
+
+  const s = String(rawDate).trim();
+
+  // If it starts with YYYY-MM-DD, trust that date literally (no timezone conversion).
+  // Handles: "2025-12-21" and "2025-12-21T08:00:00.000Z" etc.
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) {
+    const y = Number(m[1]);
+    const mo = Number(m[2]);
+    const da = Number(m[3]);
+
+    // Basic validation (prevents weird rollover like 2025-02-30)
+    const check = new Date(y, mo - 1, da);
+    if (
+      check.getFullYear() !== y ||
+      check.getMonth() !== mo - 1 ||
+      check.getDate() !== da
+    ) {
+      const err = new Error("Invalid date");
+      err.statusCode = 400;
+      throw err;
+    }
+
+    return `${m[1]}-${m[2]}-${m[3]}`;
   }
-  const d = new Date(rawDate);
+
+  // Fallback: parse and convert to LOCAL date string
+  const d = new Date(s);
   if (Number.isNaN(d.getTime())) {
     const err = new Error("Invalid date");
     err.statusCode = 400;
     throw err;
   }
-  return d.toISOString().slice(0, 10);
+  return formatLocalYYYYMMDD(d);
 }
 
 /**
@@ -136,18 +194,30 @@ function normalizeDateOrThrow(rawDate) {
  *   - section_timetables.day_of_week (1=Mon,...,7=Sun)
  *   - optionally section_timetable_slots.weekday (legacy / alt table)
  *
- * We treat the date as valid if it appears in EITHER table.
+ * ✅ FIX: use LOCAL weekday from the literal YYYY-MM-DD date (NO UTC day)
  */
+function weekdayFromYYYYMMDD_Local(isoDate) {
+  const m = String(isoDate).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const da = Number(m[3]);
+
+  const d = new Date(y, mo - 1, da); // local midnight
+  if (Number.isNaN(d.getTime())) return null;
+
+  const jsDay = d.getDay(); // 0-6, Sunday=0 (LOCAL)
+  return jsDay === 0 ? 7 : jsDay; // 1=Mon,...,7=Sun
+}
+
 async function isDateOnClassScheduleDB(db, tenantId, sectionId, isoDate) {
-  const d = new Date(isoDate);
-  if (Number.isNaN(d.getTime())) {
+  const weekday = weekdayFromYYYYMMDD_Local(isoDate);
+  if (!weekday) {
     const err = new Error("Invalid date");
     err.statusCode = 400;
     throw err;
   }
-
-  const jsDay = d.getUTCDay(); // 0-6, Sunday=0
-  const weekday = jsDay === 0 ? 7 : jsDay; // 1=Mon,...,7=Sun
 
   const result = await db.query(
     `
@@ -271,6 +341,8 @@ router.get(
   "/classes/:sectionId/attendance",
   requireTeacher,
   async (req, res) => {
+    req._rid = makeRid();
+
     const db = req.db;
     const tenantId = getTenantId(req);
     const teacherUserId = getCurrentUserId(req);
@@ -289,6 +361,7 @@ router.get(
         sectionId
       );
 
+      const weekday = weekdayFromYYYYMMDD_Local(attendanceDate);
       const isClassDay = await isDateOnClassScheduleDB(
         db,
         tenantId,
@@ -303,6 +376,17 @@ router.get(
         attendanceDate
       );
 
+      log(req, "GET attendance", {
+        rawDate: rawDate || null,
+        attendanceDate,
+        weekday,
+        isClassDay,
+        hasExistingAttendance,
+        sectionId,
+        tenantId,
+      });
+
+      // If not scheduled AND no existing rows, block as before
       if (!isClassDay && !hasExistingAttendance) {
         const message =
           "No class scheduled for this date; you can only take attendance on days when this class appears on the timetable.";
@@ -349,12 +433,19 @@ router.get(
         [tenantId, sectionId, attendanceDate]
       );
 
+      // ✅ IMPORTANT: do NOT lie to the client about class day.
+      // If they are viewing old attendance after timetable changes,
+      // this will correctly show is_class_day=false but still allow edit.
       return res.json({
         section,
         date: attendanceDate,
         students: studentsResult.rows,
-        is_class_day: true,
+        is_class_day: isClassDay,
         has_existing_attendance: hasExistingAttendance,
+        message:
+          !isClassDay && hasExistingAttendance
+            ? "This date is not currently on the timetable, but attendance exists for this day (likely saved before a timetable change). You can view/edit it."
+            : undefined,
       });
     } catch (err) {
       console.error("❌ Error fetching attendance:", err);
@@ -373,6 +464,8 @@ router.post(
   "/classes/:sectionId/attendance",
   requireTeacher,
   async (req, res) => {
+    req._rid = makeRid();
+
     const db = req.db;
     const tenantId = getTenantId(req);
     const teacherUserId = getCurrentUserId(req);
@@ -386,6 +479,7 @@ router.post(
 
       await ensureTeacherOwnsSection(db, tenantId, teacherUserId, sectionId);
 
+      const weekday = weekdayFromYYYYMMDD_Local(attendanceDate);
       const isClassDay = await isDateOnClassScheduleDB(
         db,
         tenantId,
@@ -398,6 +492,17 @@ router.post(
         sectionId,
         attendanceDate
       );
+
+      log(req, "POST attendance", {
+        rawDate: rawDate || null,
+        attendanceDate,
+        weekday,
+        isClassDay,
+        hasExistingAttendance,
+        sectionId,
+        tenantId,
+        recordsCount: Array.isArray(records) ? records.length : null,
+      });
 
       if (!isClassDay && !hasExistingAttendance) {
         const err = new Error(
@@ -631,18 +736,6 @@ router.get("/students/:studentId", requireTeacher, async (req, res) => {
    ✅ NEW: TEACHER STUDENT PROFILE (matches schooladmin shape)
    ========================================================= */
 
-/**
- * GET /teacher/students/:studentId/profile
- *
- * Same payload shape as schooladmin:
- * {
- *   student, guardians, enrollments, attendance, grades,
- *   health_profile, incident_reports, health_incidents:[]
- * }
- *
- * Teacher-scoped: requires ACTIVE enrollment in a section owned by this teacher.
- * Attendance/grades are limited to teacher-owned sections.
- */
 router.get("/students/:studentId/profile", requireTeacher, async (req, res) => {
   const db = req.db;
   const tenantId = getTenantId(req);
@@ -922,17 +1015,6 @@ router.get("/students/:studentId/profile", requireTeacher, async (req, res) => {
    ✅ NEW: TEACHER TIMETABLE FOR STUDENT
    ========================================================= */
 
-/**
- * GET /teacher/students/:studentId/timetable
- *
- * Returns:
- * { items: [...] }
- *
- * items include:
- * - day_of_week (1-7)
- * - block_number
- * - section_id, section_code, class_name, year_level, subject_name
- */
 router.get(
   "/students/:studentId/timetable",
   requireTeacher,
@@ -952,10 +1034,6 @@ router.get(
         studentId
       );
 
-      // Pull timetable blocks for sections where:
-      // - student is ACTIVE
-      // - section is owned by this teacher
-      // Supports BOTH section_timetables (day_of_week) and legacy section_timetable_slots (weekday)
       const result = await db.query(
         `
         WITH teacher_sections AS (
@@ -1038,10 +1116,6 @@ router.get(
    ✅ NEW: TEACHER HEALTH PROFILE (PUT)
    ========================================================= */
 
-/**
- * PUT /teacher/students/:studentId/health-profile
- * Body: { medical_conditions, medications, allergies, blood_group, genotype, notes }
- */
 router.put(
   "/students/:studentId/health-profile",
   requireTeacher,
@@ -1134,9 +1208,6 @@ router.put(
    ✅ NEW: TEACHER INCIDENTS (CRUD)
    ========================================================= */
 
-/**
- * GET /teacher/students/:studentId/incidents
- */
 router.get(
   "/students/:studentId/incidents",
   requireTeacher,
@@ -1199,9 +1270,6 @@ router.get(
   }
 );
 
-/**
- * POST /teacher/students/:studentId/incidents
- */
 router.post(
   "/students/:studentId/incidents",
   requireTeacher,
@@ -1297,9 +1365,6 @@ router.post(
   }
 );
 
-/**
- * PUT /teacher/students/:studentId/incidents/:incidentId
- */
 router.put(
   "/students/:studentId/incidents/:incidentId",
   requireTeacher,
@@ -1401,9 +1466,6 @@ router.put(
   }
 );
 
-/**
- * DELETE /teacher/students/:studentId/incidents/:incidentId
- */
 router.delete(
   "/students/:studentId/incidents/:incidentId",
   requireTeacher,

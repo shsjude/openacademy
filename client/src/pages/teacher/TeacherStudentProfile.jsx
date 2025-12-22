@@ -35,6 +35,10 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
+  useMediaQuery,
+  useTheme,
+  Card,
+  CardContent,
 } from "@mui/material";
 
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
@@ -124,7 +128,7 @@ async function apiJson(path, { method = "GET", headers = {}, body } = {}) {
   return data;
 }
 
-// ---------- Timetable Grid (ManageBac-style weekly layout) ----------
+// ---------- Timetable Grid (desktop/table) ----------
 function TimetableGrid({ items, blockTimes }) {
   const timetableByDayBlock = useMemo(() => {
     const map = {};
@@ -177,7 +181,10 @@ function TimetableGrid({ items, blockTimes }) {
                 "&:last-of-type": { borderRight: "none" },
               }}
             >
-              <Typography variant="caption" sx={{ fontWeight: 600, display: "block" }}>
+              <Typography
+                variant="caption"
+                sx={{ fontWeight: 600, display: "block" }}
+              >
                 {day.label}
               </Typography>
             </TableCell>
@@ -202,14 +209,18 @@ function TimetableGrid({ items, blockTimes }) {
                   P{block}
                 </Typography>
                 {timeLabel && (
-                  <Typography variant="caption" sx={{ display: "block", opacity: 0.7 }}>
+                  <Typography
+                    variant="caption"
+                    sx={{ display: "block", opacity: 0.7 }}
+                  >
                     {timeLabel}
                   </Typography>
                 )}
               </TableCell>
 
               {DAYS_OF_WEEK.map((day) => {
-                const cellItems = (timetableByDayBlock[day.value] || {})[block] || [];
+                const cellItems =
+                  (timetableByDayBlock[day.value] || {})[block] || [];
                 return (
                   <TableCell
                     key={day.value}
@@ -232,20 +243,35 @@ function TimetableGrid({ items, blockTimes }) {
                             p: 1,
                             borderRadius: 1.5,
                             bgcolor: "background.paper",
-                            border: (theme) => `1px solid ${theme.palette.grey[300]}`,
+                            border: (theme) =>
+                              `1px solid ${theme.palette.grey[300]}`,
                             boxShadow: 1,
                             fontSize: 12,
                           }}
                         >
-                          <Typography variant="body2" sx={{ fontWeight: 500, fontSize: 13 }} noWrap>
-                            {item.subject_name || item.class_name || item.section_code}
+                          <Typography
+                            variant="body2"
+                            sx={{ fontWeight: 500, fontSize: 13 }}
+                            noWrap
+                          >
+                            {item.subject_name ||
+                              item.class_name ||
+                              item.section_code}
                           </Typography>
-                          <Typography variant="caption" sx={{ display: "block", opacity: 0.8 }} noWrap>
+                          <Typography
+                            variant="caption"
+                            sx={{ display: "block", opacity: 0.8 }}
+                            noWrap
+                          >
                             {item.section_code}
                             {item.class_name ? ` • ${item.class_name}` : ""}
                           </Typography>
                           {item.year_level && (
-                            <Typography variant="caption" sx={{ display: "block", opacity: 0.7 }} noWrap>
+                            <Typography
+                              variant="caption"
+                              sx={{ display: "block", opacity: 0.7 }}
+                              noWrap
+                            >
                               {item.year_level}
                             </Typography>
                           )}
@@ -260,6 +286,135 @@ function TimetableGrid({ items, blockTimes }) {
         })}
       </TableBody>
     </Table>
+  );
+}
+
+// ---------- Timetable Mobile (cards/list) ----------
+function TimetableMobile({ items, blockTimes }) {
+  const normalized = useMemo(() => {
+    const safe = Array.isArray(items) ? items : [];
+    // stable sort: day asc then block asc
+    return safe
+      .slice()
+      .sort((a, b) => {
+        const da = a.day_of_week || 0;
+        const db = b.day_of_week || 0;
+        if (da !== db) return da - db;
+        const ba = a.block_number || 0;
+        const bb = b.block_number || 0;
+        if (ba !== bb) return ba - bb;
+        return 0;
+      });
+  }, [items]);
+
+  const groups = useMemo(() => {
+    const map = new Map();
+    normalized.forEach((it) => {
+      const day = it.day_of_week || 0;
+      const block = it.block_number || 0;
+      const key = `${day}-${block}`;
+      if (!map.has(key)) map.set(key, { day, block, items: [] });
+      map.get(key).items.push(it);
+    });
+    return Array.from(map.values());
+  }, [normalized]);
+
+  const dayLabel = (dayValue) =>
+    DAYS_OF_WEEK.find((d) => d.value === dayValue)?.label || `Day ${dayValue}`;
+
+  if (!groups.length) {
+    return (
+      <Typography variant="body2" sx={{ opacity: 0.7 }}>
+        No timetable blocks assigned for this student.
+      </Typography>
+    );
+  }
+
+  return (
+    <Stack spacing={1.25}>
+      {groups.map((g) => {
+        const timeLabel = blockTimes?.[g.block] || "";
+        return (
+          <Card
+            key={`${g.day}-${g.block}`}
+            variant="outlined"
+            sx={{ borderRadius: 2, overflow: "hidden" }}
+          >
+            <Box
+              sx={{
+                px: 1.5,
+                py: 1,
+                bgcolor: "grey.50",
+                borderBottom: (theme) => `1px solid ${theme.palette.divider}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 1,
+              }}
+            >
+              <Box>
+                <Typography
+                  variant="body2"
+                  sx={{ fontWeight: 700, lineHeight: 1.2 }}
+                >
+                  {dayLabel(g.day)} • P{g.block}
+                </Typography>
+                {timeLabel ? (
+                  <Typography variant="caption" sx={{ opacity: 0.75 }}>
+                    {timeLabel}
+                  </Typography>
+                ) : null}
+              </Box>
+              <Chip
+                size="small"
+                label={`${g.items.length} ${
+                  g.items.length === 1 ? "class" : "classes"
+                }`}
+                variant="outlined"
+              />
+            </Box>
+
+            <CardContent sx={{ p: 1.5 }}>
+              <Stack spacing={1}>
+                {g.items.map((it, idx) => (
+                  <Box
+                    key={`${g.day}-${g.block}-${idx}`}
+                    sx={{
+                      p: 1.25,
+                      borderRadius: 2,
+                      bgcolor: "background.paper",
+                      border: (theme) => `1px solid ${theme.palette.divider}`,
+                      boxShadow: 0,
+                    }}
+                  >
+                    <Typography variant="body2" sx={{ fontWeight: 700 }} noWrap>
+                      {it.subject_name || it.class_name || it.section_code}
+                    </Typography>
+                    <Typography
+                      variant="caption"
+                      sx={{ display: "block", opacity: 0.8 }}
+                      noWrap
+                    >
+                      {it.section_code}
+                      {it.class_name ? ` • ${it.class_name}` : ""}
+                    </Typography>
+                    {it.year_level ? (
+                      <Typography
+                        variant="caption"
+                        sx={{ display: "block", opacity: 0.7 }}
+                        noWrap
+                      >
+                        {it.year_level}
+                      </Typography>
+                    ) : null}
+                  </Box>
+                ))}
+              </Stack>
+            </CardContent>
+          </Card>
+        );
+      })}
+    </Stack>
   );
 }
 
@@ -289,6 +444,10 @@ export default function TeacherStudentProfile() {
   const navigate = useNavigate();
   const { studentId } = useParams();
   const query = useQuery();
+
+  const theme = useTheme();
+  const isSmDown = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMdDown = useMediaQuery(theme.breakpoints.down("md"));
 
   const fromSectionId = query.get("sectionId") || "";
 
@@ -324,7 +483,8 @@ export default function TeacherStudentProfile() {
   const stored = localStorage.getItem("app_user");
   const appUser = stored ? JSON.parse(stored) : null;
   const fullNameCurrent = appUser?.full_name || "Teacher";
-  const school = appUser?.school || appUser?.tenant_name || appUser?.tenant_code || "My School";
+  const school =
+    appUser?.school || appUser?.tenant_name || appUser?.tenant_code || "My School";
   const avatarUrlCurrent = appUser?.avatar_url || "";
 
   const authHeaders = useMemo(() => {
@@ -444,7 +604,8 @@ export default function TeacherStudentProfile() {
   useEffect(() => {
     if (!profile) return;
 
-    const { health_profile, incident_reports = [], health_incidents = [] } = profile;
+    const { health_profile, incident_reports = [], health_incidents = [] } =
+      profile;
 
     setHealthProfile(health_profile || null);
 
@@ -581,7 +742,11 @@ export default function TeacherStudentProfile() {
   const handleSaveIncident = async () => {
     if (!authHeaders || !studentId) return;
 
-    if (!incidentForm.incident_date || !incidentForm.incident_type || !incidentForm.title) {
+    if (
+      !incidentForm.incident_date ||
+      !incidentForm.incident_type ||
+      !incidentForm.title
+    ) {
       setIncidentsError("Incident date, type and title are required");
       return;
     }
@@ -591,9 +756,9 @@ export default function TeacherStudentProfile() {
 
     const isEdit = !!editingIncident;
     const url = isEdit
-      ? `/teacher/students/${encodeURIComponent(studentId)}/incidents/${encodeURIComponent(
-          editingIncident.incident_id
-        )}`
+      ? `/teacher/students/${encodeURIComponent(
+          studentId
+        )}/incidents/${encodeURIComponent(editingIncident.incident_id)}`
       : `/teacher/students/${encodeURIComponent(studentId)}/incidents`;
 
     const method = isEdit ? "PUT" : "POST";
@@ -644,13 +809,15 @@ export default function TeacherStudentProfile() {
 
     try {
       await apiJson(
-        `/teacher/students/${encodeURIComponent(studentId)}/incidents/${encodeURIComponent(
-          incident.incident_id
-        )}`,
+        `/teacher/students/${encodeURIComponent(
+          studentId
+        )}/incidents/${encodeURIComponent(incident.incident_id)}`,
         { method: "DELETE", headers: authHeaders }
       );
 
-      setIncidents((prev) => prev.filter((it) => it.incident_id !== incident.incident_id));
+      setIncidents((prev) =>
+        prev.filter((it) => it.incident_id !== incident.incident_id)
+      );
     } catch (err) {
       console.error("TeacherStudentProfile deleteIncident error:", err);
       setIncidentsError(err?.message || "Failed to delete incident");
@@ -684,34 +851,58 @@ export default function TeacherStudentProfile() {
         }}
       >
         <AppBar position="static" color="primary" elevation={3}>
-          <Toolbar>
-            <IconButton edge="start" color="inherit" onClick={() => navigate(-1)} sx={{ mr: 2 }}>
+          <Toolbar sx={{ gap: 1 }}>
+            <IconButton
+              edge="start"
+              color="inherit"
+              onClick={() => navigate(-1)}
+              sx={{ mr: 0.5 }}
+            >
               <ArrowBackIcon />
             </IconButton>
 
-            <Stack direction="row" spacing={1.5} alignItems="center" sx={{ flexGrow: 1 }}>
+            <Stack
+              direction="row"
+              spacing={1.25}
+              alignItems="center"
+              sx={{ flexGrow: 1, minWidth: 0 }}
+            >
               <Avatar
                 sx={{
-                  width: 36,
-                  height: 36,
+                  width: 34,
+                  height: 34,
                   bgcolor: "common.white",
                   color: "primary.main",
                 }}
               >
-                <SchoolIcon />
+                <SchoolIcon fontSize="small" />
               </Avatar>
-              <Box>
-                <Typography variant="h6" sx={{ lineHeight: 1.2 }}>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography
+                  variant={isSmDown ? "subtitle1" : "h6"}
+                  sx={{ lineHeight: 1.2 }}
+                  noWrap
+                >
                   SkoolHarbor
                 </Typography>
-                <Typography variant="caption" sx={{ opacity: 0.85 }}>
+                <Typography variant="caption" sx={{ opacity: 0.85 }} noWrap>
                   School: {school} • Student Profile
                 </Typography>
               </Box>
             </Stack>
 
-            <Stack direction="row" spacing={2} alignItems="center">
-              <Box sx={{ textAlign: "right", display: { xs: "none", sm: "block" } }}>
+            <Stack
+              direction="row"
+              spacing={1.25}
+              alignItems="center"
+              sx={{ minWidth: 0 }}
+            >
+              <Box
+                sx={{
+                  textAlign: "right",
+                  display: { xs: "none", sm: "block" },
+                }}
+              >
                 <Typography variant="body2">{fullNameCurrent}</Typography>
                 <Typography variant="caption" sx={{ opacity: 0.8 }}>
                   Teacher
@@ -725,39 +916,47 @@ export default function TeacherStudentProfile() {
                 sx={{
                   bgcolor: "primary.light",
                   color: "primary.contrastText",
-                  display: { xs: "none", sm: "inline-flex" },
+                  display: { xs: "none", md: "inline-flex" },
                 }}
               />
 
               <Avatar
                 src={avatarUrlCurrent || undefined}
                 sx={{
-                  width: 40,
-                  height: 40,
-                  ml: 1,
+                  width: 38,
+                  height: 38,
+                  ml: 0.5,
                   border: "2px solid rgba(255,255,255,0.85)",
                   boxShadow: 2,
                 }}
               >
-                {!avatarUrlCurrent && fullNameCurrent ? fullNameCurrent.charAt(0) : null}
+                {!avatarUrlCurrent && fullNameCurrent
+                  ? fullNameCurrent.charAt(0)
+                  : null}
               </Avatar>
-            </Stack>
 
-            <Button
-              color="inherit"
-              startIcon={<LogoutIcon />}
-              onClick={handleLogout}
-              sx={{ ml: 2, textTransform: "none", borderRadius: 999 }}
-            >
-              Logout
-            </Button>
+              <Button
+                color="inherit"
+                startIcon={!isSmDown ? <LogoutIcon /> : null}
+                onClick={handleLogout}
+                sx={{
+                  ml: 0.25,
+                  textTransform: "none",
+                  borderRadius: 999,
+                  px: isSmDown ? 1 : 2,
+                  minWidth: isSmDown ? 0 : undefined,
+                }}
+              >
+                {isSmDown ? <LogoutIcon fontSize="small" /> : "Logout"}
+              </Button>
+            </Stack>
           </Toolbar>
         </AppBar>
 
         <Box
           sx={{
             flexGrow: 1,
-            p: { xs: 3, md: 4 },
+            p: { xs: 2, md: 4 },
             display: "flex",
             justifyContent: "center",
             alignItems: "center",
@@ -780,77 +979,80 @@ export default function TeacherStudentProfile() {
         }}
       >
         <AppBar position="static" color="primary" elevation={3}>
-          <Toolbar>
-            <IconButton edge="start" color="inherit" onClick={handleBack} sx={{ mr: 2 }}>
+          <Toolbar sx={{ gap: 1 }}>
+            <IconButton
+              edge="start"
+              color="inherit"
+              onClick={handleBack}
+              sx={{ mr: 0.5 }}
+            >
               <ArrowBackIcon />
             </IconButton>
 
-            <Stack direction="row" spacing={1.5} alignItems="center" sx={{ flexGrow: 1 }}>
+            <Stack
+              direction="row"
+              spacing={1.25}
+              alignItems="center"
+              sx={{ flexGrow: 1, minWidth: 0 }}
+            >
               <Avatar
                 sx={{
-                  width: 36,
-                  height: 36,
+                  width: 34,
+                  height: 34,
                   bgcolor: "common.white",
                   color: "primary.main",
                 }}
               >
-                <SchoolIcon />
+                <SchoolIcon fontSize="small" />
               </Avatar>
-              <Box>
-                <Typography variant="h6" sx={{ lineHeight: 1.2 }}>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography
+                  variant={isSmDown ? "subtitle1" : "h6"}
+                  sx={{ lineHeight: 1.2 }}
+                  noWrap
+                >
                   SkoolHarbor
                 </Typography>
-                <Typography variant="caption" sx={{ opacity: 0.85 }}>
+                <Typography variant="caption" sx={{ opacity: 0.85 }} noWrap>
                   School: {school} • Student Profile
                 </Typography>
               </Box>
             </Stack>
 
-            <Stack direction="row" spacing={2} alignItems="center">
-              <Box sx={{ textAlign: "right", display: { xs: "none", sm: "block" } }}>
-                <Typography variant="body2">{fullNameCurrent}</Typography>
-                <Typography variant="caption" sx={{ opacity: 0.8 }}>
-                  Teacher
-                </Typography>
-              </Box>
-
-              <Chip
-                size="small"
-                icon={<WorkspacePremiumIcon fontSize="small" />}
-                label="Teacher"
-                sx={{
-                  bgcolor: "primary.light",
-                  color: "primary.contrastText",
-                  display: { xs: "none", sm: "inline-flex" },
-                }}
-              />
-
+            <Stack direction="row" spacing={1.25} alignItems="center">
               <Avatar
                 src={avatarUrlCurrent || undefined}
                 sx={{
-                  width: 40,
-                  height: 40,
-                  ml: 1,
+                  width: 38,
+                  height: 38,
                   border: "2px solid rgba(255,255,255,0.85)",
                   boxShadow: 2,
                 }}
               >
-                {!avatarUrlCurrent && fullNameCurrent ? fullNameCurrent.charAt(0) : null}
+                {!avatarUrlCurrent && fullNameCurrent
+                  ? fullNameCurrent.charAt(0)
+                  : null}
               </Avatar>
-            </Stack>
 
-            <Button
-              color="inherit"
-              startIcon={<LogoutIcon />}
-              onClick={handleLogout}
-              sx={{ ml: 2, textTransform: "none", borderRadius: 999 }}
-            >
-              Logout
-            </Button>
+              <Button
+                color="inherit"
+                startIcon={!isSmDown ? <LogoutIcon /> : null}
+                onClick={handleLogout}
+                sx={{
+                  ml: 0.25,
+                  textTransform: "none",
+                  borderRadius: 999,
+                  px: isSmDown ? 1 : 2,
+                  minWidth: isSmDown ? 0 : undefined,
+                }}
+              >
+                {isSmDown ? <LogoutIcon fontSize="small" /> : "Logout"}
+              </Button>
+            </Stack>
           </Toolbar>
         </AppBar>
 
-        <Box sx={{ flexGrow: 1, p: { xs: 3, md: 4 } }}>
+        <Box sx={{ flexGrow: 1, p: { xs: 2, md: 4 } }}>
           <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>
             {error || "Unable to load student profile"}
           </Alert>
@@ -880,7 +1082,385 @@ export default function TeacherStudentProfile() {
   const studentYear = student?.year_level || "-";
   const studentActive = student?.active === undefined ? true : !!student?.active;
 
-  const { attendanceSummary, totalAttendance } = buildAttendanceSummary(attendance);
+  const { attendanceSummary, totalAttendance } =
+    buildAttendanceSummary(attendance);
+
+  // mobile table helper renderers (no logic changes: only presentation)
+  const MobileKeyValue = ({ label, value }) => (
+    <Stack direction="row" spacing={1} sx={{ py: 0.5 }}>
+      <Typography variant="caption" sx={{ opacity: 0.75, minWidth: 110 }}>
+        {label}
+      </Typography>
+      <Typography variant="body2" sx={{ fontWeight: 600, flex: 1 }}>
+        {value}
+      </Typography>
+    </Stack>
+  );
+
+  const renderEnrollments = () => {
+    if (enrollments.length === 0) {
+      return (
+        <Typography variant="body2" sx={{ opacity: 0.7 }}>
+          Student is not enrolled in any sections you can view.
+        </Typography>
+      );
+    }
+
+    if (!isSmDown) {
+      return (
+        <TableContainer sx={{ overflowX: "auto" }}>
+          <Table size="small" sx={{ minWidth: 720 }}>
+            <TableHead>
+              <TableRow>
+                <TableCell>Section</TableCell>
+                <TableCell>Class</TableCell>
+                <TableCell>Year</TableCell>
+                <TableCell>Subject</TableCell>
+                <TableCell>Teacher</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {enrollments.map((e, idx) => (
+                <TableRow key={e.enrollment_id || `${e.section_id}-${idx}`}>
+                  <TableCell>{e.section_code || "-"}</TableCell>
+                  <TableCell>{e.class_name || "-"}</TableCell>
+                  <TableCell>{e.year_level || e.class_year_level || "-"}</TableCell>
+                  <TableCell>{e.subject_name || "Homeroom"}</TableCell>
+                  <TableCell>
+                    {e.teacher_name
+                      ? `${e.teacher_name}${
+                          e.teacher_email ? ` (${e.teacher_email})` : ""
+                        }`
+                      : "-"}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      );
+    }
+
+    // mobile: cards
+    return (
+      <Stack spacing={1.25}>
+        {enrollments.map((e, idx) => (
+          <Card
+            key={e.enrollment_id || `${e.section_id}-${idx}`}
+            variant="outlined"
+            sx={{ borderRadius: 2 }}
+          >
+            <CardContent sx={{ p: 1.5 }}>
+              <Stack spacing={0.5}>
+                <Typography variant="body2" sx={{ fontWeight: 800 }} noWrap>
+                  {e.subject_name || "Homeroom"}
+                </Typography>
+                <Typography variant="caption" sx={{ opacity: 0.75 }} noWrap>
+                  {e.section_code || "-"}
+                  {e.class_name ? ` • ${e.class_name}` : ""}
+                </Typography>
+
+                <Divider sx={{ my: 1 }} />
+
+                <MobileKeyValue
+                  label="Year"
+                  value={e.year_level || e.class_year_level || "-"}
+                />
+                <MobileKeyValue
+                  label="Teacher"
+                  value={
+                    e.teacher_name
+                      ? `${e.teacher_name}${
+                          e.teacher_email ? ` (${e.teacher_email})` : ""
+                        }`
+                      : "-"
+                  }
+                />
+              </Stack>
+            </CardContent>
+          </Card>
+        ))}
+      </Stack>
+    );
+  };
+
+  const renderGrades = () => {
+    if (grades.length === 0) {
+      return (
+        <Typography variant="body2" sx={{ opacity: 0.7 }}>
+          No grades recorded yet for this student.
+        </Typography>
+      );
+    }
+
+    if (!isSmDown) {
+      return (
+        <TableContainer sx={{ overflowX: "auto" }}>
+          <Table size="small" sx={{ minWidth: 980 }}>
+            <TableHead>
+              <TableRow>
+                <TableCell>Task</TableCell>
+                <TableCell>Subject</TableCell>
+                <TableCell>Section</TableCell>
+                <TableCell>Score</TableCell>
+                <TableCell>Scaled</TableCell>
+                <TableCell>Teacher</TableCell>
+                <TableCell>Graded At</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {grades.map((g, idx) => (
+                <TableRow key={g.grade_id || `${g.task_title}-${idx}`}>
+                  <TableCell>{g.task_title || "-"}</TableCell>
+                  <TableCell>{g.subject_name || "-"}</TableCell>
+                  <TableCell>{g.section_code || "-"}</TableCell>
+                  <TableCell>
+                    {g.score_raw !== null && g.score_raw !== undefined
+                      ? g.score_raw
+                      : "-"}
+                  </TableCell>
+                  <TableCell>{g.score_scaled || "-"}</TableCell>
+                  <TableCell>
+                    {g.teacher_name
+                      ? `${g.teacher_name}${
+                          g.teacher_email ? ` (${g.teacher_email})` : ""
+                        }`
+                      : "-"}
+                  </TableCell>
+                  <TableCell>{formatDateTime(g.graded_at)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      );
+    }
+
+    // mobile: cards
+    return (
+      <Stack spacing={1.25}>
+        {grades.map((g, idx) => (
+          <Card
+            key={g.grade_id || `${g.task_title}-${idx}`}
+            variant="outlined"
+            sx={{ borderRadius: 2 }}
+          >
+            <CardContent sx={{ p: 1.5 }}>
+              <Typography
+                variant="body2"
+                sx={{ fontWeight: 800 }}
+                gutterBottom
+                noWrap
+              >
+                {g.task_title || "Task"}
+              </Typography>
+
+              <Typography
+                variant="caption"
+                sx={{ opacity: 0.75, display: "block" }}
+                noWrap
+              >
+                {g.subject_name || "-"}
+                {g.section_code ? ` • ${g.section_code}` : ""}
+              </Typography>
+
+              <Divider sx={{ my: 1 }} />
+
+              <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", gap: 1 }}>
+                <Chip
+                  size="small"
+                  label={`Score: ${
+                    g.score_raw !== null && g.score_raw !== undefined
+                      ? g.score_raw
+                      : "-"
+                  }`}
+                  variant="outlined"
+                />
+                <Chip
+                  size="small"
+                  label={`Scaled: ${g.score_scaled || "-"}`}
+                  variant="outlined"
+                />
+              </Stack>
+
+              <Box sx={{ mt: 1 }}>
+                <Typography
+                  variant="caption"
+                  sx={{ opacity: 0.75, display: "block" }}
+                >
+                  Teacher
+                </Typography>
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                  {g.teacher_name
+                    ? `${g.teacher_name}${
+                        g.teacher_email ? ` (${g.teacher_email})` : ""
+                      }`
+                    : "-"}
+                </Typography>
+
+                <Typography
+                  variant="caption"
+                  sx={{ opacity: 0.75, display: "block", mt: 0.75 }}
+                >
+                  Graded At
+                </Typography>
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                  {formatDateTime(g.graded_at)}
+                </Typography>
+              </Box>
+            </CardContent>
+          </Card>
+        ))}
+      </Stack>
+    );
+  };
+
+  const renderIncidents = () => {
+    if (incidentsLoading) {
+      return (
+        <Box sx={{ textAlign: "center", py: 2 }}>
+          <CircularProgress size={24} />
+        </Box>
+      );
+    }
+
+    if (incidents.length === 0) {
+      return (
+        <Typography variant="body2" sx={{ opacity: 0.7 }}>
+          No incidents recorded for this student.
+        </Typography>
+      );
+    }
+
+    if (!isSmDown) {
+      return (
+        <TableContainer sx={{ overflowX: "auto" }}>
+          <Table size="small" sx={{ minWidth: 1100 }}>
+            <TableHead>
+              <TableRow>
+                <TableCell>Date</TableCell>
+                <TableCell>Title</TableCell>
+                <TableCell>Type</TableCell>
+                <TableCell>Severity</TableCell>
+                <TableCell>Description</TableCell>
+                <TableCell>Actions Taken</TableCell>
+                <TableCell>Reported By</TableCell>
+                <TableCell>Recorded At</TableCell>
+                <TableCell align="right">Actions</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {incidents.map((h) => (
+                <TableRow key={h.incident_id}>
+                  <TableCell>{formatDateOnly(h.incident_date)}</TableCell>
+                  <TableCell>{h.title || "-"}</TableCell>
+                  <TableCell>{h.incident_type || "-"}</TableCell>
+                  <TableCell>{h.severity || "-"}</TableCell>
+                  <TableCell>{h.description || "-"}</TableCell>
+                  <TableCell>{h.actions_taken || "-"}</TableCell>
+                  <TableCell>
+                    {h.recorded_by_name
+                      ? `${h.recorded_by_name}${
+                          h.recorded_by_email ? ` (${h.recorded_by_email})` : ""
+                        }`
+                      : "-"}
+                  </TableCell>
+                  <TableCell>{formatDateTime(h.created_at)}</TableCell>
+                  <TableCell align="right">
+                    <IconButton size="small" onClick={() => handleEditIncidentClick(h)}>
+                      <EditIcon fontSize="small" />
+                    </IconButton>
+                    <IconButton
+                      size="small"
+                      color="error"
+                      sx={{ ml: 0.5 }}
+                      onClick={() => handleDeleteIncident(h)}
+                    >
+                      <DeleteIcon fontSize="small" />
+                    </IconButton>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      );
+    }
+
+    // mobile: cards
+    return (
+      <Stack spacing={1.25}>
+        {incidents.map((h) => (
+          <Card key={h.incident_id} variant="outlined" sx={{ borderRadius: 2 }}>
+            <CardContent sx={{ p: 1.5 }}>
+              <Stack
+                direction="row"
+                alignItems="flex-start"
+                justifyContent="space-between"
+                spacing={1}
+              >
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="body2" sx={{ fontWeight: 800 }} noWrap>
+                    {h.title || "Incident"}
+                  </Typography>
+                  <Typography variant="caption" sx={{ opacity: 0.75 }} noWrap>
+                    {formatDateOnly(h.incident_date)} • {h.incident_type || "-"} •{" "}
+                    {h.severity || "-"}
+                  </Typography>
+                </Box>
+
+                <Stack direction="row" spacing={0.5} sx={{ flexShrink: 0 }}>
+                  <IconButton size="small" onClick={() => handleEditIncidentClick(h)}>
+                    <EditIcon fontSize="small" />
+                  </IconButton>
+                  <IconButton size="small" color="error" onClick={() => handleDeleteIncident(h)}>
+                    <DeleteIcon fontSize="small" />
+                  </IconButton>
+                </Stack>
+              </Stack>
+
+              <Divider sx={{ my: 1 }} />
+
+              <Typography variant="caption" sx={{ opacity: 0.75 }}>
+                Description
+              </Typography>
+              <Typography variant="body2" sx={{ mb: 1 }}>
+                {h.description || "-"}
+              </Typography>
+
+              <Typography variant="caption" sx={{ opacity: 0.75 }}>
+                Actions Taken
+              </Typography>
+              <Typography variant="body2" sx={{ mb: 1 }}>
+                {h.actions_taken || "-"}
+              </Typography>
+
+              <Typography variant="caption" sx={{ opacity: 0.75 }}>
+                Reported By
+              </Typography>
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                {h.recorded_by_name
+                  ? `${h.recorded_by_name}${
+                      h.recorded_by_email ? ` (${h.recorded_by_email})` : ""
+                    }`
+                  : "-"}
+              </Typography>
+
+              <Typography
+                variant="caption"
+                sx={{ opacity: 0.75, display: "block", mt: 0.75 }}
+              >
+                Recorded At
+              </Typography>
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                {formatDateTime(h.created_at)}
+              </Typography>
+            </CardContent>
+          </Card>
+        ))}
+      </Stack>
+    );
+  };
 
   return (
     <Box
@@ -892,33 +1472,47 @@ export default function TeacherStudentProfile() {
       }}
     >
       <AppBar position="static" color="primary" elevation={3}>
-        <Toolbar>
-          <IconButton edge="start" color="inherit" onClick={handleBack} sx={{ mr: 2 }}>
+        <Toolbar
+          sx={{
+            gap: 1,
+            alignItems: "center",
+          }}
+        >
+          <IconButton edge="start" color="inherit" onClick={handleBack} sx={{ mr: 0.5 }}>
             <ArrowBackIcon />
           </IconButton>
 
-          <Stack direction="row" spacing={1.5} alignItems="center" sx={{ flexGrow: 1 }}>
+          <Stack
+            direction="row"
+            spacing={1.25}
+            alignItems="center"
+            sx={{ flexGrow: 1, minWidth: 0 }}
+          >
             <Avatar
               sx={{
-                width: 36,
-                height: 36,
+                width: 34,
+                height: 34,
                 bgcolor: "common.white",
                 color: "primary.main",
               }}
             >
-              <SchoolIcon />
+              <SchoolIcon fontSize="small" />
             </Avatar>
-            <Box>
-              <Typography variant="h6" sx={{ lineHeight: 1.2 }}>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography
+                variant={isSmDown ? "subtitle1" : "h6"}
+                sx={{ lineHeight: 1.2 }}
+                noWrap
+              >
                 SkoolHarbor
               </Typography>
-              <Typography variant="caption" sx={{ opacity: 0.85 }}>
+              <Typography variant="caption" sx={{ opacity: 0.85 }} noWrap>
                 School: {school} • Student Profile
               </Typography>
             </Box>
           </Stack>
 
-          <Stack direction="row" spacing={2} alignItems="center">
+          <Stack direction="row" spacing={1.25} alignItems="center" sx={{ minWidth: 0 }}>
             <Box sx={{ textAlign: "right", display: { xs: "none", sm: "block" } }}>
               <Typography variant="body2">{fullNameCurrent}</Typography>
               <Typography variant="caption" sx={{ opacity: 0.8 }}>
@@ -933,70 +1527,91 @@ export default function TeacherStudentProfile() {
               sx={{
                 bgcolor: "primary.light",
                 color: "primary.contrastText",
-                display: { xs: "none", sm: "inline-flex" },
+                display: { xs: "none", md: "inline-flex" },
               }}
             />
 
             <Avatar
               src={avatarUrlCurrent || undefined}
               sx={{
-                width: 40,
-                height: 40,
-                ml: 1,
+                width: 38,
+                height: 38,
+                ml: 0.5,
                 border: "2px solid rgba(255,255,255,0.85)",
                 boxShadow: 2,
               }}
             >
               {!avatarUrlCurrent && fullNameCurrent ? fullNameCurrent.charAt(0) : null}
             </Avatar>
-          </Stack>
 
-          <Button
-            color="inherit"
-            startIcon={<LogoutIcon />}
-            onClick={handleLogout}
-            sx={{
-              ml: 2,
-              textTransform: "none",
-              borderRadius: 999,
-              border: "1px solid rgba(255,255,255,0.6)",
-              px: 2,
-              fontSize: 13,
-            }}
-          >
-            Logout
-          </Button>
+            <Button
+              color="inherit"
+              startIcon={!isSmDown ? <LogoutIcon /> : null}
+              onClick={handleLogout}
+              sx={{
+                ml: 0.25,
+                textTransform: "none",
+                borderRadius: 999,
+                border: { xs: "none", sm: "1px solid rgba(255,255,255,0.6)" },
+                px: isSmDown ? 1 : 2,
+                minWidth: isSmDown ? 0 : undefined,
+                fontSize: 13,
+              }}
+            >
+              {isSmDown ? <LogoutIcon fontSize="small" /> : "Logout"}
+            </Button>
+          </Stack>
         </Toolbar>
       </AppBar>
 
-      <Box sx={{ flexGrow: 1, p: { xs: 3, md: 4 } }}>
+      <Box sx={{ flexGrow: 1, p: { xs: 2, md: 4 } }}>
         {/* HEADER CARD */}
         <Paper
           elevation={3}
           sx={{
             mb: 3,
-            p: { xs: 2.5, md: 3 },
+            p: { xs: 2, md: 3 },
             borderRadius: 3,
           }}
         >
           <Stack
             direction={{ xs: "column", md: "row" }}
-            spacing={3}
-            alignItems={{ xs: "flex-start", md: "center" }}
+            spacing={{ xs: 2, md: 3 }}
+            alignItems={{ xs: "stretch", md: "center" }}
             justifyContent="space-between"
           >
-            <Stack direction="row" spacing={2} alignItems="center">
-              <Avatar src={studentAvatar || undefined} sx={{ width: 64, height: 64 }}>
+            <Stack
+              direction={{ xs: "column", sm: "row" }}
+              spacing={2}
+              alignItems={{ xs: "flex-start", sm: "center" }}
+            >
+              <Avatar
+                src={studentAvatar || undefined}
+                sx={{ width: { xs: 56, sm: 64 }, height: { xs: 56, sm: 64 } }}
+              >
                 {!studentAvatar && studentName ? studentName.charAt(0) : null}
               </Avatar>
-              <Box>
-                <Typography variant="h5" fontWeight="bold">
+              <Box sx={{ minWidth: 0 }}>
+                <Typography
+                  variant={isSmDown ? "h6" : "h5"}
+                  fontWeight="bold"
+                  sx={{ lineHeight: 1.15 }}
+                >
                   {studentName}
                 </Typography>
-                <Typography variant="body2" sx={{ opacity: 0.8 }}>
+                <Typography variant="body2" sx={{ opacity: 0.8 }} noWrap={!isSmDown}>
                   {studentEmail}
                 </Typography>
-                <Stack direction="row" spacing={1} sx={{ mt: 1, flexWrap: "wrap" }}>
+
+                <Stack
+                  direction="row"
+                  spacing={1}
+                  sx={{
+                    mt: 1,
+                    flexWrap: "wrap",
+                    gap: 1,
+                  }}
+                >
                   <Chip size="small" label={`Student No: ${studentNo}`} variant="outlined" />
                   <Chip size="small" label={`Year: ${studentYear}`} variant="outlined" />
                   <Chip
@@ -1013,7 +1628,7 @@ export default function TeacherStudentProfile() {
 
         <Stack spacing={3}>
           {/* GUARDIANS */}
-          <Paper elevation={2} sx={{ p: 2.5, borderRadius: 3 }}>
+          <Paper elevation={2} sx={{ p: { xs: 2, md: 2.5 }, borderRadius: 3 }}>
             <Typography variant="h6" sx={{ mb: 1 }}>
               Guardians
             </Typography>
@@ -1030,16 +1645,27 @@ export default function TeacherStudentProfile() {
                     direction="row"
                     spacing={1.5}
                     alignItems="center"
+                    sx={{ minWidth: 0 }}
                   >
                     <Avatar src={g.avatar_url || undefined} sx={{ width: 32, height: 32 }}>
                       {!g.avatar_url && g.full_name ? g.full_name.charAt(0) : null}
                     </Avatar>
-                    <Box>
-                      <Typography variant="body2">{g.full_name}</Typography>
-                      <Typography variant="caption" sx={{ opacity: 0.7, display: "block" }}>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography variant="body2" sx={{ fontWeight: 700 }} noWrap>
+                        {g.full_name}
+                      </Typography>
+                      <Typography variant="caption" sx={{ opacity: 0.7, display: "block" }} noWrap>
                         {g.email}
                       </Typography>
-                      <Typography variant="caption" sx={{ opacity: 0.7, display: "block" }}>
+                      <Typography
+                        variant="caption"
+                        sx={{
+                          opacity: 0.7,
+                          display: "block",
+                          whiteSpace: "normal",
+                          wordBreak: "break-word",
+                        }}
+                      >
                         {g.phone || "-"} • {g.address || "-"}
                       </Typography>
                     </Box>
@@ -1050,51 +1676,17 @@ export default function TeacherStudentProfile() {
           </Paper>
 
           {/* SECTIONS / CLASSES */}
-          <Paper elevation={2} sx={{ p: 2.5, borderRadius: 3 }}>
+          <Paper elevation={2} sx={{ p: { xs: 2, md: 2.5 }, borderRadius: 3 }}>
             <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
               <ClassIcon fontSize="small" />
               <Typography variant="h6">Sections &amp; Classes</Typography>
             </Stack>
             <Divider sx={{ mb: 2 }} />
-
-            {enrollments.length === 0 ? (
-              <Typography variant="body2" sx={{ opacity: 0.7 }}>
-                Student is not enrolled in any sections you can view.
-              </Typography>
-            ) : (
-              <TableContainer>
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>Section</TableCell>
-                      <TableCell>Class</TableCell>
-                      <TableCell>Year</TableCell>
-                      <TableCell>Subject</TableCell>
-                      <TableCell>Teacher</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {enrollments.map((e, idx) => (
-                      <TableRow key={e.enrollment_id || `${e.section_id}-${idx}`}>
-                        <TableCell>{e.section_code || "-"}</TableCell>
-                        <TableCell>{e.class_name || "-"}</TableCell>
-                        <TableCell>{e.year_level || e.class_year_level || "-"}</TableCell>
-                        <TableCell>{e.subject_name || "Homeroom"}</TableCell>
-                        <TableCell>
-                          {e.teacher_name
-                            ? `${e.teacher_name}${e.teacher_email ? ` (${e.teacher_email})` : ""}`
-                            : "-"}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </TableContainer>
-            )}
+            {renderEnrollments()}
           </Paper>
 
           {/* TIMETABLE */}
-          <Paper elevation={2} sx={{ p: 0, borderRadius: 3 }}>
+          <Paper elevation={2} sx={{ p: 0, borderRadius: 3, overflow: "hidden" }}>
             <Accordion
               disableGutters
               expanded={timetableOpen}
@@ -1103,12 +1695,13 @@ export default function TeacherStudentProfile() {
               <AccordionSummary
                 expandIcon={<ExpandMoreIcon />}
                 sx={{
-                  px: 2.5,
+                  px: { xs: 2, md: 2.5 },
                   py: 1.5,
                   cursor: "pointer",
                   "& .MuiAccordionSummary-content": {
                     alignItems: "center",
                     justifyContent: "space-between",
+                    gap: 2,
                   },
                 }}
               >
@@ -1121,7 +1714,7 @@ export default function TeacherStudentProfile() {
                 </Typography>
               </AccordionSummary>
               <Divider />
-              <AccordionDetails sx={{ p: 2.5 }}>
+              <AccordionDetails sx={{ p: { xs: 2, md: 2.5 } }}>
                 {timetableLoading ? (
                   <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
                     <CircularProgress size={20} />
@@ -1135,64 +1728,31 @@ export default function TeacherStudentProfile() {
                   <Typography variant="body2" sx={{ opacity: 0.7 }}>
                     No timetable blocks assigned for this student.
                   </Typography>
+                ) : isMdDown ? (
+                  <TimetableMobile items={timetableItems} blockTimes={blockTimes} />
                 ) : (
-                  <TimetableGrid items={timetableItems} blockTimes={blockTimes} />
+                  <Box sx={{ overflowX: "auto" }}>
+                    <Box sx={{ minWidth: 980 }}>
+                      <TimetableGrid items={timetableItems} blockTimes={blockTimes} />
+                    </Box>
+                  </Box>
                 )}
               </AccordionDetails>
             </Accordion>
           </Paper>
 
           {/* GRADES */}
-          <Paper elevation={2} sx={{ p: 2.5, borderRadius: 3 }}>
+          <Paper elevation={2} sx={{ p: { xs: 2, md: 2.5 }, borderRadius: 3 }}>
             <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
               <GradeIcon fontSize="small" />
               <Typography variant="h6">Grades &amp; Tasks</Typography>
             </Stack>
             <Divider sx={{ mb: 2 }} />
-            {grades.length === 0 ? (
-              <Typography variant="body2" sx={{ opacity: 0.7 }}>
-                No grades recorded yet for this student.
-              </Typography>
-            ) : (
-              <TableContainer>
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>Task</TableCell>
-                      <TableCell>Subject</TableCell>
-                      <TableCell>Section</TableCell>
-                      <TableCell>Score</TableCell>
-                      <TableCell>Scaled</TableCell>
-                      <TableCell>Teacher</TableCell>
-                      <TableCell>Graded At</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {grades.map((g, idx) => (
-                      <TableRow key={g.grade_id || `${g.task_title}-${idx}`}>
-                        <TableCell>{g.task_title || "-"}</TableCell>
-                        <TableCell>{g.subject_name || "-"}</TableCell>
-                        <TableCell>{g.section_code || "-"}</TableCell>
-                        <TableCell>
-                          {g.score_raw !== null && g.score_raw !== undefined ? g.score_raw : "-"}
-                        </TableCell>
-                        <TableCell>{g.score_scaled || "-"}</TableCell>
-                        <TableCell>
-                          {g.teacher_name
-                            ? `${g.teacher_name}${g.teacher_email ? ` (${g.teacher_email})` : ""}`
-                            : "-"}
-                        </TableCell>
-                        <TableCell>{formatDateTime(g.graded_at)}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </TableContainer>
-            )}
+            {renderGrades()}
           </Paper>
 
           {/* ATTENDANCE */}
-          <Paper elevation={2} sx={{ p: 2.5, borderRadius: 3 }}>
+          <Paper elevation={2} sx={{ p: { xs: 2, md: 2.5 }, borderRadius: 3 }}>
             <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
               <EventAvailableIcon fontSize="small" />
               <Typography variant="h6">Attendance</Typography>
@@ -1210,10 +1770,10 @@ export default function TeacherStudentProfile() {
                   flexDirection: { xs: "column", md: "row" },
                   alignItems: "stretch",
                   justifyContent: "space-between",
-                  gap: 3,
+                  gap: { xs: 2, md: 3 },
                 }}
               >
-                <Box sx={{ width: { xs: "100%", md: "45%" }, height: 260 }}>
+                <Box sx={{ width: "100%", height: { xs: 220, sm: 260, md: 260 } }}>
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
@@ -1222,7 +1782,7 @@ export default function TeacherStudentProfile() {
                         nameKey="name"
                         cx="50%"
                         cy="50%"
-                        outerRadius={90}
+                        outerRadius={isSmDown ? 75 : 90}
                         label={false}
                       >
                         {attendanceSummary.map((entry) => (
@@ -1235,7 +1795,9 @@ export default function TeacherStudentProfile() {
                       <RechartsTooltip
                         formatter={(value, name) => [
                           `${value ?? 0} (${
-                            totalAttendance ? Math.round((value / totalAttendance) * 100) : 0
+                            totalAttendance
+                              ? Math.round((value / totalAttendance) * 100)
+                              : 0
                           }%)`,
                           name,
                         ]}
@@ -1247,7 +1809,7 @@ export default function TeacherStudentProfile() {
 
                 <Box
                   sx={{
-                    width: { xs: "100%", md: "50%" },
+                    width: "100%",
                     display: "flex",
                     flexDirection: "column",
                     justifyContent: "center",
@@ -1301,21 +1863,42 @@ export default function TeacherStudentProfile() {
           </Paper>
 
           {/* HEALTH PROFILE */}
-          <Paper elevation={2} sx={{ p: 0, borderRadius: 3 }}>
+          <Paper elevation={2} sx={{ p: 0, borderRadius: 3, overflow: "hidden" }}>
             <Accordion defaultExpanded disableGutters>
-              <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={{ px: 2.5, py: 1.5 }}>
+              <AccordionSummary
+                expandIcon={<ExpandMoreIcon />}
+                sx={{ px: { xs: 2, md: 2.5 }, py: 1.5 }}
+              >
                 <Stack direction="row" spacing={1} alignItems="center">
                   <LocalHospitalIcon fontSize="small" />
                   <Typography variant="h6">Health Profile</Typography>
                 </Stack>
               </AccordionSummary>
               <Divider />
-              <AccordionDetails sx={{ p: 2.5 }}>
-                {healthError && <Alert severity="error" sx={{ mb: 2 }}>{healthError}</Alert>}
+              <AccordionDetails sx={{ p: { xs: 2, md: 2.5 } }}>
+                {healthError && (
+                  <Alert severity="error" sx={{ mb: 2 }}>
+                    {healthError}
+                  </Alert>
+                )}
 
-                <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2 }}>
-                  <Typography variant="subtitle1">Health information for this student</Typography>
-                  <Button size="small" variant="contained" onClick={handleStartHealthEdit} disabled={healthSaving}>
+                <Stack
+                  direction={{ xs: "column", sm: "row" }}
+                  alignItems={{ xs: "stretch", sm: "center" }}
+                  justifyContent="space-between"
+                  spacing={1}
+                  sx={{ mb: 2 }}
+                >
+                  <Typography variant="subtitle1">
+                    Health information for this student
+                  </Typography>
+                  <Button
+                    size="small"
+                    variant="contained"
+                    onClick={handleStartHealthEdit}
+                    disabled={healthSaving}
+                    sx={{ alignSelf: { xs: "flex-start", sm: "auto" } }}
+                  >
                     {healthProfile ? "Edit" : "Add"}
                   </Button>
                 </Stack>
@@ -1332,7 +1915,9 @@ export default function TeacherStudentProfile() {
                       <TextField
                         label="Medical Conditions"
                         value={healthForm.medical_conditions}
-                        onChange={(e) => handleHealthFieldChange("medical_conditions", e.target.value)}
+                        onChange={(e) =>
+                          handleHealthFieldChange("medical_conditions", e.target.value)
+                        }
                         fullWidth
                         size="small"
                         multiline
@@ -1383,11 +1968,20 @@ export default function TeacherStudentProfile() {
                       </Box>
                     </Box>
 
-                    <Stack direction="row" spacing={2} justifyContent="flex-end" sx={{ mt: 2 }}>
+                    <Stack
+                      direction={{ xs: "column", sm: "row" }}
+                      spacing={1.5}
+                      justifyContent="flex-end"
+                      sx={{ mt: 2 }}
+                    >
                       <Button onClick={handleCancelHealthEdit} disabled={healthSaving}>
                         Cancel
                       </Button>
-                      <Button variant="contained" onClick={handleSaveHealthProfile} disabled={healthSaving}>
+                      <Button
+                        variant="contained"
+                        onClick={handleSaveHealthProfile}
+                        disabled={healthSaving}
+                      >
                         {healthSaving ? "Saving..." : "Save"}
                       </Button>
                     </Stack>
@@ -1408,13 +2002,17 @@ export default function TeacherStudentProfile() {
                       <Typography variant="caption" sx={{ opacity: 0.7 }}>
                         Medical Conditions
                       </Typography>
-                      <Typography variant="body2">{healthProfile.medical_conditions || "-"}</Typography>
+                      <Typography variant="body2">
+                        {healthProfile.medical_conditions || "-"}
+                      </Typography>
                     </Box>
                     <Box>
                       <Typography variant="caption" sx={{ opacity: 0.7 }}>
                         Medications
                       </Typography>
-                      <Typography variant="body2">{healthProfile.medications || "-"}</Typography>
+                      <Typography variant="body2">
+                        {healthProfile.medications || "-"}
+                      </Typography>
                     </Box>
                     <Box>
                       <Typography variant="caption" sx={{ opacity: 0.7 }}>
@@ -1447,92 +2045,58 @@ export default function TeacherStudentProfile() {
           </Paper>
 
           {/* INCIDENT REPORTS */}
-          <Paper elevation={2} sx={{ p: 0, borderRadius: 3 }}>
+          <Paper elevation={2} sx={{ p: 0, borderRadius: 3, overflow: "hidden" }}>
             <Accordion defaultExpanded disableGutters>
-              <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={{ px: 2.5, py: 1.5 }}>
+              <AccordionSummary
+                expandIcon={<ExpandMoreIcon />}
+                sx={{ px: { xs: 2, md: 2.5 }, py: 1.5 }}
+              >
                 <Stack direction="row" spacing={1} alignItems="center">
                   <LocalHospitalIcon fontSize="small" />
                   <Typography variant="h6">Incident Reports</Typography>
                 </Stack>
               </AccordionSummary>
               <Divider />
-              <AccordionDetails sx={{ p: 2.5 }}>
-                <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2 }}>
-                  <Typography variant="subtitle1">Health / behaviour incidents for this student</Typography>
+              <AccordionDetails sx={{ p: { xs: 2, md: 2.5 } }}>
+                <Stack
+                  direction={{ xs: "column", sm: "row" }}
+                  alignItems={{ xs: "stretch", sm: "center" }}
+                  justifyContent="space-between"
+                  spacing={1}
+                  sx={{ mb: 2 }}
+                >
+                  <Typography variant="subtitle1">
+                    Health / behaviour incidents for this student
+                  </Typography>
                   <Button
                     size="small"
                     variant="contained"
                     startIcon={<AddCircleOutlineIcon fontSize="small" />}
                     onClick={handleAddIncidentClick}
                     disabled={incidentsLoading}
+                    sx={{ alignSelf: { xs: "flex-start", sm: "auto" } }}
                   >
                     Add Incident
                   </Button>
                 </Stack>
 
-                {incidentsError && <Alert severity="error" sx={{ mb: 2 }}>{incidentsError}</Alert>}
-
-                {incidentsLoading ? (
-                  <Box sx={{ textAlign: "center", py: 2 }}>
-                    <CircularProgress size={24} />
-                  </Box>
-                ) : incidents.length === 0 ? (
-                  <Typography variant="body2" sx={{ opacity: 0.7 }}>
-                    No incidents recorded for this student.
-                  </Typography>
-                ) : (
-                  <TableContainer>
-                    <Table size="small">
-                      <TableHead>
-                        <TableRow>
-                          <TableCell>Date</TableCell>
-                          <TableCell>Title</TableCell>
-                          <TableCell>Type</TableCell>
-                          <TableCell>Severity</TableCell>
-                          <TableCell>Description</TableCell>
-                          <TableCell>Actions Taken</TableCell>
-                          <TableCell>Reported By</TableCell>
-                          <TableCell>Recorded At</TableCell>
-                          <TableCell align="right">Actions</TableCell>
-                        </TableRow>
-                      </TableHead>
-                      <TableBody>
-                        {incidents.map((h) => (
-                          <TableRow key={h.incident_id}>
-                            <TableCell>{formatDateOnly(h.incident_date)}</TableCell>
-                            <TableCell>{h.title || "-"}</TableCell>
-                            <TableCell>{h.incident_type || "-"}</TableCell>
-                            <TableCell>{h.severity || "-"}</TableCell>
-                            <TableCell>{h.description || "-"}</TableCell>
-                            <TableCell>{h.actions_taken || "-"}</TableCell>
-                            <TableCell>
-                              {h.recorded_by_name
-                                ? `${h.recorded_by_name}${h.recorded_by_email ? ` (${h.recorded_by_email})` : ""}`
-                                : "-"}
-                            </TableCell>
-                            <TableCell>{formatDateTime(h.created_at)}</TableCell>
-                            <TableCell align="right">
-                              <IconButton size="small" onClick={() => handleEditIncidentClick(h)}>
-                                <EditIcon fontSize="small" />
-                              </IconButton>
-                              <IconButton
-                                size="small"
-                                color="error"
-                                sx={{ ml: 0.5 }}
-                                onClick={() => handleDeleteIncident(h)}
-                              >
-                                <DeleteIcon fontSize="small" />
-                              </IconButton>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </TableContainer>
+                {incidentsError && (
+                  <Alert severity="error" sx={{ mb: 2 }}>
+                    {incidentsError}
+                  </Alert>
                 )}
 
-                <Dialog open={incidentDialogOpen} onClose={handleCloseIncidentDialog} fullWidth maxWidth="sm">
-                  <DialogTitle>{editingIncident ? "Edit Incident" : "Add Incident"}</DialogTitle>
+                {renderIncidents()}
+
+                <Dialog
+                  open={incidentDialogOpen}
+                  onClose={handleCloseIncidentDialog}
+                  fullWidth
+                  maxWidth="sm"
+                >
+                  <DialogTitle>
+                    {editingIncident ? "Edit Incident" : "Add Incident"}
+                  </DialogTitle>
                   <DialogContent dividers>
                     <Stack spacing={2} sx={{ mt: 1 }}>
                       <TextField
@@ -1540,7 +2104,9 @@ export default function TeacherStudentProfile() {
                         type="date"
                         InputLabelProps={{ shrink: true }}
                         value={incidentForm.incident_date}
-                        onChange={(e) => handleIncidentFieldChange("incident_date", e.target.value)}
+                        onChange={(e) =>
+                          handleIncidentFieldChange("incident_date", e.target.value)
+                        }
                         fullWidth
                         size="small"
                       />
@@ -1554,7 +2120,9 @@ export default function TeacherStudentProfile() {
                       <TextField
                         label="Type"
                         value={incidentForm.incident_type}
-                        onChange={(e) => handleIncidentFieldChange("incident_type", e.target.value)}
+                        onChange={(e) =>
+                          handleIncidentFieldChange("incident_type", e.target.value)
+                        }
                         fullWidth
                         size="small"
                       />
@@ -1565,7 +2133,9 @@ export default function TeacherStudentProfile() {
                           labelId="incident-severity-label"
                           label="Severity"
                           value={incidentForm.severity}
-                          onChange={(e) => handleIncidentFieldChange("severity", e.target.value)}
+                          onChange={(e) =>
+                            handleIncidentFieldChange("severity", e.target.value)
+                          }
                         >
                           <MenuItem value="LOW">Low</MenuItem>
                           <MenuItem value="MEDIUM">Medium</MenuItem>
@@ -1583,7 +2153,9 @@ export default function TeacherStudentProfile() {
                       <TextField
                         label="Description"
                         value={incidentForm.description}
-                        onChange={(e) => handleIncidentFieldChange("description", e.target.value)}
+                        onChange={(e) =>
+                          handleIncidentFieldChange("description", e.target.value)
+                        }
                         fullWidth
                         size="small"
                         multiline
@@ -1592,7 +2164,9 @@ export default function TeacherStudentProfile() {
                       <TextField
                         label="Actions Taken"
                         value={incidentForm.actions_taken}
-                        onChange={(e) => handleIncidentFieldChange("actions_taken", e.target.value)}
+                        onChange={(e) =>
+                          handleIncidentFieldChange("actions_taken", e.target.value)
+                        }
                         fullWidth
                         size="small"
                         multiline
@@ -1601,7 +2175,9 @@ export default function TeacherStudentProfile() {
                       <TextField
                         label="Follow Up"
                         value={incidentForm.follow_up}
-                        onChange={(e) => handleIncidentFieldChange("follow_up", e.target.value)}
+                        onChange={(e) =>
+                          handleIncidentFieldChange("follow_up", e.target.value)
+                        }
                         fullWidth
                         size="small"
                         multiline
@@ -1609,11 +2185,23 @@ export default function TeacherStudentProfile() {
                       />
                     </Stack>
                   </DialogContent>
-                  <DialogActions>
+                  <DialogActions
+                    sx={{
+                      flexDirection: { xs: "column", sm: "row" },
+                      alignItems: { xs: "stretch", sm: "center" },
+                      gap: 1,
+                      px: 2,
+                      py: 1.5,
+                    }}
+                  >
                     <Button onClick={handleCloseIncidentDialog} disabled={incidentSaving}>
                       Cancel
                     </Button>
-                    <Button onClick={handleSaveIncident} variant="contained" disabled={incidentSaving}>
+                    <Button
+                      onClick={handleSaveIncident}
+                      variant="contained"
+                      disabled={incidentSaving}
+                    >
                       {incidentSaving ? "Saving..." : "Save"}
                     </Button>
                   </DialogActions>
@@ -1632,6 +2220,7 @@ export default function TeacherStudentProfile() {
           opacity: 0.7,
           borderTop: (theme) => `1px solid ${theme.palette.divider}`,
           backgroundColor: "background.paper",
+          px: 2,
         }}
       >
         <Typography variant="caption">

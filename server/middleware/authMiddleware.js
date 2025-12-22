@@ -18,68 +18,105 @@ function dlog(...args) {
  * Attaches a single pooled client to req.db and ensures:
  *  - rollback safety (if handler forgets)
  *  - tenant config is cleared between requests
+ *
+ * 🔥 FIX:
+ *  - attach client.on("error") so Node does NOT crash on "Unhandled 'error' event"
+ *  - cleanup detaches listeners + releases client safely
  */
 export function attachDbClient(pool) {
   return function dbClientMiddleware(req, res, next) {
     let released = false;
+    let client = null;
+
+    const safeUrl = `${req.method} ${req.originalUrl}`;
+
+    const cleanup = async () => {
+      if (released) return;
+      released = true;
+
+      // No client? Nothing to do.
+      if (!client) return;
+
+      // Prevent "Unhandled 'error' event" after request ends
+      try {
+        client.removeListener("error", onClientError);
+      } catch (_) {}
+
+      // If a handler forgot to commit/rollback, prevent leaking open tx
+      try {
+        await client.query("ROLLBACK");
+      } catch (_) {}
+
+      // Ensure tenant context doesn't leak to next request on same pooled connection
+      try {
+        await client.query("RESET app.current_tenant_id");
+      } catch (_) {
+        try {
+          await client.query("SELECT set_config('app.current_tenant_id', '', false);");
+        } catch (_) {}
+      }
+
+      try {
+        client.release();
+      } catch (_) {}
+
+      dlog(`[attachDbClient] released db client | ${safeUrl}`);
+    };
+
+    const onClientError = (err) => {
+      // This is the critical fix: handle the client error so Node doesn't crash.
+      console.error("🔴 PostgreSQL client error (per-request client):", {
+        url: req.originalUrl,
+        method: req.method,
+        message: err?.message,
+        code: err?.code,
+        stack: err?.stack,
+      });
+
+      // Best effort cleanup. Do NOT throw here (event handler).
+      void cleanup();
+    };
+
+    // Ensure cleanup happens even if the connection is closed early
+    res.on("finish", () => void cleanup());
+    res.on("close", () => void cleanup());
+    req.on?.("aborted", () => void cleanup());
 
     pool
       .connect()
-      .then((client) => {
+      .then((c) => {
+        client = c;
+
+        // 🔥 FIX: catch client-level errors so they don't crash Node
+        client.on("error", onClientError);
+
         req.db = client;
 
-        dlog(
-          `[attachDbClient] attached db client | ${req.method} ${req.originalUrl}`
-        );
-
-        const cleanup = async () => {
-          if (released) return;
-          released = true;
-
-          // If a handler forgot to commit/rollback, prevent leaking open tx
-          try {
-            await client.query("ROLLBACK");
-          } catch (_) {}
-
-          // Ensure tenant context doesn't leak to next request on same pooled connection
-          try {
-            await client.query("RESET app.current_tenant_id");
-          } catch (_) {
-            try {
-              await client.query(
-                "SELECT set_config('app.current_tenant_id', '', false);"
-              );
-            } catch (_) {}
-          }
-
-          try {
-            client.release();
-          } catch (_) {}
-
-          dlog(
-            `[attachDbClient] released db client | ${req.method} ${req.originalUrl}`
-          );
-        };
-
-        res.on("finish", () => void cleanup());
-        res.on("close", () => void cleanup());
+        dlog(`[attachDbClient] attached db client | ${safeUrl}`);
 
         return next();
       })
-      .catch((err) => next(err));
+      .catch((err) => {
+        // If connect failed, cleanup listeners (client likely null)
+        void cleanup();
+        return next(err);
+      });
   };
 }
 
 // -------------------- AUTH BELOW --------------------
 
-const client = jwksClient({
+const jwks = jwksClient({
   jwksUri: process.env.COGNITO_JWKS_URL,
   cache: true,
   rateLimit: true,
 });
 
+/**
+ * jwks-rsa helper for jsonwebtoken verify callback
+ */
 function getKey(header, callback) {
-  client.getSigningKey(header.kid, (err, key) => {
+  jwks.getSigningKey(header.kid, (err, key) => {
     if (err) return callback(err);
     const signingKey = key.getPublicKey();
     callback(null, signingKey);
@@ -124,7 +161,16 @@ async function verifyCognitoTokenFromHeader(req) {
     throw err;
   }
 
-  const issuer = `https://cognito-idp.${process.env.COGNITO_REGION}.amazonaws.com/${process.env.COGNITO_USER_POOL_ID}`;
+  const region = String(process.env.COGNITO_REGION || "").trim();
+  const poolId = String(process.env.COGNITO_USER_POOL_ID || "").trim();
+
+  if (!region || !poolId) {
+    const err = new Error("COGNITO_REGION / COGNITO_USER_POOL_ID not configured");
+    err.statusCode = 500;
+    throw err;
+  }
+
+  const issuer = `https://cognito-idp.${region}.amazonaws.com/${poolId}`;
 
   const decoded = await new Promise((resolve, reject) => {
     jwt.verify(
@@ -271,7 +317,6 @@ async function loadAuthUser(req) {
 
 async function tableExists(db, tableName) {
   try {
-    // to_regclass returns null if not found
     const r = await db.query("SELECT to_regclass($1) AS reg;", [
       `public.${tableName}`,
     ]);
@@ -419,14 +464,17 @@ async function hydrateRoleContext(req, authUser) {
           [base.tenant_id, base.user_id]
         );
         const found = r.rowCount ? r.rows[0].teacher_id : null;
-        if (found) {
-          teacherId = found;
-        }
+        if (found) teacherId = found;
       } catch (e) {
-        console.error("[authMiddleware] teacher_id lookup failed (teachers table):", e);
+        console.error(
+          "[authMiddleware] teacher_id lookup failed (teachers table):",
+          e
+        );
       }
     } else {
-      dlog("[authMiddleware] teachers table not found; using users.user_id as teacher identity");
+      dlog(
+        "[authMiddleware] teachers table not found; using users.user_id as teacher identity"
+      );
     }
 
     req.user = {
@@ -460,7 +508,7 @@ function handleAuthError(res, err) {
     });
   }
 
-  const status = err.statusCode || 401;
+  const status = err?.statusCode || 401;
 
   const message =
     status === 401

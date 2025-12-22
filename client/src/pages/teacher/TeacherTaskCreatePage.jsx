@@ -70,6 +70,17 @@ function groupStandards(standardsRows = []) {
   return Array.from(map.values());
 }
 
+// --- helpers: numeric parsing (prevents NaN) ---
+function parsePositiveNumber(value, fallback = 1) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return n;
+}
+function isPositiveNumber(value) {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0;
+}
+
 export default function TeacherTaskCreatePage() {
   const auth = useAuth();
   const navigate = useNavigate();
@@ -107,14 +118,18 @@ export default function TeacherTaskCreatePage() {
   const [classes, setClasses] = useState(
     Array.isArray(navState?.classes) ? navState.classes : []
   );
-  const [classesLoading, setClassesLoading] = useState(!!navState?.classesLoading);
+  const [classesLoading, setClassesLoading] = useState(
+    !!navState?.classesLoading
+  );
   const [classesError, setClassesError] = useState(navState?.classesError || "");
 
   const [selectedClassId, setSelectedClassId] = useState(initialSectionId);
   const selectedSection = navState?.selectedSection || null;
 
   // units for this class (section)
-  const [units, setUnits] = useState(Array.isArray(navState?.units) ? navState.units : []);
+  const [units, setUnits] = useState(
+    Array.isArray(navState?.units) ? navState.units : []
+  );
   const [unitsLoading, setUnitsLoading] = useState(false);
   const [unitsError, setUnitsError] = useState("");
 
@@ -128,7 +143,9 @@ export default function TeacherTaskCreatePage() {
   const [title, setTitle] = useState("");
   const [type, setType] = useState("FORMATIVE");
   const [dueAt, setDueAt] = useState("");
-  const [weight, setWeight] = useState(1);
+
+  // NOTE: keep as string for TextField, but validate before submit
+  const [weight, setWeight] = useState("1");
 
   // ✅ HTML string from editor
   const [description, setDescription] = useState("");
@@ -247,8 +264,7 @@ export default function TeacherTaskCreatePage() {
     if (!authHeaders) return;
     if (Array.isArray(navState?.classes) && navState.classes.length) return;
     fetchClasses();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authHeaders]);
+  }, [authHeaders, navState?.classes, fetchClasses]);
 
   // ---------------- load units for this class/section ----------------
   const fetchUnitsForClass = useCallback(
@@ -286,8 +302,7 @@ export default function TeacherTaskCreatePage() {
     if (Array.isArray(navState?.units) && navState.units.length) return;
 
     fetchUnitsForClass(selectedClassId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authHeaders, selectedClassId]);
+  }, [authHeaders, selectedClassId, navState?.units, fetchUnitsForClass]);
 
   // default unit
   useEffect(() => {
@@ -338,7 +353,10 @@ export default function TeacherTaskCreatePage() {
     if (unitId) fetchUnitForStandardsDisplay(unitId);
   }, [unitId, fetchUnitForStandardsDisplay]);
 
-  const grouped = useMemo(() => groupStandards(attachedStandardsRows), [attachedStandardsRows]);
+  const grouped = useMemo(
+    () => groupStandards(attachedStandardsRows),
+    [attachedStandardsRows]
+  );
 
   // ---------------- submit ----------------
   const handleSave = async () => {
@@ -362,6 +380,12 @@ export default function TeacherTaskCreatePage() {
       return;
     }
 
+    const wNum = parsePositiveNumber(weight, 1);
+    if (!Number.isFinite(wNum) || wNum <= 0) {
+      setPageError("Weight must be a positive number.");
+      return;
+    }
+
     // Normalize "empty" HTML
     const html = String(description || "").trim();
     const textOnly = html
@@ -373,7 +397,7 @@ export default function TeacherTaskCreatePage() {
     const payload = {
       title: t,
       type: String(type || "FORMATIVE").toUpperCase().trim(),
-      weight: Number(weight),
+      weight: wNum,
       due_at: fromLocalDatetimeInputValue(dueAt) || null,
       description: normalizedDesc || null,
       allow_dropbox_submission: !!allowDropboxSubmission,
@@ -408,6 +432,11 @@ export default function TeacherTaskCreatePage() {
 
   const pageTitle = "Create New Task";
   const activeView = "units";
+
+  const weightHasError = useMemo(() => {
+    if (weight === "" || weight === null || weight === undefined) return true;
+    return !isPositiveNumber(weight);
+  }, [weight]);
 
   return (
     <Box
@@ -604,8 +633,9 @@ export default function TeacherTaskCreatePage() {
                     value={String(weight)}
                     onChange={(e) => setWeight(e.target.value)}
                     fullWidth
+                    error={weightHasError}
                     inputProps={{ min: 0.01, step: 0.25 }}
-                    helperText="Positive number"
+                    helperText={weightHasError ? "Must be a positive number" : "Positive number"}
                   />
                 </Stack>
 
@@ -728,7 +758,6 @@ export default function TeacherTaskCreatePage() {
                     />
                   </Stack>
 
-                  {/* ✅ Uses shared component (NO inline editor in this page anymore) */}
                   <RichTextEditorLite
                     value={description}
                     onChange={setDescription}
@@ -777,7 +806,7 @@ export default function TeacherTaskCreatePage() {
                     startIcon={saving ? <CircularProgress size={18} /> : <AddTaskIcon />}
                     sx={{ borderRadius: 999, px: 3 }}
                     onClick={handleSave}
-                    disabled={saving || !selectedClassId || !unitId}
+                    disabled={saving || !selectedClassId || !unitId || weightHasError}
                   >
                     {saving ? "Saving…" : "Create Task"}
                   </Button>

@@ -9,6 +9,7 @@ import {
   HeadObjectCommand,
   GetObjectCommand,
   PutObjectCommand,
+  DeleteObjectCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
@@ -17,36 +18,58 @@ import crypto from "crypto";
 
 const router = express.Router();
 
-/**
- * STUDENT endpoints:
- * - /me
- * - /classes         ✅ FIXED
- * - /my-classes      ✅ ALIAS
- * - /tasks           ✅ FIXED (month list)
- * - /tasks/:taskId   ✅ ADDED (single task read)
- * - /events          ✅ FIXED (tasks join subject LEFT)
- * - /dashboard       ✅ FIXED (tasks join subject LEFT)
- *
- * ✅ Unit Plan PDFs:
- * - /classes/:sectionId/unit-plan
- * - /sections/:sectionId/unit-plan
- * - /units/:unitId/unit-plan/pdf
- *
- * ✅ Student Task Submissions (Dropbox):
- * - GET  /tasks/:taskId/submission
- * - POST /tasks/:taskId/submission (multipart; ONE file per submission; many submissions allowed)
- *
- * ✅ TEMP compat aliases (frontend typos):
- * - /units/:unitId/unit-pllan/pdf
- * - /classes/:sectionId/resouurces
- * - /sections/:sectionId/resoources
- */
+/* =========================
+   ✅ PERF/RELIABILITY SETTINGS
+   ========================= */
+
+const IS_PROD = process.env.NODE_ENV === "production";
+
+// Safe defaults; tune via env if you want.
+const ORIGIN_ALLOWLIST = String(
+  process.env.STUDENT_CORS_ORIGINS || "http://localhost:3000"
+)
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+const S3_TIMEOUT_MS = Number(process.env.S3_TIMEOUT_MS || 4500);
+const S3_LIST_MAX_PAGES = Number(process.env.S3_LIST_MAX_PAGES || 25);
+
+// Concurrency limits prevent stampeding S3 and keep Node responsive
+const UNIT_PLAN_S3_CONCURRENCY = Number(
+  process.env.UNIT_PLAN_S3_CONCURRENCY || 5
+);
+const SUBMISSION_SIGN_CONCURRENCY = Number(
+  process.env.SUBMISSION_SIGN_CONCURRENCY || 8
+);
+
+// TTL caches (in-memory, per-process). Keep modest; values change eventually.
+const CACHE_TTL_UNIT_PLAN_META_MS = Number(
+  process.env.CACHE_TTL_UNIT_PLAN_META_MS || 5 * 60 * 1000
+); // 5 min
+const CACHE_TTL_SIGNED_URL_MS = Number(
+  process.env.CACHE_TTL_SIGNED_URL_MS || 9 * 60 * 1000
+); // 9 min (signed url expires 10 min)
+const CACHE_TTL_STANDARDS_MS = Number(
+  process.env.CACHE_TTL_STANDARDS_MS || 30 * 60 * 1000
+); // 30 min
 
 /* =========================
-   ✅ CORS + NO-CACHE
+   ✅ CORS + CACHING (production-grade)
+   - Don’t globally no-store; set cache per route.
    ========================= */
 router.use((req, res, next) => {
-  res.header("Access-Control-Allow-Origin", "http://localhost:3000");
+  const origin = req.headers.origin;
+
+  // CORS
+  if (origin && ORIGIN_ALLOWLIST.includes(origin)) {
+    res.header("Access-Control-Allow-Origin", origin);
+  } else if (!origin && ORIGIN_ALLOWLIST.length === 1) {
+    // non-browser / server-to-server
+    res.header("Access-Control-Allow-Origin", ORIGIN_ALLOWLIST[0]);
+  }
+
+  res.header("Vary", "Origin");
   res.header("Access-Control-Allow-Credentials", "true");
   res.header(
     "Access-Control-Allow-Headers",
@@ -57,27 +80,10 @@ router.use((req, res, next) => {
     "GET,POST,PUT,PATCH,DELETE,OPTIONS"
   );
 
-  res.header(
-    "Cache-Control",
-    "no-store, no-cache, must-revalidate, proxy-revalidate"
-  );
-  res.header("Pragma", "no-cache");
-  res.header("Expires", "0");
-  res.header("Surrogate-Control", "no-store");
+  // Security + proxies
+  res.header("X-Content-Type-Options", "nosniff");
 
   if (req.method === "OPTIONS") return res.sendStatus(204);
-  next();
-});
-
-// ✅ DEBUG: show every request that reaches this router
-router.use((req, res, next) => {
-  console.log("[student] HIT", {
-    method: req.method,
-    url: req.originalUrl,
-    baseUrl: req.baseUrl,
-    path: req.path,
-    query: req.query,
-  });
   next();
 });
 
@@ -99,10 +105,27 @@ async function withTx(db, fn) {
   }
 }
 
+// NOTE: We keep is_local=true to avoid tenant leaks across pooled connections.
+// This is why we keep using withTx where multiple queries need RLS context.
 async function setRlsTenantLocal(db, tenantId) {
   await db.query("SELECT set_config('app.current_tenant_id', $1, true);", [
     tenantId,
   ]);
+}
+
+// Avoid repeating set_config within the same request/transaction.
+async function setRlsTenantLocalOnce(req, tenantId) {
+  const db = req.db;
+  if (!db?.query || !tenantId) return;
+  if (req._rls_tenant_id && req._rls_tenant_id === tenantId) return;
+  await setRlsTenantLocal(db, tenantId);
+  req._rls_tenant_id = tenantId;
+}
+
+function setPrivateCache(res, seconds) {
+  // Student data is private; allow short-lived caching to improve perceived speed.
+  // Most frontends will still revalidate on navigation; this helps with quick reloads.
+  res.setHeader("Cache-Control", `private, max-age=${seconds}`);
 }
 
 /* =========================
@@ -120,7 +143,6 @@ async function getSuperadminTenantId(db) {
     return cachedSuperAdminTenantId;
   }
 
-  // Optional SECURITY DEFINER helper if you have it
   try {
     const r = await db.query("SELECT app.superadmin_tenant_id() AS tenant_id");
     if (r.rows?.[0]?.tenant_id) {
@@ -138,7 +160,7 @@ async function getSuperadminTenantId(db) {
 }
 
 /* =========================
-   HELPERS
+   BASIC HELPERS
    ========================= */
 
 function monthRange(monthStr) {
@@ -251,195 +273,8 @@ function snapshotAuth(req) {
   };
 }
 
-async function ensureUserIdFromSubTx(req) {
-  const db = req.db;
-  if (!db?.query) return;
-
-  const auth = getAuthUser(req);
-  if (req.user?.user_id || auth?.user_id) return;
-
-  const sub = getAuthSub(req);
-  if (!sub) return;
-
-  const tenantId = req.user?.tenant_id || auth?.tenant_id || null;
-  if (!tenantId) {
-    console.warn(
-      "[student] ensureUserIdFromSubTx skipped (no tenant_id for RLS)",
-      { sub }
-    );
-    return;
-  }
-
-  if (!req.user) req.user = { ...auth };
-  else req.user = { ...auth, ...req.user };
-
-  await setRlsTenantLocal(db, tenantId);
-
-  const candidates = [
-    {
-      col: "cognito_sub",
-      sql: `SELECT user_id, tenant_id FROM users WHERE cognito_sub = $1 LIMIT 2`,
-    },
-    {
-      col: "oidc_sub",
-      sql: `SELECT user_id, tenant_id FROM users WHERE oidc_sub = $1 LIMIT 2`,
-    },
-  ];
-
-  for (const c of candidates) {
-    try {
-      const { rows } = await db.query(c.sql, [sub]);
-      if (rows && rows[0] && rows[0].user_id) {
-        req.user.user_id = rows[0].user_id;
-        if (!req.user.tenant_id && rows[0].tenant_id)
-          req.user.tenant_id = rows[0].tenant_id;
-
-        console.log("[student] ensureUserIdFromSubTx OK", {
-          via: c.col,
-          sub,
-          user_id: req.user.user_id,
-          tenant_id: req.user.tenant_id || null,
-        });
-        return;
-      }
-    } catch (e) {
-      console.warn("[student] ensureUserIdFromSubTx candidate failed", {
-        via: c.col,
-        err: e?.message,
-      });
-    }
-  }
-
-  console.warn("[student] ensureUserIdFromSubTx no match", { sub });
-}
-
-async function ensureStudentContextTx(req) {
-  const db = req.db;
-  const auth = getAuthUser(req);
-
-  if (!req.user) req.user = { ...auth };
-  else req.user = { ...auth, ...req.user };
-
-  if (!db?.query) {
-    console.warn("[student] ensureStudentContextTx: req.db missing");
-    return;
-  }
-
-  console.log("[student] ensureStudentContextTx start", snapshotAuth(req));
-
-  if (req.user?.tenant_id) {
-    await setRlsTenantLocal(db, req.user.tenant_id);
-  }
-
-  await ensureUserIdFromSubTx(req);
-
-  if (req.user?.tenant_id && req.user?.user_id && req.user?.student_id) {
-    console.log("[student] ensureStudentContextTx already hydrated", {
-      tenant_id: req.user.tenant_id,
-      user_id: req.user.user_id,
-      student_id: req.user.student_id,
-    });
-    return;
-  }
-
-  const userId = req.user?.user_id || null;
-  let tenantId = req.user?.tenant_id || null;
-
-  if (!userId) {
-    console.warn(
-      "[student] ensureStudentContextTx missing user_id (cannot hydrate)",
-      snapshotAuth(req)
-    );
-    return;
-  }
-
-  if (!tenantId) {
-    try {
-      const { rows } = await db.query(
-        `
-          SELECT DISTINCT tenant_id
-          FROM students
-          WHERE user_id = $1
-            AND COALESCE(active, true) = true
-          LIMIT 3
-        `,
-        [userId]
-      );
-
-      console.log("[student] infer tenant by user_id", {
-        user_id: userId,
-        rowCount: rows?.length || 0,
-        tenants: (rows || []).map((r) => r.tenant_id),
-      });
-
-      if (rows?.length === 1) {
-        tenantId = rows[0].tenant_id;
-        req.user.tenant_id = tenantId;
-        await setRlsTenantLocal(db, tenantId);
-      } else if (rows?.length > 1) {
-        req.user._tenant_ambiguous = true;
-        console.warn("[student] tenant ambiguous for user", {
-          user_id: userId,
-          tenants: rows.map((r) => r.tenant_id),
-        });
-        return;
-      }
-    } catch (e) {
-      console.error("[student] tenant infer error:", e);
-      return;
-    }
-  }
-
-  if (!tenantId) {
-    console.warn(
-      "[student] ensureStudentContextTx still missing tenant_id",
-      snapshotAuth(req)
-    );
-    return;
-  }
-
-  await setRlsTenantLocal(db, tenantId);
-
-  try {
-    const { rows } = await db.query(
-      `
-        SELECT student_id, year_level
-        FROM students
-        WHERE tenant_id = $1::uuid
-          AND user_id = $2::uuid
-          AND COALESCE(active, true) = true
-        LIMIT 1
-      `,
-      [tenantId, userId]
-    );
-
-    console.log("[student] student lookup", {
-      tenant_id: tenantId,
-      user_id: userId,
-      rowCount: rows?.length || 0,
-      first: rows?.[0] || null,
-    });
-
-    if (rows && rows[0]) {
-      req.user.student_id = req.user.student_id || rows[0].student_id;
-      req.user.year_level = req.user.year_level || rows[0].year_level || null;
-    }
-  } catch (e) {
-    console.error("[student] student lookup error:", e);
-  }
-
-  console.log("[student] ensureStudentContextTx done", {
-    user_id: req.user?.user_id || null,
-    tenant_id: req.user?.tenant_id || null,
-    student_id: req.user?.student_id || null,
-    year_level: req.user?.year_level || null,
-    tenant_ambiguous: !!req.user?._tenant_ambiguous,
-  });
-}
-
 function missingCtx(res, req) {
   const snap = snapshotAuth(req);
-  console.warn("[student] missingCtx", snap);
 
   if (req.user?._tenant_ambiguous) {
     return res.status(400).json({
@@ -454,11 +289,88 @@ function missingCtx(res, req) {
 }
 
 /* =========================
-   ✅ S3 HELPERS (UNIT PLAN PDFs)
+   SIMPLE TTL CACHE + CONCURRENCY LIMITER
    ========================= */
 
-// ✅ FIX: Prefer UNIT_PLAN_BUCKET/UNIT_PLAN_REGION, fall back to old AWS_AVATAR_*
-// (so you can set proper envs without breaking older deployments)
+function createTtlCache() {
+  const map = new Map(); // key -> { exp:number, val:any }
+  return {
+    get(key) {
+      const hit = map.get(key);
+      if (!hit) return undefined;
+      if (hit.exp <= Date.now()) {
+        map.delete(key);
+        return undefined;
+      }
+      return hit.val;
+    },
+    set(key, val, ttlMs) {
+      map.set(key, { exp: Date.now() + ttlMs, val });
+    },
+    delete(key) {
+      map.delete(key);
+    },
+    clear() {
+      map.clear();
+    },
+  };
+}
+
+function createLimiter(concurrency) {
+  let active = 0;
+  const queue = [];
+
+  const runNext = () => {
+    if (active >= concurrency) return;
+    const job = queue.shift();
+    if (!job) return;
+
+    active += 1;
+    const { fn, resolve, reject } = job;
+
+    Promise.resolve()
+      .then(fn)
+      .then(resolve, reject)
+      .finally(() => {
+        active -= 1;
+        runNext();
+      });
+  };
+
+  return function limit(fn) {
+    return new Promise((resolve, reject) => {
+      queue.push({ fn, resolve, reject });
+      runNext();
+    });
+  };
+}
+
+const unitPlanLimiter = createLimiter(
+  Math.max(1, UNIT_PLAN_S3_CONCURRENCY)
+);
+const submissionSignLimiter = createLimiter(
+  Math.max(1, SUBMISSION_SIGN_CONCURRENCY)
+);
+
+const unitPlanMetaCache = createTtlCache();
+const signedUrlCache = createTtlCache();
+const standardsCache = createTtlCache();
+
+// Optional: keep a small in-flight dedupe to prevent stampedes
+const inflight = new Map();
+async function dedupeInflight(key, fn) {
+  if (inflight.has(key)) return inflight.get(key);
+  const p = Promise.resolve()
+    .then(fn)
+    .finally(() => inflight.delete(key));
+  inflight.set(key, p);
+  return p;
+}
+
+/* =========================
+   ✅ S3 HELPERS (UNIT PLAN PDFs + SUBMISSIONS)
+   ========================= */
+
 function getUnitPlanBucket() {
   return process.env.UNIT_PLAN_BUCKET || process.env.AWS_AVATAR_BUCKET || "";
 }
@@ -472,38 +384,45 @@ function getUnitPlanRegion() {
 let _s3 = null;
 function getS3() {
   if (_s3) return _s3;
-
   const region = getUnitPlanRegion();
-  const bucket = getUnitPlanBucket();
-
   _s3 = new S3Client({ region });
-
-  console.log("[student] S3 client init", {
-    region,
-    bucket: bucket || "(missing)",
-    envHint: {
-      UNIT_PLAN_BUCKET: !!process.env.UNIT_PLAN_BUCKET,
-      UNIT_PLAN_REGION: !!process.env.UNIT_PLAN_REGION,
-      AWS_AVATAR_BUCKET: !!process.env.AWS_AVATAR_BUCKET,
-      AWS_AVATAR_REGION: !!process.env.AWS_AVATAR_REGION,
-    },
-    hint: "Set UNIT_PLAN_BUCKET + UNIT_PLAN_REGION (preferred). AWS_AVATAR_* still supported as fallback.",
-  });
-
   return _s3;
+}
+
+function withTimeout(signalController, ms) {
+  const t = setTimeout(() => {
+    try {
+      signalController.abort();
+    } catch (_) {}
+  }, ms);
+  return () => clearTimeout(t);
+}
+
+async function s3SendWithTimeout(s3, command, timeoutMs) {
+  const controller = new AbortController();
+  const clear = withTimeout(controller, timeoutMs);
+  try {
+    // AWS SDK v3 supports AbortController via "abortSignal"
+    command.abortSignal = controller.signal;
+    return await s3.send(command);
+  } finally {
+    clear();
+  }
 }
 
 async function listAllObjectsSafe(s3, bucket, prefix) {
   const out = [];
   let ContinuationToken = undefined;
 
-  for (let page = 0; page < 50; page++) {
-    const resp = await s3.send(
+  for (let page = 0; page < S3_LIST_MAX_PAGES; page++) {
+    const resp = await s3SendWithTimeout(
+      s3,
       new ListObjectsV2Command({
         Bucket: bucket,
         Prefix: prefix,
         ContinuationToken,
-      })
+      }),
+      S3_TIMEOUT_MS
     );
 
     const items = resp?.Contents || [];
@@ -536,6 +455,7 @@ function pickLatestByLastModified(objs) {
 async function findLatestUnitPlanPdfObject({ tenantId, unitId }) {
   const bucket = getUnitPlanBucket();
   const region = getUnitPlanRegion();
+
   if (!bucket) {
     return {
       error:
@@ -543,92 +463,78 @@ async function findLatestUnitPlanPdfObject({ tenantId, unitId }) {
     };
   }
 
-  const s3 = getS3();
+  const cacheKey = `unitplan-meta:${bucket}:${region}:${tenantId}:${unitId}`;
+  const cached = unitPlanMetaCache.get(cacheKey);
+  if (cached) return cached;
 
-  const prefixes = [
-    `unit-plans/${tenantId}/${unitId}/`,
-    `unit-plans/${tenantId}/units/${unitId}/`,
-    `unitplans/${tenantId}/${unitId}/`,
-    `unit-plans/${tenantId}/${unitId}`,
-    `exports/unit-plans/${tenantId}/${unitId}/`,
-    `exports/unitplans/${tenantId}/${unitId}/`,
-  ];
+  return dedupeInflight(cacheKey, async () => {
+    const s3 = getS3();
 
-  console.log("[student] findLatestUnitPlanPdfObject start", {
-    tenantId,
-    unitId,
-    bucket,
-    region,
-    prefixes,
-  });
+    const prefixes = [
+      `unit-plans/${tenantId}/${unitId}/`,
+      `unit-plans/${tenantId}/units/${unitId}/`,
+      `unitplans/${tenantId}/${unitId}/`,
+      `unit-plans/${tenantId}/${unitId}`,
+      `exports/unit-plans/${tenantId}/${unitId}/`,
+      `exports/unitplans/${tenantId}/${unitId}/`,
+    ];
 
-  let best = null;
+    let best = null;
 
-  for (const prefix of prefixes) {
-    try {
-      const objs = await listAllObjectsSafe(s3, bucket, prefix);
-      const latest = pickLatestByLastModified(objs);
+    // Sequential across prefixes (small list) is ok; the heavy part is across units.
+    for (const prefix of prefixes) {
+      try {
+        const objs = await listAllObjectsSafe(s3, bucket, prefix);
+        const latest = pickLatestByLastModified(objs);
 
-      console.log("[student] S3 list", {
-        bucket,
-        region,
-        prefix,
-        count: objs?.length || 0,
-        latestKey: latest?.Key || null,
-        latestLastModified: latest?.LastModified || null,
-      });
-
-      if (latest && latest.LastModified) {
-        if (!best) best = latest;
-        else {
-          const a = new Date(best.LastModified).getTime();
-          const b = new Date(latest.LastModified).getTime();
-          if (b > a) best = latest;
+        if (latest && latest.LastModified) {
+          if (!best) best = latest;
+          else {
+            const a = new Date(best.LastModified).getTime();
+            const b = new Date(latest.LastModified).getTime();
+            if (b > a) best = latest;
+          }
         }
+      } catch (_) {
+        // best-effort; try other prefixes
       }
-    } catch (e) {
-      console.warn("[student] S3 list failed", {
-        bucket,
-        region,
-        prefix,
-        err: e?.message,
-        name: e?.name,
-        http: e?.$metadata?.httpStatusCode,
-      });
     }
-  }
 
-  if (!best?.Key) return { notFound: true };
+    if (!best?.Key) {
+      const out = { notFound: true };
+      unitPlanMetaCache.set(cacheKey, out, CACHE_TTL_UNIT_PLAN_META_MS);
+      return out;
+    }
 
-  let head = null;
-  try {
-    head = await s3.send(
-      new HeadObjectCommand({ Bucket: bucket, Key: best.Key })
-    );
-  } catch (e) {
-    console.warn("[student] HeadObject failed (continuing)", {
+    let head = null;
+    try {
+      head = await s3SendWithTimeout(
+        s3,
+        new HeadObjectCommand({ Bucket: bucket, Key: best.Key }),
+        S3_TIMEOUT_MS
+      );
+    } catch (_) {
+      // ok
+    }
+
+    const out = {
       bucket,
-      region,
       key: best.Key,
-      err: e?.message,
-    });
-  }
+      last_modified: best.LastModified || null,
+      size: typeof best.Size === "number" ? best.Size : null,
+      content_type: head?.ContentType || "application/pdf",
+    };
 
-  return {
-    bucket,
-    key: best.Key,
-    last_modified: best.LastModified || null,
-    size: typeof best.Size === "number" ? best.Size : null,
-    content_type: head?.ContentType || "application/pdf",
-  };
+    unitPlanMetaCache.set(cacheKey, out, CACHE_TTL_UNIT_PLAN_META_MS);
+    return out;
+  });
 }
 
-// ✅ FIX: support both inline + attachment urls (so UI can "Open in new tab" AND "Download")
 async function signPdfUrl({
   bucket,
   key,
   fileName = "unit-plan.pdf",
-  disposition = "inline", // "inline" | "attachment"
+  disposition = "inline",
 }) {
   const s3 = getS3();
   const safe = String(fileName || "unit-plan.pdf").replace(/[/\\]/g, "_");
@@ -636,6 +542,10 @@ async function signPdfUrl({
     disposition === "attachment"
       ? `attachment; filename="${safe}"`
       : `inline; filename="${safe}"`;
+
+  const cacheKey = `signedpdf:${bucket}:${key}:${disposition}:${safe}`;
+  const cached = signedUrlCache.get(cacheKey);
+  if (cached) return cached;
 
   const url = await getSignedUrl(
     s3,
@@ -647,6 +557,8 @@ async function signPdfUrl({
     }),
     { expiresIn: 60 * 10 }
   );
+
+  signedUrlCache.set(cacheKey, url, CACHE_TTL_SIGNED_URL_MS);
   return url;
 }
 
@@ -674,19 +586,20 @@ async function assertStudentEnrolledTx(db, tenantId, studentId, sectionId) {
 async function loadUnitsForSectionTx(db, tenantId, sectionId) {
   const { rows } = await db.query(
     `
-      SELECT DISTINCT
-        t.unit_id,
+      SELECT
+        u.unit_id,
         u.title AS unit_title,
         MAX(t.created_at) AS last_task_created_at
-      FROM tasks t
-      LEFT JOIN units u
-        ON u.tenant_id = t.tenant_id
-       AND u.unit_id = t.unit_id
-      WHERE t.tenant_id = $1
-        AND t.section_id = $2
-        AND t.unit_id IS NOT NULL
-      GROUP BY t.unit_id, u.title
-      ORDER BY MAX(t.created_at) DESC NULLS LAST
+      FROM units u
+      LEFT JOIN tasks t
+        ON t.tenant_id = u.tenant_id
+       AND t.section_id = u.section_id
+       AND t.unit_id = u.unit_id
+      WHERE u.tenant_id = $1::uuid
+        AND u.section_id = $2::uuid
+      GROUP BY u.unit_id, u.title
+      ORDER BY
+        COALESCE(MAX(t.created_at), u.created_at) DESC NULLS LAST
     `,
     [tenantId, sectionId]
   );
@@ -706,18 +619,16 @@ async function findSectionForUnitStudentEnrolledTx(
 ) {
   const { rows } = await db.query(
     `
-      WITH enrolled AS (
-        SELECT DISTINCT e.section_id
-        FROM enrollments e
-        WHERE e.tenant_id = $1
-          AND e.student_id = $2
-          AND COALESCE(e.status, 'ACTIVE') = 'ACTIVE'
-      )
-      SELECT DISTINCT t.section_id
-      FROM tasks t
-      JOIN enrolled en ON en.section_id = t.section_id
-      WHERE t.tenant_id = $1
-        AND t.unit_id = $3::uuid
+      SELECT
+        u.section_id
+      FROM units u
+      JOIN enrollments e
+        ON e.tenant_id  = u.tenant_id
+       AND e.section_id = u.section_id
+       AND e.student_id = $2::uuid
+       AND COALESCE(e.status, 'ACTIVE') = 'ACTIVE'
+      WHERE u.tenant_id = $1::uuid
+        AND u.unit_id   = $3::uuid
       LIMIT 5
     `,
     [tenantId, studentId, unitId]
@@ -726,26 +637,134 @@ async function findSectionForUnitStudentEnrolledTx(
   if (!rows?.length) return { found: false, section_id: null };
   if (rows.length === 1) return { found: true, section_id: rows[0].section_id };
 
-  console.warn(
-    "[student] unit belongs to multiple enrolled sections (picking first)",
-    {
-      tenantId,
-      studentId,
-      unitId,
-      sections: rows.map((r) => r.section_id),
-    }
-  );
-
+  // If multiple, pick first (keeping existing behavior)
   return { found: true, section_id: rows[0].section_id };
 }
 
 /* =========================
-   ✅ CATALOG CONTEXT FOR UNIT (so student sees full AO text)
+   ✅ STUDENT CONTEXT (HYDRATE)
    ========================= */
 
-async function loadUnitCatalogContextTx(db, tenantId, unitId) {
-  // Must run under the student's tenant
-  await setRlsTenantLocal(db, tenantId);
+async function ensureUserIdFromSubTx(req) {
+  const db = req.db;
+  if (!db?.query) return;
+
+  const auth = getAuthUser(req);
+  if (req.user?.user_id || auth?.user_id) return;
+
+  const sub = getAuthSub(req);
+  if (!sub) return;
+
+  const tenantId = req.user?.tenant_id || auth?.tenant_id || null;
+  if (!tenantId) return;
+
+  if (!req.user) req.user = { ...auth };
+  else req.user = { ...auth, ...req.user };
+
+  await setRlsTenantLocalOnce(req, tenantId);
+
+  const candidates = [
+    {
+      sql: `SELECT user_id, tenant_id FROM users WHERE cognito_sub = $1 LIMIT 2`,
+    },
+    {
+      sql: `SELECT user_id, tenant_id FROM users WHERE oidc_sub = $1 LIMIT 2`,
+    },
+  ];
+
+  for (const c of candidates) {
+    try {
+      const { rows } = await db.query(c.sql, [sub]);
+      if (rows && rows[0] && rows[0].user_id) {
+        req.user.user_id = rows[0].user_id;
+        if (!req.user.tenant_id && rows[0].tenant_id)
+          req.user.tenant_id = rows[0].tenant_id;
+        return;
+      }
+    } catch (_) {}
+  }
+}
+
+async function ensureStudentContextTx(req) {
+  const db = req.db;
+  const auth = getAuthUser(req);
+
+  if (!req.user) req.user = { ...auth };
+  else req.user = { ...auth, ...req.user };
+
+  if (!db?.query) return;
+
+  if (req.user?.tenant_id) {
+    await setRlsTenantLocalOnce(req, req.user.tenant_id);
+  }
+
+  await ensureUserIdFromSubTx(req);
+
+  if (req.user?.tenant_id && req.user?.user_id && req.user?.student_id) {
+    return;
+  }
+
+  const userId = req.user?.user_id || null;
+  let tenantId = req.user?.tenant_id || null;
+
+  if (!userId) return;
+
+  if (!tenantId) {
+    try {
+      const { rows } = await db.query(
+        `
+          SELECT DISTINCT tenant_id
+          FROM students
+          WHERE user_id = $1
+            AND COALESCE(active, true) = true
+          LIMIT 3
+        `,
+        [userId]
+      );
+
+      if (rows?.length === 1) {
+        tenantId = rows[0].tenant_id;
+        req.user.tenant_id = tenantId;
+        await setRlsTenantLocalOnce(req, tenantId);
+      } else if (rows?.length > 1) {
+        req.user._tenant_ambiguous = true;
+        return;
+      }
+    } catch (_) {
+      return;
+    }
+  }
+
+  if (!tenantId) return;
+
+  await setRlsTenantLocalOnce(req, tenantId);
+
+  try {
+    const { rows } = await db.query(
+      `
+        SELECT student_id, year_level
+        FROM students
+        WHERE tenant_id = $1::uuid
+          AND user_id = $2::uuid
+          AND COALESCE(active, true) = true
+        LIMIT 1
+      `,
+      [tenantId, userId]
+    );
+
+    if (rows && rows[0]) {
+      req.user.student_id = req.user.student_id || rows[0].student_id;
+      req.user.year_level = req.user.year_level || rows[0].year_level || null;
+    }
+  } catch (_) {}
+}
+
+/* =========================
+   ✅ CATALOG CONTEXT FOR UNIT
+   ========================= */
+
+async function loadUnitCatalogContextTx(db, req, tenantId, unitId) {
+  await setRlsTenantLocalOnce(req, tenantId);
 
   const { rows } = await db.query(
     `
@@ -792,154 +811,133 @@ async function loadUnitCatalogContextTx(db, tenantId, unitId) {
 
 async function loadCatalogTextForUnitStandardsTx(
   db,
+  req,
   { tenantId, unitId, curriculumName, subjectCode, subjectName }
 ) {
-  const superTenantId = await getSuperadminTenantId(db);
+  const cacheKey = `std:${tenantId}:${unitId}:${String(
+    curriculumName || ""
+  ).trim()}:${String(subjectCode || "").trim()}`;
 
-  // read view as SUPERADMIN
-  await setRlsTenantLocal(db, superTenantId);
+  const cached = standardsCache.get(cacheKey);
+  if (cached) return cached;
 
-  const stdRes = await db.query(
-    `
-      WITH us_norm AS (
+  return dedupeInflight(cacheKey, async () => {
+    const superTenantId = await getSuperadminTenantId(db);
+
+    // read view as SUPERADMIN (must remain within the same transaction)
+    await setRlsTenantLocalOnce(req, superTenantId);
+
+    const stdRes = await db.query(
+      `
+        WITH us_norm AS (
+          SELECT
+            us.id,
+            us.tenant_id,
+            us.unit_id,
+            us.standard_id,
+            us.strand_id,
+            NULLIF(UPPER(BTRIM(us.standard_code)), '') AS standard_code_norm,
+            NULLIF(UPPER(BTRIM(us.strand_code)),   '') AS strand_code_norm
+          FROM unit_standards us
+          WHERE us.tenant_id = $1::uuid
+            AND us.unit_id   = $2::uuid
+        ),
+        std_catalog AS (
+          SELECT
+            UPPER(BTRIM(v.standard_code)) AS standard_code_norm,
+            MAX(v.standard_title)         AS standard_title,
+            MAX(v.standard_description)   AS standard_description,
+            MAX(v.curriculum_name)        AS curriculum_name,
+            MAX(v.subject_code)           AS subject_code,
+            MAX(v.subject_name)           AS subject_name
+          FROM v_admin_catalog_standards_strands v
+          WHERE ($3 = '' OR v.curriculum_name = $3)
+            AND ($4 = '' OR v.subject_code = $4)
+          GROUP BY UPPER(BTRIM(v.standard_code))
+        ),
+        strand_catalog AS (
+          SELECT
+            UPPER(BTRIM(v.standard_code)) AS standard_code_norm,
+            UPPER(BTRIM(v.strand_code))   AS strand_code_norm,
+            MAX(v.strand_title)           AS strand_title,
+            MAX(v.strand_description)     AS strand_description
+          FROM v_admin_catalog_standards_strands v
+          WHERE ($3 = '' OR v.curriculum_name = $3)
+            AND ($4 = '' OR v.subject_code = $4)
+            AND v.strand_code IS NOT NULL
+            AND length(BTRIM(v.strand_code)) > 0
+          GROUP BY
+            UPPER(BTRIM(v.standard_code)),
+            UPPER(BTRIM(v.strand_code))
+        )
         SELECT
-          us.id,
-          us.tenant_id,
-          us.unit_id,
-          us.standard_id,
-          us.strand_id,
-          NULLIF(UPPER(BTRIM(us.standard_code)), '') AS standard_code_norm,
-          NULLIF(UPPER(BTRIM(us.strand_code)),   '') AS strand_code_norm
-        FROM unit_standards us
-        WHERE us.tenant_id = $1::uuid
-          AND us.unit_id   = $2::uuid
-      ),
-      std_catalog AS (
-        SELECT
-          UPPER(BTRIM(v.standard_code)) AS standard_code_norm,
-          MAX(v.standard_title)         AS standard_title,
-          MAX(v.standard_description)   AS standard_description,
-          MAX(v.curriculum_name)        AS curriculum_name,
-          MAX(v.subject_code)           AS subject_code,
-          MAX(v.subject_name)           AS subject_name
-        FROM v_admin_catalog_standards_strands v
-        WHERE ($3 = '' OR v.curriculum_name = $3)
-          AND ($4 = '' OR v.subject_code = $4)
-        GROUP BY UPPER(BTRIM(v.standard_code))
-      ),
-      strand_catalog AS (
-        SELECT
-          UPPER(BTRIM(v.standard_code)) AS standard_code_norm,
-          UPPER(BTRIM(v.strand_code))   AS strand_code_norm,
-          MAX(v.strand_title)           AS strand_title,
-          MAX(v.strand_description)     AS strand_description
-        FROM v_admin_catalog_standards_strands v
-        WHERE ($3 = '' OR v.curriculum_name = $3)
-          AND ($4 = '' OR v.subject_code = $4)
-          AND v.strand_code IS NOT NULL
-          AND length(BTRIM(v.strand_code)) > 0
-        GROUP BY
-          UPPER(BTRIM(v.standard_code)),
-          UPPER(BTRIM(v.strand_code))
-      )
-      SELECT
-        usn.id,
-        usn.unit_id,
-        usn.tenant_id,
+          usn.id,
+          usn.unit_id,
+          usn.tenant_id,
 
-        -- original linkage fields (kept for debugging)
-        usn.standard_id,
-        usn.strand_id,
-        usn.standard_code_norm AS standard_code_raw,
-        usn.strand_code_norm   AS strand_code_raw,
+          usn.standard_id,
+          usn.strand_id,
+          usn.standard_code_norm AS standard_code_raw,
+          usn.strand_code_norm   AS strand_code_raw,
 
-        -- resolved from catalog view
-        sc.standard_title,
-        sc.standard_description,
-        sc.curriculum_name,
-        sc.subject_code,
-        sc.subject_name,
+          sc.standard_title,
+          sc.standard_description,
+          sc.curriculum_name,
+          sc.subject_code,
+          sc.subject_name,
 
-        stc.strand_title,
-        stc.strand_description,
+          stc.strand_title,
+          stc.strand_description,
 
-        -- always-populated outputs for frontend grouping
-        usn.standard_code_norm AS standard_code_out,
-        usn.strand_code_norm   AS strand_code_out
+          usn.standard_code_norm AS standard_code_out,
+          usn.strand_code_norm   AS strand_code_out
 
-      FROM us_norm usn
-      LEFT JOIN std_catalog sc
-        ON sc.standard_code_norm = usn.standard_code_norm
-      LEFT JOIN strand_catalog stc
-        ON stc.standard_code_norm = usn.standard_code_norm
-       AND stc.strand_code_norm   = usn.strand_code_norm
-      ORDER BY
-        usn.standard_code_norm ASC,
-        usn.strand_code_norm ASC
-    `,
-    [tenantId, unitId, String(curriculumName || ""), String(subjectCode || "")]
-  );
+        FROM us_norm usn
+        LEFT JOIN std_catalog sc
+          ON sc.standard_code_norm = usn.standard_code_norm
+        LEFT JOIN strand_catalog stc
+          ON stc.standard_code_norm = usn.standard_code_norm
+         AND stc.strand_code_norm   = usn.strand_code_norm
+        ORDER BY
+          usn.standard_code_norm ASC,
+          usn.strand_code_norm ASC
+      `,
+      [tenantId, unitId, String(curriculumName || ""), String(subjectCode || "")]
+    );
 
-  // restore student tenant
-  await setRlsTenantLocal(db, tenantId);
+    // restore student tenant
+    await setRlsTenantLocalOnce(req, tenantId);
 
-  console.log("[student] unit standards loaded (catalog view)", {
-    tenantId,
-    unitId,
-    curriculumName: curriculumName || "",
-    subjectCode: subjectCode || "",
-    subjectName: subjectName || "",
-    rows: stdRes.rowCount || 0,
-    sample: (stdRes.rows || []).slice(0, 10),
+    const normalized = (stdRes.rows || []).map((r) => ({
+      ...r,
+      standard_code:
+        (r.standard_code_out || r.standard_code_raw || "")
+          .toString()
+          .trim()
+          .toUpperCase() || null,
+      strand_code:
+        (r.strand_code_out || r.strand_code_raw || "")
+          .toString()
+          .trim()
+          .toUpperCase() || null,
+
+      standard_title: r.standard_title || "",
+      standard_description: r.standard_description || "",
+      strand_title: r.strand_title || "",
+      strand_description: r.strand_description || "",
+
+      curriculum_name: r.curriculum_name || curriculumName || "",
+      subject_code: r.subject_code || subjectCode || "",
+      subject_name: r.subject_name || subjectName || "",
+    }));
+
+    standardsCache.set(cacheKey, normalized, CACHE_TTL_STANDARDS_MS);
+    return normalized;
   });
-
-  const normalized = (stdRes.rows || []).map((r) => ({
-    ...r,
-    standard_code:
-      (r.standard_code_out || r.standard_code_raw || "")
-        .toString()
-        .trim()
-        .toUpperCase() || null,
-    strand_code:
-      (r.strand_code_out || r.strand_code_raw || "")
-        .toString()
-        .trim()
-        .toUpperCase() || null,
-
-    // frontend-friendly (never null)
-    standard_title: r.standard_title || "",
-    standard_description: r.standard_description || "",
-    strand_title: r.strand_title || "",
-    strand_description: r.strand_description || "",
-
-    // nice-to-have context (optional for UI)
-    curriculum_name: r.curriculum_name || curriculumName || "",
-    subject_code: r.subject_code || subjectCode || "",
-    subject_name: r.subject_name || subjectName || "",
-  }));
-
-  const unresolved = normalized.filter(
-    (x) => x.standard_code && (!x.standard_title || !x.standard_description)
-  );
-  if (unresolved.length) {
-    console.log("[student] ⚠️ unresolved standards (catalog view)", {
-      count: unresolved.length,
-      sample: unresolved.slice(0, 10).map((x) => ({
-        standard_code: x.standard_code,
-        strand_code: x.strand_code,
-        standard_title_len: (x.standard_title || "").length,
-        strand_title_len: (x.strand_title || "").length,
-      })),
-    });
-  }
-
-  return normalized;
 }
 
 /* =========================================================
-   ✅ STUDENT SUBMISSIONS (ONE FILE PER SUBMISSION; MANY ALLOWED)
-   - Uses SAME bucket/region as unit plans
-   - Persists metadata in DB table task_submissions
+   ✅ STUDENT SUBMISSIONS
    ========================================================= */
 
 const upload = multer({
@@ -1000,10 +998,8 @@ async function ensureSubmissionsTableTx(db) {
     } catch (_) {}
 
     _submissionsTableReady = true;
-    console.log("[student/submissions] task_submissions table ready");
     return true;
-  } catch (e) {
-    console.error("[student/submissions] ensureSubmissionsTableTx failed", e);
+  } catch (_) {
     return false;
   }
 }
@@ -1043,16 +1039,21 @@ async function signSubmissionFileUrl({
   key,
   fileName,
   contentType,
-  disposition = "inline", // "inline" | "attachment"
+  disposition = "inline",
 }) {
   const s3 = getS3();
 
   const safeName = sanitizeFilename(fileName || "submission");
-
   const cd =
     disposition === "attachment"
       ? `attachment; filename="${safeName}"`
       : `inline; filename="${safeName}"`;
+
+  const cacheKey = `signedsub:${bucket}:${key}:${disposition}:${safeName}:${
+    contentType || ""
+  }`;
+  const cached = signedUrlCache.get(cacheKey);
+  if (cached) return cached;
 
   const url = await getSignedUrl(
     s3,
@@ -1065,6 +1066,7 @@ async function signSubmissionFileUrl({
     { expiresIn: 60 * 10 }
   );
 
+  signedUrlCache.set(cacheKey, url, CACHE_TTL_SIGNED_URL_MS);
   return url;
 }
 
@@ -1124,9 +1126,7 @@ async function loadSubmissionPayloadTx(db, tenantId, studentId, taskId) {
       is_locked: false,
       files: [],
       zip_url: null,
-      debug: {
-        error: "DB table task_submissions could not be created/verified.",
-      },
+      debug: { error: "DB table task_submissions could not be created/verified." },
     };
   }
 
@@ -1154,55 +1154,47 @@ async function loadSubmissionPayloadTx(db, tenantId, studentId, taskId) {
 
   const rows = r.rows || [];
 
-  const files = [];
-  for (const row of rows) {
-    let viewUrl = null;
-    let downloadUrl = null;
+  // Sign URLs concurrently (but limited) to avoid blocking
+  const files = await Promise.all(
+    rows.map((row) =>
+      submissionSignLimiter(async () => {
+        let viewUrl = null;
+        let downloadUrl = null;
 
-    try {
-      viewUrl = await signSubmissionFileUrl({
-        bucket,
-        key: row.file_key,
-        fileName: row.file_name,
-        contentType: row.content_type,
-        disposition: "inline",
-      });
-    } catch (e) {
-      console.warn("[student/submission] sign view url failed", {
-        submission_id: row.submission_id,
-        key: row.file_key,
-        err: e?.message,
-      });
-    }
+        try {
+          viewUrl = await signSubmissionFileUrl({
+            bucket,
+            key: row.file_key,
+            fileName: row.file_name,
+            contentType: row.content_type,
+            disposition: "inline",
+          });
+        } catch (_) {}
 
-    try {
-      downloadUrl = await signSubmissionFileUrl({
-        bucket,
-        key: row.file_key,
-        fileName: row.file_name,
-        contentType: row.content_type,
-        disposition: "attachment",
-      });
-    } catch (e) {
-      console.warn("[student/submission] sign download url failed", {
-        submission_id: row.submission_id,
-        key: row.file_key,
-        err: e?.message,
-      });
-    }
+        try {
+          downloadUrl = await signSubmissionFileUrl({
+            bucket,
+            key: row.file_key,
+            fileName: row.file_name,
+            contentType: row.content_type,
+            disposition: "attachment",
+          });
+        } catch (_) {}
 
-    files.push({
-      submission_id: row.submission_id,
-      file_key: row.file_key,
-      file_name: row.file_name,
-      file_size: row.file_size,
-      content_type: row.content_type,
-      submitted_at: row.created_at,
-      file_url: viewUrl,
-      url: viewUrl,
-      download_url: downloadUrl,
-    });
-  }
+        return {
+          submission_id: row.submission_id,
+          file_key: row.file_key,
+          file_name: row.file_name,
+          file_size: row.file_size,
+          content_type: row.content_type,
+          submitted_at: row.created_at,
+          file_url: viewUrl,
+          url: viewUrl,
+          download_url: downloadUrl,
+        };
+      })
+    )
+  );
 
   const latest = files[0] || null;
 
@@ -1222,6 +1214,8 @@ async function loadSubmissionPayloadTx(db, tenantId, studentId, taskId) {
    STUDENT: ME
    ========================= */
 router.get("/me", requireStudent, async (req, res) => {
+  setPrivateCache(res, 5);
+
   const db = req.db;
   if (!db?.query)
     return res.status(500).json({ error: "DB not available on req.db" });
@@ -1238,14 +1232,13 @@ router.get("/me", requireStudent, async (req, res) => {
     });
 
     return res.json(out);
-  } catch (e) {
-    console.error("[student/me] error", e);
+  } catch (_) {
     return res.status(500).json({ error: "Failed to load /me" });
   }
 });
 
 /* =========================
-   ✅ STUDENT: CLASSES (ENROLLED SECTIONS)
+   ✅ STUDENT: CLASSES
    ========================= */
 async function loadStudentClassesTx(db, tenantId, studentId) {
   const sql = `
@@ -1309,6 +1302,8 @@ async function loadStudentClassesTx(db, tenantId, studentId) {
 }
 
 router.get("/classes", requireStudent, async (req, res) => {
+  setPrivateCache(res, 30);
+
   const db = req.db;
   if (!db?.query)
     return res.status(500).json({ error: "DB not available on req.db" });
@@ -1319,27 +1314,17 @@ router.get("/classes", requireStudent, async (req, res) => {
 
       const tenantId = req.user?.tenant_id;
       const studentId = req.user?.student_id;
-
       if (!tenantId || !studentId) return { __missing: true };
 
-      await setRlsTenantLocal(db, tenantId);
+      await setRlsTenantLocalOnce(req, tenantId);
 
       const classes = await loadStudentClassesTx(db, tenantId, studentId);
-
-      console.log("[student/classes] ok", {
-        tenant_id: tenantId,
-        student_id: studentId,
-        count: classes.length,
-        sample: classes.slice(0, 2),
-      });
-
       return { classes };
     });
 
     if (out?.__missing) return missingCtx(res, req);
     return res.json(out);
-  } catch (e) {
-    console.error("[student/classes] error:", e);
+  } catch (_) {
     return res.status(500).json({ error: "Failed to load student classes" });
   }
 });
@@ -1354,6 +1339,8 @@ router.get("/my-classes", requireStudent, async (req, res) => {
    ✅ STUDENT: TASKS (MONTH LIST)
    ========================= */
 router.get("/tasks", requireStudent, async (req, res) => {
+  setPrivateCache(res, 30);
+
   const db = req.db;
   if (!db?.query)
     return res.status(500).json({ error: "DB not available on req.db" });
@@ -1368,21 +1355,11 @@ router.get("/tasks", requireStudent, async (req, res) => {
 
       if (!tenantId || !studentId) return { __missing: true };
 
-      await setRlsTenantLocal(db, tenantId);
+      await setRlsTenantLocalOnce(req, tenantId);
 
-      const {
-        startTS,
-        endTS,
-        month: normalizedMonth,
-      } = monthRange(String(month || ""));
-      console.log("[student/tasks] query", {
-        tenantId,
-        studentId,
-        month,
-        normalizedMonth,
-        startTS,
-        endTS,
-      });
+      const { startTS, endTS, month: normalizedMonth } = monthRange(
+        String(month || "")
+      );
 
       const sql = `
         WITH enrolled AS (
@@ -1447,11 +1424,6 @@ router.get("/tasks", requireStudent, async (req, res) => {
         endTS,
       ]);
 
-      console.log("[student/tasks] ok", {
-        rowCount: rows?.length || 0,
-        sample: (rows || []).slice(0, 3),
-      });
-
       return {
         month: normalizedMonth,
         tasks: (rows || []).map((r) => ({
@@ -1463,8 +1435,7 @@ router.get("/tasks", requireStudent, async (req, res) => {
 
     if (out?.__missing) return missingCtx(res, req);
     return res.json(out);
-  } catch (e) {
-    console.error("[student/tasks] error:", e);
+  } catch (_) {
     return res.status(500).json({ error: "Failed to load tasks" });
   }
 });
@@ -1473,6 +1444,8 @@ router.get("/tasks", requireStudent, async (req, res) => {
    ✅ STUDENT: TASK READ (SINGLE)
    ========================= */
 router.get("/tasks/:taskId", requireStudent, async (req, res) => {
+  setPrivateCache(res, 30);
+
   const db = req.db;
   if (!db?.query)
     return res.status(500).json({ error: "DB not available on req.db" });
@@ -1485,12 +1458,9 @@ router.get("/tasks/:taskId", requireStudent, async (req, res) => {
 
       const tenantId = req.user?.tenant_id;
       const studentId = req.user?.student_id;
-
       if (!tenantId || !studentId) return { __missing: true };
 
-      await setRlsTenantLocal(db, tenantId);
-
-      console.log("[student/task] query", { tenantId, studentId, taskId });
+      await setRlsTenantLocalOnce(req, tenantId);
 
       const sql = `
         WITH enrolled AS (
@@ -1552,25 +1522,7 @@ router.get("/tasks/:taskId", requireStudent, async (req, res) => {
       const { rows } = await db.query(sql, [tenantId, studentId, taskId]);
       const row = rows?.[0] || null;
 
-      console.log("[student/task] result", {
-        found: !!row,
-        tenant_id: tenantId,
-        student_id: studentId,
-        task_id: taskId,
-        sample: row
-          ? {
-              task_id: row.task_id,
-              title: row.title,
-              type: row.type,
-              due_at: row.due_at,
-              section_id: row.section_id,
-              unit_id: row.unit_id,
-            }
-          : null,
-      });
-
       if (!row) return { __notFound: true };
-
       return { ...row, color: taskColorFromType(row.type) };
     });
 
@@ -1584,8 +1536,7 @@ router.get("/tasks/:taskId", requireStudent, async (req, res) => {
     }
 
     return res.json(out);
-  } catch (e) {
-    console.error("[student/task] error:", e);
+  } catch (_) {
     return res.status(500).json({ error: "Failed to load task" });
   }
 });
@@ -1594,6 +1545,8 @@ router.get("/tasks/:taskId", requireStudent, async (req, res) => {
    ✅ STUDENT: TASK SUBMISSION (READ)
    ========================================================= */
 router.get("/tasks/:taskId/submission", requireStudent, async (req, res) => {
+  setPrivateCache(res, 15);
+
   const db = req.db;
   if (!db?.query)
     return res.status(500).json({ error: "DB not available on req.db" });
@@ -1609,7 +1562,7 @@ router.get("/tasks/:taskId/submission", requireStudent, async (req, res) => {
 
       if (!tenantId || !studentId) return { __missing: true };
 
-      await setRlsTenantLocal(db, tenantId);
+      await setRlsTenantLocalOnce(req, tenantId);
 
       const gate = await loadTaskForSubmissionGateTx(
         db,
@@ -1631,21 +1584,7 @@ router.get("/tasks/:taskId/submission", requireStudent, async (req, res) => {
         };
       }
 
-      const payload = await loadSubmissionPayloadTx(
-        db,
-        tenantId,
-        studentId,
-        taskId
-      );
-
-      console.log("[student/submission] read ok", {
-        tenantId,
-        studentId,
-        taskId,
-        submissions_count: payload?.submissions_count || 0,
-      });
-
-      return payload;
+      return await loadSubmissionPayloadTx(db, tenantId, studentId, taskId);
     });
 
     if (out?.__missing) return missingCtx(res, req);
@@ -1658,8 +1597,7 @@ router.get("/tasks/:taskId/submission", requireStudent, async (req, res) => {
     }
 
     return res.json(out);
-  } catch (e) {
-    console.error("[student/submission] read error:", e);
+  } catch (_) {
     return res.status(500).json({ error: "Failed to load submission" });
   }
 });
@@ -1672,6 +1610,9 @@ router.post(
   requireStudent,
   upload.any(),
   async (req, res) => {
+    // Upload is not cacheable
+    res.setHeader("Cache-Control", "no-store");
+
     const db = req.db;
     if (!db?.query)
       return res.status(500).json({ error: "DB not available on req.db" });
@@ -1684,11 +1625,10 @@ router.post(
 
         const tenantId = req.user?.tenant_id;
         const studentId = req.user?.student_id;
-        const userId = req.user?.user_id;
 
         if (!tenantId || !studentId) return { __missing: true };
 
-        await setRlsTenantLocal(db, tenantId);
+        await setRlsTenantLocalOnce(req, tenantId);
 
         const gate = await loadTaskForSubmissionGateTx(
           db,
@@ -1698,13 +1638,9 @@ router.post(
         );
 
         if (!gate) return { __notFound: true };
-
-        if (!gate.allow_dropbox_submission) {
-          return { __disabled: true };
-        }
+        if (!gate.allow_dropbox_submission) return { __disabled: true };
 
         const bucket = getSubmissionBucket();
-        const region = getSubmissionRegion();
         if (!bucket)
           return {
             __cfgError:
@@ -1722,36 +1658,10 @@ router.post(
         const incoming = [].concat(req.files || []).filter(Boolean);
         const file = incoming[0] || null;
 
-        console.log("[student/submission] upload request", {
-          tenantId,
-          studentId,
-          userId,
-          taskId,
-          files_count: incoming.length,
-          first: file
-            ? {
-                originalname: file.originalname,
-                mimetype: file.mimetype,
-                size: file.size,
-                fieldname: file.fieldname,
-              }
-            : null,
-        });
-
         if (!file) {
           const err = new Error("No file uploaded. Choose one file.");
           err.statusCode = 400;
           throw err;
-        }
-
-        if (incoming.length > 1) {
-          console.warn(
-            "[student/submission] multiple files provided; using first ONLY",
-            {
-              count: incoming.length,
-              used: file.originalname,
-            }
-          );
         }
 
         const submissionId =
@@ -1760,21 +1670,21 @@ router.post(
             : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
         const safeName = sanitizeFilename(file.originalname);
-        const ext = safeName.includes(".")
-          ? ""
-          : guessExtFromMime(file.mimetype);
+        const ext = safeName.includes(".") ? "" : guessExtFromMime(file.mimetype);
         const finalName = safeName + ext;
 
         const key = `task-submissions/${tenantId}/${taskId}/${studentId}/${submissionId}/${finalName}`;
 
         const s3 = getS3();
-        await s3.send(
+        await s3SendWithTimeout(
+          s3,
           new PutObjectCommand({
             Bucket: bucket,
             Key: key,
             Body: file.buffer,
             ContentType: file.mimetype || "application/octet-stream",
-          })
+          }),
+          Math.max(S3_TIMEOUT_MS, 8000)
         );
 
         await db.query(
@@ -1812,26 +1722,7 @@ router.post(
           ]
         );
 
-        console.log("[student/submission] upload stored", {
-          tenantId,
-          studentId,
-          taskId,
-          submissionId,
-          bucket,
-          region,
-          key,
-          file_name: finalName,
-          size: file.size,
-        });
-
-        const payload = await loadSubmissionPayloadTx(
-          db,
-          tenantId,
-          studentId,
-          taskId
-        );
-
-        return payload;
+        return await loadSubmissionPayloadTx(db, tenantId, studentId, taskId);
       });
 
       if (out?.__missing) return missingCtx(res, req);
@@ -1861,7 +1752,6 @@ router.post(
 
       return res.status(201).json(out);
     } catch (e) {
-      console.error("[student/submission] upload error:", e);
       return res.status(e.statusCode || 500).json({
         error: e.message || "Failed to upload submission",
       });
@@ -1873,6 +1763,8 @@ router.post(
    ✅ STUDENT: EVENTS
    ========================= */
 router.get("/events", requireStudent, async (req, res) => {
+  setPrivateCache(res, 30);
+
   const db = req.db;
   if (!db?.query)
     return res.status(500).json({ error: "DB not available on req.db" });
@@ -1888,27 +1780,11 @@ router.get("/events", requireStudent, async (req, res) => {
 
       if (!tenantId || !studentId) return { __missing: true };
 
-      await setRlsTenantLocal(db, tenantId);
+      await setRlsTenantLocalOnce(req, tenantId);
 
-      const {
-        startTS,
-        endTS,
-        startISOZ,
-        endISOZ,
-        month: normalizedMonth,
-      } = monthRange(String(month || ""));
-
-      console.log("[student/events] query", {
-        tenantId,
-        studentId,
-        yearLevel: String(yearLevel || ""),
-        month,
-        normalizedMonth,
-        startISOZ,
-        endISOZ,
-        startTS,
-        endTS,
-      });
+      const { startTS, endTS, startISOZ, endISOZ } = monthRange(
+        String(month || "")
+      );
 
       const eventsSql = `
         SELECT
@@ -1980,14 +1856,7 @@ router.get("/events", requireStudent, async (req, res) => {
         db.query(tasksSql, [tenantId, studentId, startTS, endTS]),
       ]);
 
-      console.log("[student/events] db results", {
-        schoolEventsCount: ev.rows?.length || 0,
-        tasksCount: tk.rows?.length || 0,
-        schoolEventSample: (ev.rows || []).slice(0, 2),
-        taskSample: (tk.rows || []).slice(0, 2),
-      });
-
-      const schoolEvents = ev.rows.map((r) => ({
+      const schoolEvents = (ev.rows || []).map((r) => ({
         event_id: `EVT-${r.event_id}`,
         kind: "SCHOOL_EVENT",
         title: r.title,
@@ -1999,7 +1868,7 @@ router.get("/events", requireStudent, async (req, res) => {
         end_at: r.end_at,
       }));
 
-      const taskEvents = tk.rows.map((r) => ({
+      const taskEvents = (tk.rows || []).map((r) => ({
         event_id: `TASK-${r.task_id}`,
         kind: "TASK",
         title: r.title,
@@ -2020,18 +1889,12 @@ router.get("/events", requireStudent, async (req, res) => {
       }));
 
       const grouped = groupEventsByIsoDay([...schoolEvents, ...taskEvents]);
-      console.log("[student/events] grouped", {
-        keysCount: Object.keys(grouped).length,
-        sampleKeys: Object.keys(grouped).slice(0, 10),
-      });
-
       return { events_by_day: grouped };
     });
 
     if (out?.__missing) return missingCtx(res, req);
     return res.json(out);
-  } catch (e) {
-    console.error("[student/events] error:", e);
+  } catch (_) {
     return res.status(500).json({ error: "Failed to load events" });
   }
 });
@@ -2040,6 +1903,8 @@ router.get("/events", requireStudent, async (req, res) => {
    ✅ STUDENT: DASHBOARD
    ========================= */
 router.get("/dashboard", requireStudent, async (req, res) => {
+  setPrivateCache(res, 20);
+
   const db = req.db;
   if (!db?.query)
     return res.status(500).json({ error: "DB not available on req.db" });
@@ -2055,27 +1920,10 @@ router.get("/dashboard", requireStudent, async (req, res) => {
 
       if (!tenantId || !studentId) return { __missing: true };
 
-      await setRlsTenantLocal(db, tenantId);
+      await setRlsTenantLocalOnce(req, tenantId);
 
-      const {
-        startTS,
-        endTS,
-        startISOZ,
-        endISOZ,
-        month: normalizedMonth,
-      } = monthRange(String(month || ""));
-
-      console.log("[student/dashboard] query", {
-        tenantId,
-        studentId,
-        yearLevel: String(yearLevel || ""),
-        month,
-        normalizedMonth,
-        startTS,
-        endTS,
-        startISOZ,
-        endISOZ,
-      });
+      const { startTS, endTS, startISOZ, endISOZ, month: normalizedMonth } =
+        monthRange(String(month || ""));
 
       const eventsSql = `
         SELECT
@@ -2204,17 +2052,18 @@ router.get("/dashboard", requireStudent, async (req, res) => {
 
     if (out?.__missing) return missingCtx(res, req);
     return res.json(out);
-  } catch (e) {
-    console.error("[student/dashboard] error:", e);
+  } catch (_) {
     return res.status(500).json({ error: "Failed to load student dashboard" });
   }
 });
 
 /* =========================
-   ✅ NEW: STUDENT CLASS WORKSPACE - UNIT PLAN PDFs
+   ✅ STUDENT: CLASS WORKSPACE - UNIT PLAN PDFs
    ========================= */
 
 async function handleSectionUnitPlan(req, res) {
+  setPrivateCache(res, 30);
+
   const db = req.db;
   if (!db?.query)
     return res.status(500).json({ error: "DB not available on req.db" });
@@ -2230,15 +2079,7 @@ async function handleSectionUnitPlan(req, res) {
 
       if (!tenantId || !studentId) return { __missing: true };
 
-      await setRlsTenantLocal(db, tenantId);
-
-      console.log("[student/unit-plan] section request", {
-        tenantId,
-        studentId,
-        sectionId,
-        bucket: getUnitPlanBucket() || "(missing)",
-        region: getUnitPlanRegion(),
-      });
+      await setRlsTenantLocalOnce(req, tenantId);
 
       const enrolled = await assertStudentEnrolledTx(
         db,
@@ -2250,55 +2091,60 @@ async function handleSectionUnitPlan(req, res) {
 
       const units = await loadUnitsForSectionTx(db, tenantId, sectionId);
 
-      const results = [];
-      for (const u of units) {
-        const unitId = u?.unit_id ? String(u.unit_id) : "";
-        if (!unitId) continue;
+      // Process units concurrently (limited)
+      const results = (
+        await Promise.all(
+          (units || []).map((u) =>
+            unitPlanLimiter(async () => {
+              const unitId = u?.unit_id ? String(u.unit_id) : "";
+              if (!unitId) return null;
 
-        let pdf = null;
-        try {
-          const found = await findLatestUnitPlanPdfObject({ tenantId, unitId });
-          if (found?.error || found?.notFound) {
-            pdf = null;
-          } else if (found?.bucket && found?.key) {
-            const viewUrl = await signPdfUrl({
-              bucket: found.bucket,
-              key: found.key,
-              fileName: "unit-plan.pdf",
-              disposition: "inline",
-            });
-            const downloadUrl = await signPdfUrl({
-              bucket: found.bucket,
-              key: found.key,
-              fileName: "unit-plan.pdf",
-              disposition: "attachment",
-            });
+              let pdf = null;
 
-            pdf = {
-              url: viewUrl,
-              download_url: downloadUrl,
-              key: found.key,
-              last_modified: found.last_modified || null,
-              size: found.size || null,
-              content_type: found.content_type || "application/pdf",
-            };
-          }
-        } catch (e) {
-          console.warn("[student/unit-plan] failed to sign/find pdf", {
-            unitId,
-            err: e?.message,
-          });
-          pdf = null;
-        }
+              try {
+                const found = await findLatestUnitPlanPdfObject({ tenantId, unitId });
+                if (!found?.error && !found?.notFound && found?.bucket && found?.key) {
+                  const [viewUrl, downloadUrl] = await Promise.all([
+                    signPdfUrl({
+                      bucket: found.bucket,
+                      key: found.key,
+                      fileName: "unit-plan.pdf",
+                      disposition: "inline",
+                    }),
+                    signPdfUrl({
+                      bucket: found.bucket,
+                      key: found.key,
+                      fileName: "unit-plan.pdf",
+                      disposition: "attachment",
+                    }),
+                  ]);
 
-        results.push({
-          unit_id: unitId,
-          title: String(u?.title || u?.unit_title || "Unit"),
-          last_task_created_at: u?.last_task_created_at || null,
-          pdf,
-        });
-      }
+                  pdf = {
+                    url: viewUrl,
+                    download_url: downloadUrl,
+                    key: found.key,
+                    last_modified: found.last_modified || null,
+                    size: found.size || null,
+                    content_type: found.content_type || "application/pdf",
+                  };
+                }
+              } catch (_) {
+                pdf = null;
+              }
 
+              return {
+                unit_id: unitId,
+                title: String(u?.title || u?.unit_title || "Unit"),
+                last_task_created_at: u?.last_task_created_at || null,
+                pdf,
+              };
+            })
+          )
+        )
+      )
+        .filter(Boolean);
+
+      // Preserve existing sort behavior
       results.sort((a, b) => {
         const ap = a?.pdf?.last_modified
           ? new Date(a.pdf.last_modified).getTime()
@@ -2317,17 +2163,6 @@ async function handleSectionUnitPlan(req, res) {
         return bt - at;
       });
 
-      console.log("[student/unit-plan] response ready", {
-        sectionId,
-        unitsCount: results.length,
-        pdfCount: results.filter((x) => !!x.pdf).length,
-        sample: results.slice(0, 3).map((x) => ({
-          unit_id: x.unit_id,
-          has_pdf: !!x.pdf,
-          key: x.pdf?.key || null,
-        })),
-      });
-
       return { section_id: sectionId, units: results };
     });
 
@@ -2341,17 +2176,12 @@ async function handleSectionUnitPlan(req, res) {
     }
 
     return res.json(out);
-  } catch (e) {
-    console.error("[student/unit-plan] error:", e);
+  } catch (_) {
     return res.status(500).json({ error: "Failed to load unit plan" });
   }
 }
 
-router.get(
-  "/classes/:sectionId/unit-plan",
-  requireStudent,
-  handleSectionUnitPlan
-);
+router.get("/classes/:sectionId/unit-plan", requireStudent, handleSectionUnitPlan);
 router.get(
   "/sections/:sectionId/unit-plan",
   requireStudent,
@@ -2362,6 +2192,8 @@ router.get(
  * GET /student/units/:unitId/unit-plan/pdf
  */
 async function handleUnitPlanPdf(req, res) {
+  setPrivateCache(res, 30);
+
   const db = req.db;
   if (!db?.query)
     return res.status(500).json({ error: "DB not available on req.db" });
@@ -2377,15 +2209,7 @@ async function handleUnitPlanPdf(req, res) {
 
       if (!tenantId || !studentId) return { __missing: true };
 
-      await setRlsTenantLocal(db, tenantId);
-
-      console.log("[student/unit-plan/pdf] request", {
-        tenantId,
-        studentId,
-        unitId,
-        bucket: getUnitPlanBucket() || "(missing)",
-        region: getUnitPlanRegion(),
-      });
+      await setRlsTenantLocalOnce(req, tenantId);
 
       const rel = await findSectionForUnitStudentEnrolledTx(
         db,
@@ -2399,18 +2223,20 @@ async function handleUnitPlanPdf(req, res) {
       if (found?.error) return { __cfgError: found.error };
       if (found?.notFound) return { __notFound: true };
 
-      const viewUrl = await signPdfUrl({
-        bucket: found.bucket,
-        key: found.key,
-        fileName: "unit-plan.pdf",
-        disposition: "inline",
-      });
-      const downloadUrl = await signPdfUrl({
-        bucket: found.bucket,
-        key: found.key,
-        fileName: "unit-plan.pdf",
-        disposition: "attachment",
-      });
+      const [viewUrl, downloadUrl] = await Promise.all([
+        signPdfUrl({
+          bucket: found.bucket,
+          key: found.key,
+          fileName: "unit-plan.pdf",
+          disposition: "inline",
+        }),
+        signPdfUrl({
+          bucket: found.bucket,
+          key: found.key,
+          fileName: "unit-plan.pdf",
+          disposition: "attachment",
+        }),
+      ]);
 
       return {
         unit_id: unitId,
@@ -2452,49 +2278,165 @@ async function handleUnitPlanPdf(req, res) {
     }
 
     return res.json(out);
-  } catch (e) {
-    console.error("[student/unit-plan/pdf] error:", e);
+  } catch (_) {
     return res.status(500).json({ error: "Failed to load unit plan PDF" });
   }
 }
 
 router.get("/units/:unitId/unit-plan/pdf", requireStudent, handleUnitPlanPdf);
-
-// ✅ compat alias for your frontend typo: /unit-pllan/pdf
 router.get("/units/:unitId/unit-pllan/pdf", requireStudent, handleUnitPlanPdf);
 
 /* =========================
-   ✅ TEMP compat aliases for frontend typos (resources)
+   ✅ TEMP compat aliases (resources)
    ========================= */
 
-router.get(
-  "/classes/:sectionId/resouurces",
-  requireStudent,
-  async (req, res) => {
-    console.warn("[student] compat route hit: /classes/:sectionId/resouurces", {
-      sectionId: req.params.sectionId,
-    });
-    return res.json({
-      resources: [],
-      note: "compat route: fix frontend typo 'resouurces' -> 'resources'",
-    });
-  }
-);
+router.get("/classes/:sectionId/resouurces", requireStudent, async (req, res) => {
+  setPrivateCache(res, 60);
+  return res.json({
+    resources: [],
+    note: "compat route: fix frontend typo 'resouurces' -> 'resources'",
+  });
+});
 
-router.get(
-  "/sections/:sectionId/resoources",
+router.get("/sections/:sectionId/resoources", requireStudent, async (req, res) => {
+  setPrivateCache(res, 60);
+  return res.json({
+    resources: [],
+    note: "compat route: fix frontend typo 'resoources' -> 'resources'",
+  });
+});
+
+/* =========================================================
+   ✅ STUDENT: DELETE ONE SUBMISSION ATTEMPT
+   DELETE /tasks/:taskId/submission/:submissionId
+   ========================================================= */
+router.delete(
+  "/tasks/:taskId/submission/:submissionId",
   requireStudent,
   async (req, res) => {
-    console.warn(
-      "[student] compat route hit: /sections/:sectionId/resoources",
-      {
-        sectionId: req.params.sectionId,
+    res.setHeader("Cache-Control", "no-store");
+
+    const db = req.db;
+    if (!db?.query)
+      return res.status(500).json({ error: "DB not available on req.db" });
+
+    const { taskId, submissionId } = req.params;
+
+    try {
+      const out = await withTx(db, async () => {
+        await ensureStudentContextTx(req);
+
+        const tenantId = req.user?.tenant_id;
+        const studentId = req.user?.student_id;
+
+        if (!tenantId || !studentId) return { __missing: true };
+
+        await setRlsTenantLocalOnce(req, tenantId);
+
+        const gate = await loadTaskForSubmissionGateTx(
+          db,
+          tenantId,
+          studentId,
+          taskId
+        );
+        if (!gate) return { __notFound: true };
+        if (!gate.allow_dropbox_submission) return { __disabled: true };
+
+        const ready = await ensureSubmissionsTableTx(db);
+        if (!ready) {
+          return { __cfgError: "DB table task_submissions could not be created/verified." };
+        }
+
+        const r = await db.query(
+          `
+            SELECT
+              submission_id,
+              file_key,
+              file_name,
+              is_locked
+            FROM task_submissions
+            WHERE tenant_id = $1::uuid
+              AND task_id   = $2::uuid
+              AND student_id= $3::uuid
+              AND submission_id = $4::uuid
+            LIMIT 1
+          `,
+          [tenantId, taskId, studentId, submissionId]
+        );
+
+        const row = r.rows?.[0] || null;
+        if (!row) return { __attemptNotFound: true };
+        if (row.is_locked) return { __locked: true };
+
+        const bucket = getSubmissionBucket();
+        if (!bucket) {
+          return {
+            __cfgError:
+              "Missing S3 bucket. Set UNIT_PLAN_BUCKET (preferred) or AWS_AVATAR_BUCKET (fallback).",
+          };
+        }
+
+        const s3 = getS3();
+        await s3SendWithTimeout(
+          s3,
+          new DeleteObjectCommand({ Bucket: bucket, Key: row.file_key }),
+          Math.max(S3_TIMEOUT_MS, 8000)
+        );
+
+        await db.query(
+          `
+            DELETE FROM task_submissions
+            WHERE tenant_id = $1::uuid
+              AND task_id   = $2::uuid
+              AND student_id= $3::uuid
+              AND submission_id = $4::uuid
+          `,
+          [tenantId, taskId, studentId, submissionId]
+        );
+
+        return await loadSubmissionPayloadTx(db, tenantId, studentId, taskId);
+      });
+
+      if (out?.__missing) return missingCtx(res, req);
+
+      if (out?.__notFound) {
+        return res.status(404).json({
+          error: "Task not found (or not enrolled).",
+          debug: { task_id: taskId, auth: snapshotAuth(req) },
+        });
       }
-    );
-    return res.json({
-      resources: [],
-      note: "compat route: fix frontend typo 'resoources' -> 'resources'",
-    });
+
+      if (out?.__disabled) {
+        return res.status(400).json({
+          error: "Dropbox is disabled for this task.",
+          debug: { task_id: taskId },
+        });
+      }
+
+      if (out?.__attemptNotFound) {
+        return res.status(404).json({
+          error: "Submission attempt not found (or does not belong to you).",
+          debug: { task_id: taskId, submission_id: submissionId },
+        });
+      }
+
+      if (out?.__locked) {
+        return res.status(403).json({
+          error: "This submission attempt is locked and cannot be deleted.",
+          debug: { task_id: taskId, submission_id: submissionId },
+        });
+      }
+
+      if (out?.__cfgError) {
+        return res.status(500).json({ error: out.__cfgError });
+      }
+
+      return res.json(out);
+    } catch (e) {
+      return res.status(e.statusCode || 500).json({
+        error: e.message || "Failed to delete submission attempt",
+      });
+    }
   }
 );
 
@@ -2504,6 +2446,8 @@ router.get(
    ========================= */
 
 router.get("/units/:unitId", requireStudent, async (req, res) => {
+  setPrivateCache(res, 30);
+
   const db = req.db;
   if (!db?.query)
     return res.status(500).json({ error: "DB not available on req.db" });
@@ -2516,19 +2460,10 @@ router.get("/units/:unitId", requireStudent, async (req, res) => {
 
       const tenantId = req.user?.tenant_id || null;
       const studentId = req.user?.student_id || null;
-      const userId = req.user?.user_id || null;
-
-      console.log("[student] GET /units/:unitId (hydrated)", {
-        unitId,
-        tenantId,
-        studentId,
-        userId,
-        authSnap: snapshotAuth(req),
-      });
 
       if (!tenantId || !studentId) return { __missing: true };
 
-      await setRlsTenantLocal(db, tenantId);
+      await setRlsTenantLocalOnce(req, tenantId);
 
       const unitRes = await db.query(
         `
@@ -2556,31 +2491,15 @@ router.get("/units/:unitId", requireStudent, async (req, res) => {
       );
 
       if (unitRes.rowCount === 0) return { __notFound: true };
-
       const unit = unitRes.rows[0];
 
-      const ctx = await loadUnitCatalogContextTx(db, tenantId, unitId);
-
-      console.log("[student] unit catalog ctx", {
-        unitId,
-        tenantId,
-        ctx: ctx
-          ? {
-              curriculum_name: ctx.curriculum_name || null,
-              curriculum_version: ctx.curriculum_version || null,
-              subject_code: ctx.subject_code || null,
-              subject_name: ctx.subject_name || null,
-              subject_id: ctx.subject_id || null,
-              class_id: ctx.class_id || null,
-            }
-          : null,
-      });
+      const ctx = await loadUnitCatalogContextTx(db, req, tenantId, unitId);
 
       const curriculumName = String(ctx?.curriculum_name || "").trim();
       const subjectCode = String(ctx?.subject_code || "").trim();
       const subjectName = String(ctx?.subject_name || "").trim();
 
-      const standards = await loadCatalogTextForUnitStandardsTx(db, {
+      const standards = await loadCatalogTextForUnitStandardsTx(db, req, {
         tenantId,
         unitId,
         curriculumName,
@@ -2610,10 +2529,108 @@ router.get("/units/:unitId", requireStudent, async (req, res) => {
 
     return res.json(out);
   } catch (err) {
-    console.error("❌ [student] GET /units/:unitId error:", err);
     return res.status(err.statusCode || 500).json({
       error: err.message || "Failed to load unit standards",
     });
+  }
+});
+
+/* =========================
+   ✅ STUDENT: TASK FEEDBACK / GRADE
+   GET /student/tasks/:taskId/feedback
+   ========================= */
+
+async function loadStudentTaskFeedbackTx(db, tenantId, studentId, taskId) {
+  const gate = await loadTaskForSubmissionGateTx(db, tenantId, studentId, taskId);
+  if (!gate) return { found: false, forbidden: true };
+
+  const sql = `
+    SELECT
+      g.grade_id,
+      g.task_id,
+      g.student_id,
+      g.score_raw,
+      g.score_scaled,
+      g.feedback,
+      g.graded_at
+    FROM grades g
+    WHERE g.tenant_id  = $1::uuid
+      AND g.task_id    = $2::uuid
+      AND g.student_id = $3::uuid
+    ORDER BY g.graded_at DESC NULLS LAST
+    LIMIT 1
+  `;
+
+  const { rows } = await db.query(sql, [tenantId, taskId, studentId]);
+  const row = rows?.[0] || null;
+  return { found: true, feedback: row };
+}
+
+router.get("/tasks/:taskId/feedback", requireStudent, async (req, res) => {
+  setPrivateCache(res, 30);
+
+  const db = req.db;
+  if (!db?.query)
+    return res.status(500).json({ error: "DB not available on req.db" });
+
+  const taskId = String(req.params.taskId || "").trim();
+
+  try {
+    const out = await withTx(db, async () => {
+      await ensureStudentContextTx(req);
+
+      const tenantId = req.user?.tenant_id;
+      const studentId = req.user?.student_id;
+
+      if (!tenantId || !studentId) return { __missing: true };
+
+      await setRlsTenantLocalOnce(req, tenantId);
+
+      const result = await loadStudentTaskFeedbackTx(
+        db,
+        tenantId,
+        studentId,
+        taskId
+      );
+
+      if (result?.forbidden) return { __notFound: true };
+
+      const fb = result.feedback || null;
+
+      return {
+        task_id: taskId,
+        student_id: studentId,
+        has_feedback: !!(fb && fb.feedback != null && String(fb.feedback).trim() !== ""),
+        grade: fb
+          ? {
+              grade_id: fb.grade_id,
+              score_raw: fb.score_raw,
+              score_scaled: fb.score_scaled,
+              feedback: fb.feedback || "",
+              graded_at: fb.graded_at || null,
+            }
+          : {
+              grade_id: null,
+              score_raw: null,
+              score_scaled: null,
+              feedback: "",
+              graded_at: null,
+            },
+      };
+    });
+
+    if (out?.__missing) return missingCtx(res, req);
+
+    if (out?.__notFound) {
+      return res.status(404).json({
+        error: "Task not found (or not enrolled), or no access to this task.",
+        debug: { task_id: taskId, auth: snapshotAuth(req) },
+      });
+    }
+
+    return res.json(out);
+  } catch (_) {
+    return res.status(500).json({ error: "Failed to load task feedback" });
   }
 });
 
