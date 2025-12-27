@@ -4167,6 +4167,110 @@ router.put(
   }
 );
 
+router.put(
+  "/tasks/:taskId/grades/:studentId",
+  requireTeacher,
+  express.json({ limit: "1mb" }),
+  async (req, res) => {
+    const db = req.db;
+    if (!db?.query) return res.status(500).json({ error: "DB not available on req.db" });
+
+    const tenantId = getTenantId(req);
+    const teacherUserId = getCurrentUserId(req);
+    const { taskId, studentId } = req.params;
+
+    try {
+      const out = await withTx(db, async () => {
+        await setRlsTenantLocal(db, tenantId);
+
+        const body = req.body || {};
+        const scoreRaw = clampScore0to100(body.score_raw);
+        if (scoreRaw === null) {
+          const err = new Error("score_raw is required and must be a number.");
+          err.statusCode = 400;
+          throw err;
+        }
+
+        const feedbackTouched = body.feedback !== undefined || body.notes !== undefined;
+        const incomingFeedback =
+          body.feedback !== undefined ? body.feedback : body.notes !== undefined ? body.notes : undefined;
+
+        const feedback =
+          !feedbackTouched ? null : incomingFeedback === null ? null : String(incomingFeedback || "");
+
+        // verify task belongs to teacher
+        const taskRes = await db.query(
+          `
+          SELECT t.task_id, t.unit_id, t.section_id, COALESCE(t.weight, 1) AS task_weight
+          FROM tasks t
+          JOIN sections s ON s.tenant_id=t.tenant_id AND s.section_id=t.section_id
+          WHERE t.tenant_id=$1::uuid
+            AND t.task_id=$2::uuid
+            AND s.teacher_user_id=$3::uuid
+          LIMIT 1
+        `,
+          [tenantId, taskId, teacherUserId]
+        );
+
+        if (!taskRes.rowCount) {
+          const err = new Error("Task not found (or you do not have access).");
+          err.statusCode = 404;
+          throw err;
+        }
+
+        const task = taskRes.rows[0];
+        await ensureTeacherOwnsUnit(db, tenantId, teacherUserId, task.unit_id);
+
+        const weight = Number(task.task_weight || 1);
+        const scoreScaled =
+          Number.isFinite(weight) && weight > 0 ? (scoreRaw / 100) * weight : scoreRaw / 100;
+
+        const gradeUpsert = await db.query(
+          `
+          INSERT INTO grades (
+            tenant_id, task_id, student_id,
+            score_raw, score_scaled, feedback, graded_at
+          )
+          VALUES (
+            $1::uuid, $2::uuid, $3::uuid,
+            $4::numeric, $5::numeric, $6::text, now()
+          )
+          ON CONFLICT (tenant_id, task_id, student_id)
+          DO UPDATE SET
+            score_raw    = EXCLUDED.score_raw,
+            score_scaled = EXCLUDED.score_scaled,
+            feedback     = CASE WHEN $7::bool THEN EXCLUDED.feedback ELSE grades.feedback END,
+            graded_at    = now()
+          RETURNING grade_id, score_raw, score_scaled, feedback, graded_at
+        `,
+          [tenantId, taskId, studentId, scoreRaw, scoreScaled, feedbackTouched ? feedback : null, feedbackTouched]
+        );
+
+        const grade = gradeUpsert.rows[0];
+
+        // OPTIONAL: if a submission exists, attach grade_id + mark graded=true (latest submission)
+        await db.query(
+          `
+          UPDATE task_submissions ts
+          SET graded=true, grade_id=$4::uuid
+          WHERE ts.tenant_id=$1::uuid
+            AND ts.task_id=$2::uuid
+            AND ts.student_id=$3::uuid
+        `,
+          [tenantId, taskId, studentId, grade.grade_id]
+        );
+
+        return { ok: true, task_id: taskId, student_id: studentId, grade };
+      });
+
+      return res.json(out);
+    } catch (err) {
+      console.error("❌ PUT /teacher/tasks/:taskId/grades/:studentId error", err);
+      return res.status(err.statusCode || 500).json({ error: err.message || "Failed to save grade" });
+    }
+  }
+);
+
 
 
 export default router;

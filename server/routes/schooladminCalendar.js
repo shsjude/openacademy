@@ -156,7 +156,7 @@ router.post(
   "/calendar/events",
   requireSchoolAdmin,
   async (req, res) => {
-    const db = req.db;
+    const db = req.db; // <-- already-connected Client in your app
     const tenantId = getTenantId(req);
     const createdByUserId = getCurrentUserId(req);
 
@@ -173,9 +173,7 @@ router.post(
     try {
       // --- basic validation ---
       title = String(title || "").trim();
-      if (!title) {
-        return res.status(400).json({ error: "title is required" });
-      }
+      if (!title) return res.status(400).json({ error: "title is required" });
 
       audience_type = String(audience_type || "").trim().toUpperCase();
       if (!["ALL_SCHOOL", "GUARDIANS_BY_YEAR"].includes(audience_type)) {
@@ -184,24 +182,23 @@ router.post(
         });
       }
 
-      if (!start_at) {
-        return res.status(400).json({ error: "start_at is required" });
-      }
+      if (!start_at) return res.status(400).json({ error: "start_at is required" });
 
       const startDate = new Date(start_at);
       if (isNaN(startDate.getTime())) {
-        return res
-          .status(400)
-          .json({ error: "start_at must be a valid date/time" });
+        return res.status(400).json({ error: "start_at must be a valid date/time" });
+      }
+
+      // ✅ do not allow creating events in the past
+      if (startDate.getTime() < Date.now()) {
+        return res.status(400).json({ error: "Cannot create an event in the past" });
       }
 
       let endDate = null;
       if (end_at) {
         const d = new Date(end_at);
         if (isNaN(d.getTime())) {
-          return res
-            .status(400)
-            .json({ error: "end_at must be a valid date/time if provided" });
+          return res.status(400).json({ error: "end_at must be a valid date/time if provided" });
         }
         endDate = d;
       }
@@ -211,15 +208,13 @@ router.post(
       if (audience_type === "GUARDIANS_BY_YEAR") {
         if (!Array.isArray(year_levels) || year_levels.length === 0) {
           return res.status(400).json({
-            error:
-              "year_levels array is required when audience_type is GUARDIANS_BY_YEAR",
+            error: "year_levels array is required when audience_type is GUARDIANS_BY_YEAR",
           });
         }
 
         const seen = new Set();
         for (const raw of year_levels) {
-          if (!raw) continue;
-          const yn = String(raw).trim();
+          const yn = String(raw || "").trim();
           if (!yn) continue;
           if (seen.has(yn)) continue;
           seen.add(yn);
@@ -228,22 +223,17 @@ router.post(
 
         if (cleanedYearLevels.length === 0) {
           return res.status(400).json({
-            error:
-              "year_levels array must contain at least one non-empty value",
+            error: "year_levels array must contain at least one non-empty value",
           });
         }
       }
 
-      const client = await db.connect();
-
+      // ✅ Transaction on the existing connected client
       try {
-        await client.query(
-          "SELECT set_config('app.current_tenant_id', $1, false);",
-          [tenantId]
-        );
-        await client.query("BEGIN");
+        await db.query("SELECT set_config('app.current_tenant_id', $1, false);", [tenantId]);
+        await db.query("BEGIN");
 
-        const insertEvent = await client.query(
+        const insertEvent = await db.query(
           `
           INSERT INTO school_calendar_events (
             tenant_id,
@@ -288,12 +278,12 @@ router.post(
           const params = [];
           let idx = 1;
 
-          cleanedYearLevels.forEach((yl) => {
+          for (const yl of cleanedYearLevels) {
             values.push(`($${idx++}, $${idx++}, $${idx++})`);
             params.push(event.event_id, tenantId, yl);
-          });
+          }
 
-          await client.query(
+          await db.query(
             `
             INSERT INTO school_calendar_event_year_levels (
               event_id,
@@ -301,40 +291,214 @@ router.post(
               year_level
             )
             VALUES ${values.join(", ")}
-          `,
+            `,
             params
           );
         }
 
-        await client.query("COMMIT");
+        await db.query("COMMIT");
 
         return res.status(201).json({
           ...event,
           year_levels: cleanedYearLevels,
         });
       } catch (err) {
-        await client.query("ROLLBACK");
-        console.error(
-          "❌ Error creating calendar event (schooladmin):",
-          err
-        );
-        const status = err.statusCode || 500;
-        return res.status(status).json({ error: "Failed to create event" });
-      } finally {
-        client.release();
+        try { await db.query("ROLLBACK"); } catch {}
+        console.error("❌ Error creating calendar event (schooladmin):", err);
+        return res.status(err.statusCode || 500).json({ error: "Failed to create event" });
       }
     } catch (outerErr) {
-      console.error(
-        "❌ Outer error creating calendar event (schooladmin):",
-        outerErr
-      );
-      const status = outerErr.statusCode || 500;
-      return res
-        .status(status)
-        .json({ error: outerErr.message || "Failed to create event" });
+      console.error("❌ Outer error creating calendar event (schooladmin):", outerErr);
+      return res.status(outerErr.statusCode || 500).json({
+        error: outerErr.message || "Failed to create event",
+      });
     }
   }
 );
+
+
+
+
+/**
+ * PUT /schooladmin/calendar/events/:eventId
+ *
+ * Update an existing event (only the creator can edit).
+ * Body matches POST.
+ */
+router.put(
+  "/calendar/events/:eventId",
+  requireSchoolAdmin,
+  async (req, res) => {
+    const db = req.db;
+    const tenantId = getTenantId(req);
+    const userId = getCurrentUserId(req);
+    const { eventId } = req.params;
+
+    let {
+      title,
+      description,
+      location,
+      start_at,
+      end_at,
+      audience_type,
+      year_levels,
+    } = req.body || {};
+
+    try {
+      title = String(title || "").trim();
+      if (!title) return res.status(400).json({ error: "title is required" });
+
+      audience_type = String(audience_type || "").trim().toUpperCase();
+      if (!["ALL_SCHOOL", "GUARDIANS_BY_YEAR"].includes(audience_type)) {
+        return res.status(400).json({
+          error: "audience_type must be ALL_SCHOOL or GUARDIANS_BY_YEAR",
+        });
+      }
+
+      if (!start_at) return res.status(400).json({ error: "start_at is required" });
+
+      const startDate = new Date(start_at);
+      if (isNaN(startDate.getTime())) {
+        return res.status(400).json({ error: "start_at must be a valid date/time" });
+      }
+
+      // ✅ do not allow moving events into the past
+      if (startDate.getTime() < Date.now()) {
+        return res.status(400).json({ error: "Cannot set an event in the past" });
+      }
+
+      let endDate = null;
+      if (end_at) {
+        const d = new Date(end_at);
+        if (isNaN(d.getTime())) {
+          return res.status(400).json({ error: "end_at must be a valid date/time if provided" });
+        }
+        endDate = d;
+      }
+
+      let cleanedYearLevels = [];
+      if (audience_type === "GUARDIANS_BY_YEAR") {
+        if (!Array.isArray(year_levels) || year_levels.length === 0) {
+          return res.status(400).json({
+            error: "year_levels array is required when audience_type is GUARDIANS_BY_YEAR",
+          });
+        }
+
+        const seen = new Set();
+        for (const raw of year_levels) {
+          const yn = String(raw || "").trim();
+          if (!yn) continue;
+          if (seen.has(yn)) continue;
+          seen.add(yn);
+          cleanedYearLevels.push(yn);
+        }
+
+        if (cleanedYearLevels.length === 0) {
+          return res.status(400).json({
+            error: "year_levels array must contain at least one non-empty value",
+          });
+        }
+      }
+
+      await db.query("SELECT set_config('app.current_tenant_id', $1, false);", [tenantId]);
+      await db.query("BEGIN");
+
+      // ensure event exists & belongs to this tenant & was created by this admin
+      const existing = await db.query(
+        `
+        SELECT event_id, created_by_user_id
+        FROM school_calendar_events
+        WHERE event_id = $1 AND tenant_id = $2
+        `,
+        [eventId, tenantId]
+      );
+
+      if (existing.rowCount === 0) {
+        await db.query("ROLLBACK");
+        return res.status(404).json({ error: "Event not found" });
+      }
+
+      if (existing.rows[0].created_by_user_id !== userId) {
+        await db.query("ROLLBACK");
+        return res.status(403).json({ error: "You can only edit events you created" });
+      }
+
+      const updated = await db.query(
+        `
+        UPDATE school_calendar_events
+        SET
+          title = $3,
+          description = $4,
+          location = $5,
+          start_at = $6,
+          end_at = $7,
+          audience_type = $8,
+          updated_at = NOW()
+        WHERE event_id = $1 AND tenant_id = $2
+        RETURNING
+          event_id,
+          tenant_id,
+          title,
+          description,
+          location,
+          start_at,
+          end_at,
+          audience_type,
+          created_by_user_id,
+          created_at,
+          updated_at
+        `,
+        [
+          eventId,
+          tenantId,
+          title,
+          description || null,
+          location || null,
+          startDate.toISOString(),
+          endDate ? endDate.toISOString() : null,
+          audience_type,
+        ]
+      );
+
+      // refresh year levels
+      await db.query(
+        `DELETE FROM school_calendar_event_year_levels WHERE event_id = $1 AND tenant_id = $2`,
+        [eventId, tenantId]
+      );
+
+      if (audience_type === "GUARDIANS_BY_YEAR" && cleanedYearLevels.length) {
+        const values = [];
+        const params = [];
+        let idx = 1;
+
+        for (const yl of cleanedYearLevels) {
+          values.push(`($${idx++}, $${idx++}, $${idx++})`);
+          params.push(eventId, tenantId, yl);
+        }
+
+        await db.query(
+          `
+          INSERT INTO school_calendar_event_year_levels (event_id, tenant_id, year_level)
+          VALUES ${values.join(", ")}
+          `,
+          params
+        );
+      }
+
+      await db.query("COMMIT");
+
+      return res.json({
+        ...updated.rows[0],
+        year_levels: cleanedYearLevels,
+      });
+    } catch (err) {
+      try { await db.query("ROLLBACK"); } catch {}
+      console.error("❌ Error updating calendar event (schooladmin):", err);
+      return res.status(err.statusCode || 500).json({ error: "Failed to update event" });
+    }
+  }
+);
+
 
 /**
  * DELETE /schooladmin/calendar/events/:eventId

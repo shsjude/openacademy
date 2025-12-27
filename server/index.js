@@ -19,7 +19,12 @@ import teacherCatalog from "./routes/teacherCatalog.js";
 import authRoutes from "./routes/auth.js";
 import schoolAdminUnitPlanning from "./routes/schoolAdminUnitPlanning.js";
 import studentRouter from "./routes/student.js";
-import studentTimetableRouter from "./routes/studentTimetable.js"; // ✅ NEW
+import studentTimetableRouter from "./routes/studentTimetable.js"; 
+import teacherGradesRouter from "./routes/teacherGrades.js";
+import schooladminTaskSubmissions from "./routes/schooladminTaskSubmissions.js";
+
+// ✅ FIX: import name matches what we use below (case-sensitive)
+import schoolAdminReportRouter from "./routes/schooladminreport.js";
 
 import { attachDbClient } from "./middleware/authMiddleware.js";
 
@@ -135,6 +140,10 @@ app.use("/auth", authRoutes);
 app.use("/guardian", guardianRoutes);
 app.use("/superadmin", superAdminRoutes);
 
+// ✅ Reports router mounted on the correct prefix
+// Keep this before any generic "/schooladmin" routers that might have catch-alls.
+app.use("/schooladmin/reports", schoolAdminReportRouter);
+
 app.use("/schooladmin", schoolAdminRouter);
 app.use("/schooladmin", schooladminSectionsRouter);
 app.use("/schooladmin", schooladminCalendarRouter);
@@ -145,6 +154,8 @@ app.use("/teacher", teacherTimetableRouter);
 app.use("/teacher", teacherAttendanceRouter);
 app.use("/teacher", teacherUnitPlanning);
 app.use("/teacher", teacherCatalog);
+app.use("/teacher/grades", teacherGradesRouter);
+app.use("/schooladmin", schooladminTaskSubmissions);
 
 app.use("/student", studentRouter);
 app.use("/student", studentTimetableRouter); // ✅ NEW (same prefix, new endpoints)
