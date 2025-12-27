@@ -1,8 +1,7 @@
 // AppRouter.jsx (FULL FIX INTEGRATION)
-// ✅ Fix schooladmin edit route mismatch:
-// - Edit page must be /schooladmin/units/:unitId
-// - Keep nested /schooladmin/* to prevent route misses
-// - Add loud logging for route hits if needed
+// ✅ Fix schooladmin task route mismatch:
+// - SchoolAdmin task pages MUST be nested under /schooladmin/*
+// - Keep all existing routes intact
 
 import React from "react";
 import {
@@ -47,9 +46,15 @@ import SchoolAdminUserProfile from "../pages/schooladmin/UserProfile";
 import SchoolAdminSectionManagement from "../pages/schooladmin/SectionManagement";
 import SchoolAdminSectionStudents from "../pages/schooladmin/SectionStudents";
 import SchoolAdminStudentProfile from "../pages/schooladmin/StudentProfile";
-import SchoolAdminCalendar from "../pages/schooladmin/SchoolAdminCalendar";
+//import SchoolAdminCalendar from "../pages/schooladmin/SchoolAdminCalendar";
 import SchoolAdminUnitPlanPage from "../pages/schooladmin/SchoolAdminUnitPlanPage";
 import SchoolAdminSectionOverview from "../pages/schooladmin/SectionOverview";
+import SchoolAdminTaskCreatePage from "../pages/schooladmin/SchoolAdminTaskCreatePage.jsx";
+import SchoolAdminReportsPage from "../pages/schooladmin/SchoolAdminReportsPage";
+
+// ✅ ADD: SCHOOLADMIN GRADEBOOK TERM VIEW PAGE
+import SchoolAdminGradebookTermView from "../pages/schooladmin/SchoolAdminGradebookTermView.jsx";
+
 import TeacherStudentSearchPage from "../pages/teacher/TeacherStudentSearchPage";
 import TeacherTaskCreatePage from "../pages/teacher/TeacherTaskCreatePage.jsx";
 import TeacherTaskReadPage from "../pages/teacher/TeacherTaskReadPage.jsx";
@@ -218,6 +223,7 @@ export default function AppRouter() {
             </RequireAppUser>
           }
         />
+
         <Route
           path="/teacher/students/search"
           element={<TeacherStudentSearchPage />}
@@ -233,6 +239,7 @@ export default function AppRouter() {
             </RequireAppUser>
           }
         />
+
         <Route
           path="/teacher/units/:sectionId/:unitId"
           element={
@@ -252,7 +259,7 @@ export default function AppRouter() {
           }
         />
 
-        {/* ✅ ADD: STUDENT AREA (ONLY ADDITION) */}
+        {/* ✅ STUDENT AREA */}
         <Route
           path="/student/dashboard"
           element={
@@ -262,7 +269,7 @@ export default function AppRouter() {
           }
         />
 
-        {/* ✅ ADD: STUDENT TASK READ PAGE ROUTE (THIS FIXES THE "LOGOUT") */}
+        {/* ✅ STUDENT TASK READ PAGE ROUTE */}
         <Route
           path="/student/tasks/:taskId"
           element={
@@ -282,6 +289,7 @@ export default function AppRouter() {
 /**
  * ✅ SCHOOLADMIN nested routes (correct)
  * ✅ IMPORTANT: Unit Editor route is /schooladmin/units/:unitId
+ * ✅ FIXED: Task routes are now correctly under /schooladmin/tasks/*
  */
 function SchoolAdminRoutes() {
   return (
@@ -305,14 +313,31 @@ function SchoolAdminRoutes() {
         element={<SchoolAdminSectionOverview />}
       />
 
+      {/* ✅ ADD: Gradebook route (this stops the redirect loop / max update depth) */}
+      <Route
+        path="sections/:sectionId/gradebook"
+        element={<SchoolAdminGradebookTermView />}
+      />
+
+       <Route path="reports" element={<SchoolAdminReportsPage />} />
+
       {/* ✅ FIXED: editor route */}
       <Route path="units/:unitId" element={<SchoolAdminUnitPlanPage />} />
+
+      {/* ✅ FIXED: TASK ROUTES (THIS IS THE BUG) */}
+      <Route path="tasks/new" element={<SchoolAdminTaskCreatePage />} />
+      <Route path="tasks/:taskId" element={<SchoolAdminTaskCreatePage />} />
+
+      {/* Optional alias if any code still uses /schooladmin/tasks/create */}
+      <Route path="tasks/create" element={<SchoolAdminTaskCreatePage />} />
 
       <Route
         path="students/:studentId/profile"
         element={<SchoolAdminStudentProfile />}
       />
-      <Route path="calendar" element={<SchoolAdminCalendar />} />
+      {
+        // <Route path="calendar" element={<SchoolAdminCalendar />} />
+      }
 
       {/* Unknown schooladmin path -> dashboard (NOT /login) */}
       <Route path="*" element={<Navigate to="dashboard" replace />} />

@@ -635,7 +635,7 @@ export default function TeacherTaskCreatePage() {
                     fullWidth
                     error={weightHasError}
                     inputProps={{ min: 0.01, step: 0.25 }}
-                    helperText={weightHasError ? "Must be a positive number" : "Positive number"}
+                    helperText={weightHasError ? "Must be a positive number" : "out of 100%"}
                   />
                 </Stack>
 

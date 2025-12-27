@@ -1,5 +1,11 @@
 // C:\Users\otunb\openacademy\client\src\pages\teacher\TeacherDashboard.jsx
-import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
+import React, {
+  useState,
+  useRef,
+  useEffect,
+  useMemo,
+  useCallback,
+} from "react";
 import {
   Toolbar,
   Typography,
@@ -351,7 +357,8 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
           { headers: authHeaders }
         );
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Failed to load class detail");
+        if (!res.ok)
+          throw new Error(data.error || "Failed to load class detail");
         setClassDetail(data);
       } catch (err) {
         console.error("Failed to load teacher class detail:", err);
@@ -514,9 +521,7 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
                   status: res.status,
                   statusText: res.statusText,
                   bodyPreview:
-                    typeof text === "string"
-                      ? text.slice(0, 500)
-                      : "(no text)",
+                    typeof text === "string" ? text.slice(0, 500) : "(no text)",
                   parsed: data,
                 }
               );
@@ -795,7 +800,10 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
       setDashboardTasks(deduped);
 
       // Only show a friendly error if EVERYTHING failed
-      if (deduped.length === 0 && (unitFailures.length || taskFailures.length)) {
+      if (
+        deduped.length === 0 &&
+        (unitFailures.length || taskFailures.length)
+      ) {
         setDashboardTasksError(
           unitFailures[0] || taskFailures[0] || "Failed to load dashboard tasks"
         );
@@ -848,11 +856,7 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
         event_id: taskId ? `task_${taskId}` : `task_${key}_${map[key].length}`,
         kind: "TASK",
         title:
-          t?.title ||
-          t?.task_title ||
-          t?.name ||
-          t?.task_name ||
-          "Task Due",
+          t?.title || t?.task_title || t?.name || t?.task_name || "Task Due",
         start_at: t.due_at,
         color: t?.color || taskColor(t),
         task: t,
@@ -868,7 +872,10 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
 
     Object.entries(taskEventsByDay || {}).forEach(([key, taskEvts]) => {
       if (!merged[key]) merged[key] = [];
-      merged[key] = [...merged[key], ...(Array.isArray(taskEvts) ? taskEvts : [])];
+      merged[key] = [
+        ...merged[key],
+        ...(Array.isArray(taskEvts) ? taskEvts : []),
+      ];
     });
 
     return merged;
@@ -1145,12 +1152,20 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
         <Box
           sx={{
             flexGrow: 1,
-            px: { xs: 2.25, md: 4 },
+            // ✅ slightly roomier on big screens, still safe on mobile
+            px: { xs: 2.25, md: 4, xl: 5.5 },
             pt: { xs: 2, md: 3 },
             pb: 4,
           }}
         >
-          <Box sx={{ maxWidth: 1280, mx: "auto" }}>
+          <Box
+            sx={{
+              // ✅ no tight clamp; allow wide layouts
+              width: "100%",
+              mx: "auto",
+              maxWidth: { xs: "100%", lg: "100%", xl: 1720 },
+            }}
+          >
             {/* Header */}
             <Paper
               elevation={0}
@@ -1236,7 +1251,8 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
                     )}
 
                     {/* ✅ Dashboard tasks load state (ALL classes) */}
-                    {(activeView === "dashboard" || activeView === "calendar") &&
+                    {(activeView === "dashboard" ||
+                      activeView === "calendar") &&
                       dashboardTasksLoading && (
                         <Box
                           sx={{
@@ -1256,7 +1272,8 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
                         </Box>
                       )}
 
-                    {(activeView === "dashboard" || activeView === "calendar") &&
+                    {(activeView === "dashboard" ||
+                      activeView === "calendar") &&
                       !dashboardTasksLoading &&
                       dashboardTasksError && (
                         <Typography
@@ -1350,7 +1367,9 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
                   }}
                 >
                   <Button
-                    variant={activeView === "classes" ? "contained" : "outlined"}
+                    variant={
+                      activeView === "classes" ? "contained" : "outlined"
+                    }
                     sx={pillBtnSx}
                     onClick={() => handleViewChange("classes")}
                     disabled={classesLoading || classes.length === 0}
@@ -1358,7 +1377,9 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
                     My Classes
                   </Button>
                   <Button
-                    variant={activeView === "timetable" ? "contained" : "outlined"}
+                    variant={
+                      activeView === "timetable" ? "contained" : "outlined"
+                    }
                     sx={pillBtnSx}
                     onClick={() => handleViewChange("timetable")}
                   >
@@ -1376,7 +1397,9 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
                     Calendar
                   </Button>
                   <Button
-                    variant={activeView === "attendance" ? "contained" : "outlined"}
+                    variant={
+                      activeView === "attendance" ? "contained" : "outlined"
+                    }
                     sx={pillBtnSx}
                     onClick={() => handleViewChange("attendance")}
                     disabled={!selectedClassId}
@@ -1398,7 +1421,9 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
                       ...pillBtnSx,
                       px: 2.7,
                       fontWeight: 900,
-                      "&:hover": { boxShadow: "0 10px 26px rgba(2, 6, 23, 0.14)" },
+                      "&:hover": {
+                        boxShadow: "0 10px 26px rgba(2, 6, 23, 0.14)",
+                      },
                     }}
                     disabled={!selectedClassId}
                     onClick={() => {
@@ -1643,5 +1668,3 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
     </Box>
   );
 }
-
-

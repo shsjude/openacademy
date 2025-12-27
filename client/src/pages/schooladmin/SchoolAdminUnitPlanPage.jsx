@@ -21,7 +21,10 @@ import {
   Link,
   IconButton,
   MenuItem,
+  useMediaQuery,
 } from "@mui/material";
+
+import { useTheme } from "@mui/material/styles";
 
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import SaveIcon from "@mui/icons-material/Save";
@@ -37,10 +40,10 @@ import ChatIcon from "@mui/icons-material/Chat";
 import DeleteIcon from "@mui/icons-material/Delete";
 import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
 
-import TeacherTopBar from "../../components/TeacherTopBar";
-import TeacherSidebar from "../../components/TeacherSidebar";
+import SchoolAdminTopBar from "../../components/SchoolAdminTopBar";
+import SchoolAdminSidebar from "../../components/SchoolAdminSidebar";
 
-const BRAND_NAME = "SkoolHarbor";
+//const BRAND_NAME = "SkoolHarbor";
 const API_BASE = process.env.REACT_APP_API_URL || "http://localhost:3001";
 
 /* =========================
@@ -92,6 +95,40 @@ function prettyEndpointHint(endpoint) {
     return endpoint;
   }
 }
+
+
+/* =========================
+   Standards grouping (Teacher-like: full title + strands + descriptions)
+   ========================= */
+function safeText(v) {
+  if (v === null || v === undefined) return "";
+  if (typeof v === "string") return v;
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  return String(v);
+}
+
+function groupStandards(standardsRows = []) {
+  const map = new Map();
+  for (const r of Array.isArray(standardsRows) ? standardsRows : []) {
+    const sc = safeText(r?.standard_code || "").trim() || "UNKNOWN";
+    if (!map.has(sc)) {
+      map.set(sc, {
+        standard_code: sc,
+        standard_title: safeText(r?.standard_title || "").trim(),
+        standard_description: safeText(r?.standard_description || "").trim(),
+        strands: [],
+      });
+    }
+    if (r?.strand_code) {
+      map.get(sc).strands.push({
+        strand_code: safeText(r?.strand_code || "").trim(),
+        strand_title: safeText(r?.strand_title || "").trim(),
+      });
+    }
+  }
+  return Array.from(map.values());
+}
+
 
 /* =========================
    ✅ BULLET LIST HELPERS (type/paste -> bullets show instantly)
@@ -361,6 +398,11 @@ export default function SchoolAdminUnitPlanPage() {
   // Sidebar mobile
   const [sidebarMobileOpen, setSidebarMobileOpen] = React.useState(false);
 
+  const theme = useTheme();
+  const isMdUp = useMediaQuery(theme.breakpoints.up("md"));
+
+  const fileInputRef = React.useRef(null);
+
   // Optional sidebar “classes” list: try schooladmin sections; fallback teacher classes
   const [classes, setClasses] = React.useState([]);
   const [classesLoading, setClassesLoading] = React.useState(false);
@@ -380,7 +422,14 @@ export default function SchoolAdminUnitPlanPage() {
   const [savingError, setSavingError] = React.useState("");
   const [lastSavedAt, setLastSavedAt] = React.useState(null);
 
-  const [plan, setPlan] = React.useState(() => emptyPlan());
+    const [plan, setPlan] = React.useState(() => emptyPlan());
+
+  // Standards rows (from unit detail) for Teacher-like display (title + description + strands)
+  const [attachedStandardsRows, setAttachedStandardsRows] = React.useState([]);
+  const groupedStandards = React.useMemo(
+    () => groupStandards(attachedStandardsRows),
+    [attachedStandardsRows]
+  );
 
   // ============ Sections (UI nav) ============
   const sections = React.useMemo(
@@ -608,6 +657,9 @@ export default function SchoolAdminUnitPlanPage() {
         const u = data?.unit || {};
         const linked = Array.isArray(data?.standards) ? data.standards : [];
 
+        // keep full linked standards rows for Teacher-like display in Standards section
+        setAttachedStandardsRows(linked);
+
         // selections from linked rows
         const byStd = new Map();
         for (const row of linked) {
@@ -661,6 +713,7 @@ export default function SchoolAdminUnitPlanPage() {
           return;
         }
         setSavingError(e?.message || "Failed to load unit plan");
+        setAttachedStandardsRows([]);
       } finally {
         if (!alive) return;
         setLoadingPlan(false);
@@ -819,7 +872,7 @@ export default function SchoolAdminUnitPlanPage() {
     [selectedStandardCodes.length, selectedStrandCodesFlat.length]
   );
 
-  // ============ TeacherTopBar logout (re-used) ============
+   // ============ TopBar logout (re-used) ============
   const handleLogout = async () => {
     const clientId = "20ona6d57d8e8u12bluk4thfhl";
     const logoutUri = `${window.location.origin}/login`;
@@ -863,29 +916,25 @@ export default function SchoolAdminUnitPlanPage() {
         backgroundColor: (t) => t.palette.grey[50],
       }}
     >
-      {/* Re-use TeacherTopBar to match design exactly */}
-      <TeacherTopBar
-        brandName={BRAND_NAME}
-        school={school}
-        fullName={fullName}
-        roleLabel="School Admin"
-        upcomingCount={0}
-        avatarUrl={appUser?.avatar_url || ""}
-        uploadingAvatar={false}
-        fileInputRef={{ current: null }}
-        onAvatarClick={() => {}}
-        onAvatarSelected={() => {}}
-        onLogout={handleLogout}
-        onCalendarClick={() => navigate("/schooladmin/dashboard")}
-        sidebarMobileOpen={sidebarMobileOpen}
-        onToggleSidebar={() => setSidebarMobileOpen((prev) => !prev)}
-      />
+{/* SchoolAdminTopBar (shared header component) */}
+<SchoolAdminTopBar
+  isMdUp={isMdUp}
+  onOpenMobileNav={() => setSidebarMobileOpen(true)}
+  fullName={fullName}
+  school={school}
+  avatarUrl={appUser?.avatar_url || ""}
+  uploadingAvatar={false}
+  fileInputRef={fileInputRef}
+  onAvatarSelected={() => {}}
+  onAvatarClick={() => {}}
+  onLogout={handleLogout}
+/>
 
       <Toolbar />
 
       <Box sx={{ flexGrow: 1, display: "flex", alignItems: "stretch", pb: 3 }}>
-        {/* Re-use TeacherSidebar to keep the exact layout; wire to SchoolAdmin routes */}
-        <TeacherSidebar
+        {/* SchoolAdminSidebar (admin navigation) */}
+        <SchoolAdminSidebar
           activeView="units"
           onViewChange={(view) => {
             switch (view) {
@@ -901,7 +950,12 @@ export default function SchoolAdminUnitPlanPage() {
               case "units":
                 navigate("/schooladmin/units");
                 break;
+              case "tasks":
+                navigate("/schooladmin/tasks");
+                break;
               case "calendar":
+                navigate("/schooladmin/calendar");
+                break;
               case "dashboard":
               default:
                 navigate("/schooladmin/dashboard");
@@ -1262,153 +1316,97 @@ export default function SchoolAdminUnitPlanPage() {
                   </Paper>
 
                   {/* Standards (READ-ONLY for School Admin) */}
-                  <Paper
-                    ref={refs.standards}
-                    elevation={3}
-                    sx={{
-                      p: 2.25,
-                      borderRadius: 3,
-                      backgroundColor: "#ffffff",
-                      border: "1px solid rgba(226,232,240,0.9)",
-                    }}
-                  >
-                    <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
-                      <AutoStoriesIcon fontSize="small" />
-                      <Typography sx={{ fontWeight: 900 }}>Standards & Strands</Typography>
+                <Paper
+                  ref={refs.standards}
+                  elevation={3}
+                  sx={{
+                    p: 2.25,
+                    borderRadius: 3,
+                    backgroundColor: "#ffffff",
+                    border: "1px solid rgba(226,232,240,0.9)",
+                  }}
+                >
+                  <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+                    <AutoStoriesIcon fontSize="small" />
+                    <Typography sx={{ fontWeight: 900 }}>Standards & Strands</Typography>
 
-                      <Chip
-                        size="small"
-                        variant="outlined"
-                        label="Read-only (Teacher-selected)"
-                        sx={{ borderRadius: 999, ml: "auto" }}
-                      />
-                    </Stack>
-
-                    <Typography
-                      variant="body2"
-                      sx={{ color: "text.secondary", fontSize: 13, mb: 1.5 }}
-                    >
-                      The teacher selects standards and strands in Teacher Workspace. School Admin can
-                      view them here.
-                    </Typography>
-
-                    {/* If none selected */}
-                    {!plan?.selections || plan.selections.length === 0 ? (
-                      <Paper
-                        elevation={0}
-                        sx={{
-                          p: 1.5,
-                          borderRadius: 2,
-                          border: "1px dashed rgba(148,163,184,0.8)",
-                          bgcolor: "rgba(248,250,252,0.8)",
-                        }}
-                      >
-                        <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                          No standards/strands have been selected for this unit yet.
-                        </Typography>
-                      </Paper>
-                    ) : (
-                      <Stack spacing={1.25}>
-                        {/* Summary chips */}
-                        <Stack direction="row" spacing={1} flexWrap="wrap">
-                          <Chip
-                            size="small"
-                            variant="outlined"
-                            label={`${(plan.selections || []).length} standards`}
-                            sx={{ borderRadius: 999 }}
-                          />
-                          <Chip
-                            size="small"
-                            variant="outlined"
-                            label={`${(plan.selections || []).reduce(
-                              (acc, s) =>
-                                acc +
-                                (Array.isArray(s?.strand_codes) ? s.strand_codes.length : 0),
-                              0
-                            )} strands`}
-                            sx={{ borderRadius: 999 }}
-                          />
-                        </Stack>
-
-                        {/* Grouped display */}
-                        {(plan.selections || [])
-                          .filter((s) => s?.standard_code)
-                          .map((sel) => {
-                            const sc = String(sel.standard_code).trim();
-                            const strandCodes = Array.isArray(sel?.strand_codes)
-                              ? sel.strand_codes.filter(Boolean)
-                              : [];
-
-                            return (
-                              <Paper
-                                key={sc}
-                                elevation={0}
-                                sx={{
-                                  p: 1.5,
-                                  borderRadius: 2,
-                                  border: "1px solid rgba(226,232,240,0.9)",
-                                  bgcolor: "rgba(248,250,252,0.7)",
-                                }}
-                              >
-                                <Stack spacing={1}>
-                                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-                                    <Chip
-                                      size="small"
-                                      label={sc}
-                                      sx={{ borderRadius: 999, fontWeight: 800 }}
-                                    />
-                                    <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                                      Standard
-                                    </Typography>
-                                  </Stack>
-
-                                  <Box>
-                                    <Typography
-                                      variant="caption"
-                                      sx={{
-                                        color: "text.secondary",
-                                        display: "block",
-                                        mb: 0.75,
-                                      }}
-                                    >
-                                      Strands / Topics
-                                    </Typography>
-
-                                    {strandCodes.length === 0 ? (
-                                      <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                                        None selected.
-                                      </Typography>
-                                    ) : (
-                                      <Stack direction="row" spacing={1} flexWrap="wrap">
-                                        {strandCodes.map((code) => (
-                                          <Chip
-                                            key={`${sc}|||${code}`}
-                                            size="small"
-                                            variant="outlined"
-                                            label={code}
-                                            sx={{ borderRadius: 999 }}
-                                          />
-                                        ))}
-                                      </Stack>
-                                    )}
-                                  </Box>
-                                </Stack>
-                              </Paper>
-                            );
-                          })}
-                      </Stack>
+                    {loadingPlan && (
+                      <Chip size="small" label="Loading…" variant="outlined" sx={{ borderRadius: 999, ml: "auto" }} />
                     )}
 
-                    <Typography
-                      variant="caption"
-                      sx={{ display: "block", mt: 1.25, color: "text.secondary" }}
-                    >
-                      Subject: {subjectName || "—"} {subjectCode ? `(${subjectCode})` : ""}{" "}
-                      {curriculumName ? `• ${curriculumName}` : ""}
-                    </Typography>
-                  </Paper>
+                    <Chip
+                      size="small"
+                      label="Read-only"
+                      variant="outlined"
+                      sx={{ borderRadius: 999, ml: loadingPlan ? 1 : "auto" }}
+                    />
+                  </Stack>
 
-                  {/* Objectives */}
+                  <Typography variant="body2" sx={{ color: "text.secondary", mb: 1.25 }}>
+                    These are the standards/strands already attached to this Unit (same as Teacher view). To change them, edit the Unit.
+                  </Typography>
+
+                  {!loadingPlan && groupedStandards.length > 0 && (
+                    <Stack spacing={1.25}>
+                      {groupedStandards.map((g) => (
+                        <Box
+                          key={g.standard_code}
+                          sx={{
+                            p: 1.25,
+                            borderRadius: 2,
+                            border: "1px solid rgba(226,232,240,0.9)",
+                            backgroundColor: "#fff",
+                          }}
+                        >
+                          <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.75, flexWrap: "wrap" }}>
+                            <Chip size="small" label={g.standard_code} sx={{ borderRadius: 999, fontWeight: 800 }} />
+                            <Typography sx={{ fontWeight: 900 }}>{g.standard_title || "Standard"}</Typography>
+                          </Stack>
+
+                          {g.standard_description ? (
+                            <Typography variant="body2" sx={{ color: "text.secondary", fontWeight: 650, mb: 1 }}>
+                              {g.standard_description}
+                            </Typography>
+                          ) : null}
+
+                          {g.strands?.length > 0 ? (
+                            <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
+                              {g.strands.map((s) => (
+                                <Chip
+                                  key={`${g.standard_code}-${s.strand_code}`}
+                                  size="small"
+                                  variant="outlined"
+                                  label={`${s.strand_code}${s.strand_title ? ` — ${s.strand_title}` : ""}`}
+                                  sx={{ borderRadius: 999 }}
+                                />
+                              ))}
+                            </Stack>
+                          ) : (
+                            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                              No strands attached for this standard.
+                            </Typography>
+                          )}
+                        </Box>
+                      ))}
+                    </Stack>
+                  )}
+
+                  {!loadingPlan && !groupedStandards.length && (
+                    <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                      No standards/strands found.
+                    </Typography>
+                  )}
+
+                  <Typography
+                    variant="caption"
+                    sx={{ display: "block", mt: 1.25, color: "text.secondary" }}
+                  >
+                    Subject: {subjectName || "—"} {subjectCode ? `(${subjectCode})` : ""}{" "}
+                    {curriculumName ? `• ${curriculumName}` : ""}
+                  </Typography>
+                </Paper>
+
+                {/* Objectives */} 
                   <Paper
                     ref={refs.objectives}
                     elevation={3}

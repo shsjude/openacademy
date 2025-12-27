@@ -1,10 +1,11 @@
 // src/pages/schooladmin/SectionStudents.jsx
-import React, { useEffect, useMemo, useState } from "react";
-import { useAuth } from "react-oidc-context";
-import { useNavigate, useParams } from "react-router-dom";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useAuth } from "react-oidc-context";
+import { useNavigate,
+  useParams } from "react-router-dom";
 
 import {
-  AppBar,
   Toolbar,
   Box,
   Typography,
@@ -27,13 +28,15 @@ import {
   Avatar,
   Chip,
   TableContainer,
-  IconButton,
+  Checkbox,
+  Backdrop,
+  useMediaQuery,
+  useTheme,
 } from "@mui/material";
 
-import ArrowBackIcon from "@mui/icons-material/ArrowBack";
-import SchoolIcon from "@mui/icons-material/School";
-import WorkspacePremiumIcon from "@mui/icons-material/WorkspacePremium";
 import GroupAddIcon from "@mui/icons-material/GroupAdd";
+import SchoolAdminSidebar from "../../components/SchoolAdminSidebar";
+import SchoolAdminTopBar from "../../components/SchoolAdminTopBar";
 
 const API_BASE = process.env.REACT_APP_API_URL || "http://localhost:3001";
 
@@ -58,6 +61,16 @@ export default function SectionStudents() {
   const navigate = useNavigate();
   const { sectionId } = useParams();
 
+  const theme = useTheme();
+  const isMdUp = useMediaQuery(theme.breakpoints.up("md"));
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  const handleSidebarViewChange = (view) => {
+    if (view === "dashboard") navigate("/schooladmin/dashboard");
+    else if (view === "accounts") navigate("/schooladmin/accounts");
+    else if (view === "classes") navigate("/schooladmin/sections");
+  };
+
   const [section, setSection] = useState(null);
   const [loadingSection, setLoadingSection] = useState(true);
 
@@ -76,7 +89,13 @@ export default function SectionStudents() {
   const [addOpen, setAddOpen] = useState(false);
   const [candidateStudents, setCandidateStudents] = useState([]);
   const [loadingCandidates, setLoadingCandidates] = useState(false);
-  const [enrollingStudentId, setEnrollingStudentId] = useState(null);
+
+  // NEW: selected candidates + bulk enrolling
+  const [selectedCandidateIds, setSelectedCandidateIds] = useState(() => new Set());
+  const [bulkEnrolling, setBulkEnrolling] = useState(false);
+
+  // NEW: candidate search (client-side filter)
+  const [candidateSearch, setCandidateSearch] = useState("");
 
   const stored = localStorage.getItem("app_user");
   const appUser = stored ? JSON.parse(stored) : null;
@@ -85,10 +104,40 @@ export default function SectionStudents() {
     appUser?.school || appUser?.tenant_name || appUser?.tenant_code || "My School";
   const avatarUrl = appUser?.avatar_url || "";
 
+// Avatar upload (kept non-breaking; upload handler intentionally no-op on this page)
+const fileInputRef = useRef(null);
+const [uploadingAvatar] = useState(false);
+
+const handleAvatarClick = () => {
+  if (fileInputRef.current) fileInputRef.current.click();
+};
+
+const handleAvatarSelected = () => {
+  // Intentionally no-op for this page to avoid changing behavior.
+};
+
   const enrolledIds = useMemo(
     () => new Set(students.map((s) => s.student_id)),
     [students]
   );
+
+  const filteredCandidateStudents = useMemo(() => {
+    const q = (candidateSearch || "").trim().toLowerCase();
+    if (!q) return candidateStudents;
+
+    return candidateStudents.filter((s) => {
+      const fullNameVal = (s.full_name || "").toLowerCase();
+      const emailVal = (s.email || "").toLowerCase();
+      const studentNoVal = (s.student_no || "").toLowerCase();
+      const yearLevelVal = (s.year_level || "").toLowerCase();
+      return (
+        fullNameVal.includes(q) ||
+        emailVal.includes(q) ||
+        studentNoVal.includes(q) ||
+        yearLevelVal.includes(q)
+      );
+    });
+  }, [candidateStudents, candidateSearch]);
 
   // -------- LOGOUT ----------
   const handleLogout = async () => {
@@ -128,9 +177,6 @@ export default function SectionStudents() {
     }
   };
 
-  const handleBack = () => {
-    navigate("/schooladmin/sections");
-  };
 
   // -------- LOAD SECTION DETAILS ----------
   useEffect(() => {
@@ -142,14 +188,11 @@ export default function SectionStudents() {
       setError("");
       try {
         const token = auth.user.id_token;
-        const res = await fetch(
-          `${API_BASE}/schooladmin/sections/${sectionId}`,
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-          }
-        );
+        const res = await fetch(`${API_BASE}/schooladmin/sections/${sectionId}`, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Failed to load section");
         setSection(data);
@@ -225,9 +268,7 @@ export default function SectionStudents() {
       const yearLevelParam = possibleYearLevels[0] || null;
 
       const url = `${API_BASE}/schooladmin/students?page=1&limit=300${
-        yearLevelParam
-          ? `&year_level=${encodeURIComponent(yearLevelParam)}`
-          : ""
+        yearLevelParam ? `&year_level=${encodeURIComponent(yearLevelParam)}` : ""
       }`;
 
       const res = await fetch(url, {
@@ -242,9 +283,7 @@ export default function SectionStudents() {
       let items = data.items || data || [];
 
       if (possibleYearLevels.length > 0) {
-        items = items.filter((s) =>
-          possibleYearLevels.includes(s.year_level)
-        );
+        items = items.filter((s) => possibleYearLevels.includes(s.year_level));
       }
 
       setCandidateStudents(items);
@@ -260,47 +299,72 @@ export default function SectionStudents() {
     setAddOpen(true);
     setError("");
     setInfo("");
+    setSelectedCandidateIds(new Set());
+    setCandidateSearch("");
     loadCandidateStudents();
   };
 
   const handleCloseAdd = () => {
+    // Prevent closing while enrolling (keeps UX consistent)
+    if (bulkEnrolling) return;
     setAddOpen(false);
   };
 
-  const handleEnrollStudent = async (studentId) => {
+  // NEW: bulk enroll selected
+  const handleToggleCandidate = (studentId) => {
+    setSelectedCandidateIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(studentId)) next.delete(studentId);
+      else next.add(studentId);
+      return next;
+    });
+  };
+
+  const handleEnrollSelected = async () => {
     if (!auth.user || !sectionId) return;
-    if (enrollingStudentId) return;
+    if (bulkEnrolling) return;
+
+    const ids = Array.from(selectedCandidateIds);
+    if (ids.length === 0) return;
 
     setError("");
     setInfo("");
-    setEnrollingStudentId(studentId);
+    setBulkEnrolling(true);
 
     try {
       const token = auth.user.id_token;
-      const res = await fetch(
-        `${API_BASE}/schooladmin/sections/${sectionId}/students`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            student_id: studentId,
-          }),
+
+      for (const studentId of ids) {
+        const res = await fetch(
+          `${API_BASE}/schooladmin/sections/${sectionId}/students`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ student_id: studentId }),
+          }
+        );
+
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || "Failed to enroll one or more students");
         }
-      );
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to enroll student");
+      }
 
-      setInfo(data.message || "Student enrolled");
-
+      setInfo("Selected students enrolled");
+      setSelectedCandidateIds(new Set());
       setReloadKey((prev) => prev + 1);
+      loadCandidateStudents();
+
+      // NEW: auto-close dialog after successful enrollment
+      setAddOpen(false);
     } catch (err) {
-      console.error("handleEnrollStudent (schooladmin) error:", err);
-      setError(err.message || "Failed to enroll student");
+      console.error("handleEnrollSelected (schooladmin) error:", err);
+      setError(err.message || "Failed to enroll selected students");
     } finally {
-      setEnrollingStudentId(null);
+      setBulkEnrolling(false);
     }
   };
 
@@ -331,88 +395,32 @@ export default function SectionStudents() {
         backgroundColor: (theme) => theme.palette.grey[50],
       }}
     >
-      <AppBar position="static" color="primary" elevation={3}>
-        <Toolbar>
-          <IconButton
-            edge="start"
-            color="inherit"
-            onClick={handleBack}
-            sx={{ mr: 2 }}
-          >
-            <ArrowBackIcon />
-          </IconButton>
+      <SchoolAdminTopBar
+  isMdUp={isMdUp}
+  onOpenMobileNav={() => setSidebarOpen(true)}
+  fullName={fullName}
+  school={`${school} • Section Students`}
+  avatarUrl={avatarUrl}
+  uploadingAvatar={uploadingAvatar}
+  fileInputRef={fileInputRef}
+  onAvatarSelected={handleAvatarSelected}
+  onAvatarClick={handleAvatarClick}
+  onLogout={handleLogout}
+/>
+{/* Spacer for fixed AppBar */}
+<Toolbar />
 
-          <Stack
-            direction="row"
-            spacing={1.5}
-            alignItems="center"
-            sx={{ flexGrow: 1 }}
-          >
-            <Avatar
-              sx={{
-                width: 36,
-                height: 36,
-                bgcolor: "common.white",
-                color: "primary.main",
-              }}
-            >
-              <SchoolIcon />
-            </Avatar>
-            <Box>
-              <Typography variant="h6" sx={{ lineHeight: 1.2 }}>
-                SkoolHarbor
-              </Typography>
-              <Typography variant="caption" sx={{ opacity: 0.85 }}>
-                School: {school} • Section Students
-              </Typography>
-            </Box>
-          </Stack>
 
-          <Stack direction="row" spacing={2} alignItems="center">
-            <Box sx={{ textAlign: "right" }}>
-              <Typography variant="body2">{fullName}</Typography>
-              <Typography variant="caption" sx={{ opacity: 0.8 }}>
-                School Admin
-              </Typography>
-            </Box>
-            <Chip
-              size="small"
-              icon={<WorkspacePremiumIcon fontSize="small" />}
-              label="School Admin"
-              sx={{
-                bgcolor: "primary.light",
-                color: "primary.contrastText",
-              }}
-            />
-            <Avatar
-              src={avatarUrl || undefined}
-              sx={{
-                width: 40,
-                height: 40,
-                ml: 1,
-                border: "2px solid rgba(255,255,255,0.85)",
-                boxShadow: 2,
-              }}
-            >
-              {!avatarUrl && fullName ? fullName.charAt(0) : null}
-            </Avatar>
-          </Stack>
+      <Box sx={{ flexGrow: 1, display: "flex" }}>
+        <SchoolAdminSidebar
+          activeView="classes"
+          onViewChange={handleSidebarViewChange}
+          mobileOpen={sidebarOpen}
+          onCloseMobile={() => setSidebarOpen(false)}
+        />
 
-          <Button
-            color="inherit"
-            sx={{ ml: 2 }}
-            onClick={() => navigate("/schooladmin/dashboard")}
-          >
-            Dashboard
-          </Button>
-
-          <Button color="inherit" onClick={handleLogout}>
-            Logout
-          </Button>
-        </Toolbar>
-      </AppBar>
-
-      <Box sx={{ flexGrow: 1, p: { xs: 3, md: 4 } }}>
+        <Box sx={{ flexGrow: 1, display: "flex", flexDirection: "column" }}>
+          <Box sx={{ flexGrow: 1, p: { xs: 3, md: 4 } }}>
         <Paper
           elevation={3}
           sx={{
@@ -436,9 +444,8 @@ export default function SectionStudents() {
                   variant="body2"
                   sx={{ opacity: 0.75, maxWidth: 640 }}
                 >
-                  Year level:{" "}
-                  <strong>{resolvedStudentYearLevel || "-"}</strong> &bull;
-                  Subject:{" "}
+                  Year level: <strong>{resolvedStudentYearLevel || "-"}</strong>{" "}
+                  &bull; Subject:{" "}
                   <strong>{section.subject_name || "Homeroom"}</strong> &bull;
                   Teacher:{" "}
                   <strong>
@@ -526,7 +533,9 @@ export default function SectionStudents() {
                   <TableBody>
                     {students.map((stu) => (
                       <TableRow
-                        key={stu.enrollment_id || `${stu.student_id}-${stu.section_id}`}
+                        key={
+                          stu.enrollment_id || `${stu.student_id}-${stu.section_id}`
+                        }
                         hover
                         sx={{ cursor: "pointer" }}
                         onClick={() => handleClickStudent(stu)}
@@ -542,13 +551,8 @@ export default function SectionStudents() {
                                 : null}
                             </Avatar>
                             <Box>
-                              <Typography variant="body2">
-                                {stu.full_name}
-                              </Typography>
-                              <Typography
-                                variant="caption"
-                                sx={{ opacity: 0.7 }}
-                              >
+                              <Typography variant="body2">{stu.full_name}</Typography>
+                              <Typography variant="caption" sx={{ opacity: 0.7 }}>
                                 {stu.active ? "Active" : "Inactive"}
                               </Typography>
                             </Box>
@@ -588,8 +592,35 @@ export default function SectionStudents() {
         onClose={handleCloseAdd}
         maxWidth="md"
         fullWidth
+        disableEscapeKeyDown={bulkEnrolling}
       >
         <DialogTitle>Add Student to Section</DialogTitle>
+
+        {/* SkoolHarbor-branded loading overlay while enrolling */}
+        <Backdrop
+          open={bulkEnrolling}
+          sx={{
+            position: "absolute",
+            zIndex: (theme) => theme.zIndex.modal + 1,
+            color: "inherit",
+            backdropFilter: "blur(2px)",
+            backgroundColor: "rgba(255,255,255,0.65)",
+          }}
+        >
+          <Stack spacing={1.25} alignItems="center">
+            <CircularProgress
+              size={44}
+              thickness={4}
+              sx={{
+                color: "primary.main", // uses SkoolHarbor theme primary
+              }}
+            />
+            <Typography variant="body2" sx={{ color: "text.primary" }}>
+              Enrolling students...
+            </Typography>
+          </Stack>
+        </Backdrop>
+
         <DialogContent dividers>
           <Stack spacing={2}>
             <Typography variant="body2" sx={{ opacity: 0.7 }}>
@@ -598,6 +629,15 @@ export default function SectionStudents() {
               <strong>{resolvedStudentYearLevel || "-"}</strong>) for{" "}
               <strong>{school}</strong>.
             </Typography>
+
+            <TextField
+              size="small"
+              label="Search students"
+              value={candidateSearch}
+              onChange={(e) => setCandidateSearch(e.target.value)}
+              placeholder="Search by name, email, student no..."
+              disabled={loadingCandidates || bulkEnrolling}
+            />
 
             {loadingCandidates ? (
               <Box
@@ -609,12 +649,12 @@ export default function SectionStudents() {
               >
                 <CircularProgress size={24} />
               </Box>
-            ) : candidateStudents.length === 0 ? (
+            ) : filteredCandidateStudents.length === 0 ? (
               <Typography
                 variant="body2"
                 sx={{ opacity: 0.7, fontStyle: "italic" }}
               >
-                No students found for this year level in this school.
+                No students found.
               </Typography>
             ) : (
               <TableContainer>
@@ -624,21 +664,19 @@ export default function SectionStudents() {
                       <TableCell>Student</TableCell>
                       <TableCell>Student No</TableCell>
                       <TableCell>Year Level</TableCell>
-                      <TableCell align="right">Action</TableCell>
+                      <TableCell align="right">Select</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
-                    {candidateStudents.map((stu) => {
+                    {filteredCandidateStudents.map((stu) => {
                       const alreadyEnrolled = enrolledIds.has(stu.student_id);
-                      const isEnrolling = enrollingStudentId === stu.student_id;
+                      const isSelected = selectedCandidateIds.has(stu.student_id);
+                      const disableSelect = alreadyEnrolled || bulkEnrolling;
+
                       return (
                         <TableRow key={stu.student_id} hover>
                           <TableCell>
-                            <Stack
-                              direction="row"
-                              spacing={1}
-                              alignItems="center"
-                            >
+                            <Stack direction="row" spacing={1} alignItems="center">
                               <Avatar
                                 src={stu.avatar_url || undefined}
                                 sx={{ width: 28, height: 28 }}
@@ -648,13 +686,8 @@ export default function SectionStudents() {
                                   : null}
                               </Avatar>
                               <Box>
-                                <Typography variant="body2">
-                                  {stu.full_name}
-                                </Typography>
-                                <Typography
-                                  variant="caption"
-                                  sx={{ opacity: 0.7 }}
-                                >
+                                <Typography variant="body2">{stu.full_name}</Typography>
+                                <Typography variant="caption" sx={{ opacity: 0.7 }}>
                                   {stu.email}
                                 </Typography>
                               </Box>
@@ -671,16 +704,12 @@ export default function SectionStudents() {
                                 variant="outlined"
                               />
                             ) : (
-                              <Button
-                                size="small"
-                                variant="contained"
-                                disabled={isEnrolling}
-                                onClick={() =>
-                                  handleEnrollStudent(stu.student_id)
-                                }
-                              >
-                                {isEnrolling ? "Enrolling..." : "Enroll"}
-                              </Button>
+                              <Checkbox
+                                checked={isSelected}
+                                disabled={disableSelect}
+                                onChange={() => handleToggleCandidate(stu.student_id)}
+                                inputProps={{ "aria-label": "Select student" }}
+                              />
                             )}
                           </TableCell>
                         </TableRow>
@@ -693,7 +722,21 @@ export default function SectionStudents() {
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={handleCloseAdd}>Close</Button>
+          <Button
+            variant="contained"
+            onClick={handleEnrollSelected}
+            disabled={
+              bulkEnrolling ||
+              loadingCandidates ||
+              selectedCandidateIds.size === 0 ||
+              !sectionId
+            }
+          >
+            {bulkEnrolling ? "Enrolling..." : "Enroll Selected"}
+          </Button>
+          <Button onClick={handleCloseAdd} disabled={bulkEnrolling}>
+            Close
+          </Button>
         </DialogActions>
       </Dialog>
 
@@ -711,6 +754,8 @@ export default function SectionStudents() {
           © 2025 South Pacific Software Solutions Nigeria Limited. All rights
           reserved.
         </Typography>
+      </Box>
+        </Box>
       </Box>
     </Box>
   );

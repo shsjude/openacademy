@@ -1,6 +1,16 @@
 // C:\Users\otunb\openacademy\client\src\components\RichTextEditorLite.jsx
-import React, { useCallback, useLayoutEffect, useMemo, useRef } from "react";
-import { Box, Chip, Divider, IconButton, Stack, Tooltip, Typography } from "@mui/material";
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  Box,
+  Chip,
+  Divider,
+  IconButton,
+  Menu,
+  MenuItem,
+  Stack,
+  Tooltip,
+  Typography,
+} from "@mui/material";
 
 import FormatBoldIcon from "@mui/icons-material/FormatBold";
 import FormatItalicIcon from "@mui/icons-material/FormatItalic";
@@ -11,14 +21,11 @@ import FormatIndentIncreaseIcon from "@mui/icons-material/FormatIndentIncrease";
 import FormatIndentDecreaseIcon from "@mui/icons-material/FormatIndentDecrease";
 import LinkIcon from "@mui/icons-material/Link";
 import FormatClearIcon from "@mui/icons-material/FormatClear";
+import HorizontalRuleIcon from "@mui/icons-material/HorizontalRule";
 
-/**
- * RichTextEditorLite
- * - No deps
- * - Stores HTML in `value`
- * - Handles plain-text values by converting them into HTML (preserves newlines / lists)
- * - Prevents the “typing then it snaps back / clears” problem via lastHtmlRef + focus guard
- */
+/* ========================================================================== */
+/*  RichTextEditorLite                                                        */
+/* ========================================================================== */
 export default function RichTextEditorLite({
   value,
   onChange,
@@ -28,13 +35,33 @@ export default function RichTextEditorLite({
   minHeight = 160,
   pasteLinesAsBullets = true,
 }) {
+  /* ------------------------------------------------------------------------ */
+  /*  Refs                                                                     */
+  /* ------------------------------------------------------------------------ */
   const editorRef = useRef(null);
-
-  // last HTML we emitted upward
   const lastHtmlRef = useRef("");
-  // whether user is currently focused/typing (prevents clobber)
   const isFocusedRef = useRef(false);
 
+  /* ------------------------------------------------------------------------ */
+  /*  Toolbar state                                                            */
+  /* ------------------------------------------------------------------------ */
+  const [fontMenuAnchor, setFontMenuAnchor] = useState(null);
+  const [headingMenuAnchor, setHeadingMenuAnchor] = useState(null);
+
+  const FONT_SIZES = useMemo(() => [10, 12, 14, 16, 18, 20, 24, 28], []);
+  const HEADINGS = useMemo(
+    () => [
+      { label: "Paragraph", tag: "P" },
+      { label: "Heading 1", tag: "H1" },
+      { label: "Heading 2", tag: "H2" },
+      { label: "Heading 3", tag: "H3" },
+    ],
+    []
+  );
+
+  /* ------------------------------------------------------------------------ */
+  /*  Helpers                                                                   */
+  /* ------------------------------------------------------------------------ */
   const normalizeForCompare = useCallback((html) => {
     const h = String(html || "");
     return h.replace(/\u00A0/g, " ").replace(/\s+/g, " ").trim();
@@ -43,7 +70,6 @@ export default function RichTextEditorLite({
   const looksLikeHtml = useCallback((v) => {
     const s = String(v || "").trim();
     if (!s) return false;
-    // "real" tag pattern
     return /<\/?[a-z][\s\S]*>/i.test(s);
   }, []);
 
@@ -51,11 +77,9 @@ export default function RichTextEditorLite({
     const h = String(html || "").trim();
     if (!h) return "";
 
-    // remove tags, keep text
     const textOnly = h.replace(/<\/?[^>]+(>|$)/g, "").replace(/\u00A0/g, " ").trim();
     if (!textOnly.length) return "";
 
-    // common "empty" editor artifacts
     const normalized = h
       .replace(/\u00A0/g, " ")
       .replace(/<p>\s*<br\s*\/?>\s*<\/p>/gi, "")
@@ -72,6 +96,9 @@ export default function RichTextEditorLite({
     return h;
   }, []);
 
+  /* ------------------------------------------------------------------------ */
+  /*  Incoming value normalization                                              */
+  /* ------------------------------------------------------------------------ */
   const incomingHtml = useMemo(() => {
     const raw = String(value ?? "");
     if (!raw.trim()) return "";
@@ -79,6 +106,9 @@ export default function RichTextEditorLite({
     return plainTextToHtml(raw);
   }, [value, looksLikeHtml]);
 
+  /* ------------------------------------------------------------------------ */
+  /*  Controlled sync                                                           */
+  /* ------------------------------------------------------------------------ */
   useLayoutEffect(() => {
     const el = editorRef.current;
     if (!el) return;
@@ -91,9 +121,7 @@ export default function RichTextEditorLite({
     const nDom = normalizeForCompare(dom);
     const nLast = normalizeForCompare(last);
 
-    // While focused, do not overwrite what the user is typing.
     if (isFocusedRef.current) {
-      // Only sync if parent truly changed value externally (load task / cancel / switch)
       if (nNext && nNext !== nLast && nNext !== nDom) {
         el.innerHTML = next;
         lastHtmlRef.current = next;
@@ -101,13 +129,15 @@ export default function RichTextEditorLite({
       return;
     }
 
-    // Not focused: normal controlled sync
     if (nNext !== nDom) {
       el.innerHTML = next;
     }
     lastHtmlRef.current = next;
   }, [incomingHtml, normalizeForCompare]);
 
+  /* ------------------------------------------------------------------------ */
+  /*  Emit                                                                      */
+  /* ------------------------------------------------------------------------ */
   const emit = useCallback(() => {
     const el = editorRef.current;
     if (!el) return;
@@ -119,6 +149,9 @@ export default function RichTextEditorLite({
     onChange?.(cleaned);
   }, [onChange, sanitizeEmptyHtml]);
 
+  /* ------------------------------------------------------------------------ */
+  /*  Commands                                                                  */
+  /* ------------------------------------------------------------------------ */
   const focusEditor = useCallback(() => {
     if (editorRef.current) editorRef.current.focus();
   }, []);
@@ -152,6 +185,122 @@ export default function RichTextEditorLite({
     [disabled, readOnly, focusEditor, emit]
   );
 
+  // ✅ Insert horizontal divider inside content
+  const insertDivider = useCallback(() => {
+    if (disabled || readOnly) return;
+    focusEditor();
+    try {
+      document.execCommand("insertHorizontalRule");
+    } catch (e) {
+      insertHtml("<hr/>");
+      return;
+    }
+    emit();
+  }, [disabled, readOnly, focusEditor, emit, insertHtml]);
+
+  /* ------------------------------------------------------------------------ */
+  /*  Font size + headings (safe execCommand-based implementation)              */
+  /* ------------------------------------------------------------------------ */
+  const replaceFontTagsWithSpan = useCallback(() => {
+    const root = editorRef.current;
+    if (!root) return;
+
+    // Convert legacy <font> tags to <span> while preserving children/styles.
+    // We only *need* to replace those created by execCommand('fontSize', ...)
+    // but doing all <font> makes output cleaner.
+    const fonts = root.querySelectorAll("font");
+    fonts.forEach((f) => {
+      const span = document.createElement("span");
+
+      // Preserve existing inline styles if any
+      const existingStyle = f.getAttribute("style");
+      if (existingStyle) span.setAttribute("style", existingStyle);
+
+      // Preserve color/face/size attributes if present (optional)
+      const color = f.getAttribute("color");
+      const face = f.getAttribute("face");
+      if (color) span.style.color = color;
+      if (face) span.style.fontFamily = face;
+
+      // Move children
+      while (f.firstChild) span.appendChild(f.firstChild);
+
+      f.replaceWith(span);
+    });
+  }, []);
+
+  const setSelectionFontSizePx = useCallback(
+    (px) => {
+      if (disabled || readOnly) return;
+      focusEditor();
+
+      try {
+        // Helps some browsers produce inline CSS instead of tags (not universally supported)
+        document.execCommand("styleWithCSS", false, true);
+      } catch (e) {
+        // ignore
+      }
+
+      try {
+        // execCommand fontSize only accepts 1..7. Use 7 then replace.
+        document.execCommand("fontSize", false, "7");
+      } catch (e) {
+        console.warn("fontSize failed:", e);
+        return;
+      }
+
+      const root = editorRef.current;
+      if (!root) return;
+
+      // Replace ONLY the new size=7 <font> nodes with a span font-size in px
+      const fonts = root.querySelectorAll('font[size="7"]');
+      fonts.forEach((f) => {
+        const span = document.createElement("span");
+        span.style.fontSize = `${px}px`;
+
+        // Preserve other presentational attrs (rare but safe)
+        const color = f.getAttribute("color");
+        const face = f.getAttribute("face");
+        if (color) span.style.color = color;
+        if (face) span.style.fontFamily = face;
+
+        while (f.firstChild) span.appendChild(f.firstChild);
+        f.replaceWith(span);
+      });
+
+      // Clean any remaining <font> tags (optional but keeps HTML clean)
+      replaceFontTagsWithSpan();
+
+      emit();
+    },
+    [disabled, readOnly, focusEditor, emit, replaceFontTagsWithSpan]
+  );
+
+  const setHeading = useCallback(
+    (tag) => {
+      if (disabled || readOnly) return;
+      focusEditor();
+
+      // formatBlock expects a block tag like "H1" / "P"
+      // Some browsers prefer "<H1>" format; both are commonly accepted.
+      try {
+        document.execCommand("formatBlock", false, tag);
+      } catch (e) {
+        try {
+          document.execCommand("formatBlock", false, `<${tag}>`);
+        } catch (e2) {
+          console.warn("formatBlock failed:", tag, e2);
+        }
+      }
+
+      emit();
+    },
+    [disabled, readOnly, focusEditor, emit]
+  );
+
+  /* ------------------------------------------------------------------------ */
+  /*  Events                                                                    */
+  /* ------------------------------------------------------------------------ */
   const onKeyDown = useCallback(
     (e) => {
       if (disabled || readOnly) return;
@@ -202,18 +351,21 @@ export default function RichTextEditorLite({
         }
       }
 
-      setTimeout(() => emit(), 0);
+      // Let browser paste, then emit + cleanup <font> tags if any were introduced
+      setTimeout(() => {
+        replaceFontTagsWithSpan();
+        emit();
+      }, 0);
     },
-    [disabled, readOnly, pasteLinesAsBullets, emit, insertHtml]
+    [disabled, readOnly, pasteLinesAsBullets, emit, insertHtml, replaceFontTagsWithSpan]
   );
 
-  // READ-ONLY renderer
+  /* ------------------------------------------------------------------------ */
+  /*  READ-ONLY renderer                                                        */
+  /* ------------------------------------------------------------------------ */
   if (readOnly) {
     const raw = String(value || "").trim();
-
-    // If stored value is plain text, render it as HTML preserving breaks/lists
     const html = looksLikeHtml(raw) ? raw : raw ? plainTextToHtml(raw) : "";
-
     const textOnly = html.replace(/<\/?[^>]+(>|$)/g, "").replace(/\u00A0/g, " ").trim();
 
     return (
@@ -233,6 +385,16 @@ export default function RichTextEditorLite({
           "& p": { margin: "0.25rem 0" },
           "& li": { margin: "0.15rem 0" },
           "& a": { color: "#2563eb" },
+
+          // Headings spacing (keeps output nice)
+          "& h1, & h2, & h3": { margin: "0.5rem 0 0.25rem" },
+
+          // ✅ thicker divider
+          "& hr": {
+            border: 0,
+            borderTop: "2px solid rgba(148,163,184,0.9)",
+            margin: "14px 0",
+          },
         }}
       >
         {textOnly.length ? (
@@ -246,8 +408,12 @@ export default function RichTextEditorLite({
     );
   }
 
+  /* ------------------------------------------------------------------------ */
+  /*  EDIT MODE UI                                                              */
+  /* ------------------------------------------------------------------------ */
   return (
     <Box>
+      {/* =============================== Toolbar ============================== */}
       <Stack
         direction="row"
         spacing={0.5}
@@ -261,8 +427,91 @@ export default function RichTextEditorLite({
           borderTopRightRadius: 12,
           backgroundColor: "#ffffff",
           opacity: disabled ? 0.7 : 1,
+
+          // ✅ floating toolbar (stays visible on page scroll)
+          position: "sticky",
+          zIndex: 20,
+          top: (theme) => {
+            const mh = theme?.mixins?.toolbar?.minHeight;
+            const base = typeof mh === "number" ? mh : 64;
+            return base + 8; // sits nicely under a fixed app bar
+          },
+          boxShadow: "0 6px 18px rgba(15,23,42,0.08)",
         }}
       >
+        {/* Headings */}
+        <Tooltip title="Headings">
+          <span>
+            <Chip
+              size="small"
+              variant="outlined"
+              label="Headings"
+              onClick={(e) => setHeadingMenuAnchor(e.currentTarget)}
+              disabled={disabled}
+              sx={{ borderRadius: 999, cursor: disabled ? "not-allowed" : "pointer" }}
+            />
+          </span>
+        </Tooltip>
+
+        <Menu
+          anchorEl={headingMenuAnchor}
+          open={Boolean(headingMenuAnchor)}
+          onClose={() => setHeadingMenuAnchor(null)}
+          anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
+          transformOrigin={{ vertical: "top", horizontal: "left" }}
+        >
+          {HEADINGS.map((h) => (
+            <MenuItem
+              key={h.tag}
+              onClick={() => {
+                setHeading(h.tag);
+                setHeadingMenuAnchor(null);
+              }}
+              disabled={disabled}
+            >
+              {h.label}
+            </MenuItem>
+          ))}
+        </Menu>
+
+        {/* Font sizes */}
+        <Tooltip title="Font size">
+          <span>
+            <Chip
+              size="small"
+              variant="outlined"
+              label="Font"
+              onClick={(e) => setFontMenuAnchor(e.currentTarget)}
+              disabled={disabled}
+              sx={{ borderRadius: 999, cursor: disabled ? "not-allowed" : "pointer" }}
+            />
+          </span>
+        </Tooltip>
+
+        <Menu
+          anchorEl={fontMenuAnchor}
+          open={Boolean(fontMenuAnchor)}
+          onClose={() => setFontMenuAnchor(null)}
+          anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
+          transformOrigin={{ vertical: "top", horizontal: "left" }}
+        >
+          {FONT_SIZES.map((px) => (
+            <MenuItem
+              key={px}
+              onClick={() => {
+                setSelectionFontSizePx(px);
+                setFontMenuAnchor(null);
+              }}
+              disabled={disabled}
+              sx={{ fontSize: px }}
+            >
+              {px}px
+            </MenuItem>
+          ))}
+        </Menu>
+
+        <Divider flexItem orientation="vertical" sx={{ mx: 0.5 }} />
+
         <Tooltip title="Bold">
           <span>
             <IconButton size="small" onClick={() => exec("bold")} disabled={disabled}>
@@ -341,10 +590,21 @@ export default function RichTextEditorLite({
           </span>
         </Tooltip>
 
+        <Divider flexItem orientation="vertical" sx={{ mx: 0.5 }} />
+
+        <Tooltip title="Insert divider line">
+          <span>
+            <IconButton size="small" onClick={insertDivider} disabled={disabled}>
+              <HorizontalRuleIcon fontSize="small" />
+            </IconButton>
+          </span>
+        </Tooltip>
+
         <Box sx={{ flexGrow: 1 }} />
         <Chip size="small" variant="outlined" label="Bullets + formatting" sx={{ borderRadius: 999 }} />
       </Stack>
 
+      {/* =============================== Editor =============================== */}
       <Box
         ref={editorRef}
         contentEditable={!disabled}
@@ -352,10 +612,15 @@ export default function RichTextEditorLite({
         onFocus={() => {
           isFocusedRef.current = true;
         }}
-        onInput={emit}
+        onInput={() => {
+          // keep HTML clean if browser injects <font>
+          replaceFontTagsWithSpan();
+          emit();
+        }}
         onKeyDown={onKeyDown}
         onPaste={onPaste}
         onBlur={() => {
+          replaceFontTagsWithSpan();
           emit();
           isFocusedRef.current = false;
         }}
@@ -377,17 +642,31 @@ export default function RichTextEditorLite({
             content: "attr(data-placeholder)",
             color: "rgba(100, 116, 139, 0.9)",
           },
+
           "& ul": { paddingLeft: "1.25rem", margin: "0.25rem 0" },
           "& ol": { paddingLeft: "1.25rem", margin: "0.25rem 0" },
           "& p": { margin: "0.25rem 0" },
           "& li": { margin: "0.15rem 0" },
           "& a": { color: "#2563eb" },
+
+          // Headings spacing (keeps typing nice)
+          "& h1, & h2, & h3": { margin: "0.5rem 0 0.25rem" },
+
+          // ✅ thicker divider
+          "& hr": {
+            border: 0,
+            borderTop: "2px solid rgba(148,163,184,0.9)",
+            margin: "14px 0",
+          },
         }}
       />
     </Box>
   );
 }
 
+/* ========================================================================== */
+/*  Utilities                                                                  */
+/* ========================================================================== */
 function escapeHtml(s) {
   return String(s || "")
     .replace(/&/g, "&amp;")
@@ -397,13 +676,6 @@ function escapeHtml(s) {
     .replace(/'/g, "&#039;");
 }
 
-/**
- * Converts plain text (with newlines) into decent HTML:
- * - blank lines => new paragraphs
- * - "-" "*" "•" lines => <ul><li>
- * - "1." "1)" lines => <ol><li>
- * - single line breaks inside a paragraph => <br/>
- */
 function plainTextToHtml(text) {
   const raw = String(text || "");
   const lines = raw.replace(/\r/g, "").split("\n");
@@ -412,13 +684,9 @@ function plainTextToHtml(text) {
   let i = 0;
 
   const isBullet = (l) => /^(\s*[-*•])\s+/.test(l);
-
-  // ✅ fixed: no useless escapes
   const isNumbered = (l) => /^(\s*\d+[.)])\s+/.test(l);
 
   const stripBullet = (l) => l.replace(/^(\s*[-*•])\s+/, "");
-
-  // ✅ fixed: no useless escapes
   const stripNumber = (l) => l.replace(/^(\s*\d+[.)])\s+/, "");
 
   while (i < lines.length) {
@@ -427,7 +695,6 @@ function plainTextToHtml(text) {
       continue;
     }
 
-    // UL run
     if (isBullet(lines[i])) {
       const items = [];
       while (i < lines.length && isBullet(lines[i])) {
@@ -438,7 +705,6 @@ function plainTextToHtml(text) {
       continue;
     }
 
-    // OL run
     if (isNumbered(lines[i])) {
       const items = [];
       while (i < lines.length && isNumbered(lines[i])) {
@@ -449,7 +715,6 @@ function plainTextToHtml(text) {
       continue;
     }
 
-    // normal paragraph until blank line or list starts
     const para = [];
     while (i < lines.length && lines[i].trim() !== "" && !isBullet(lines[i]) && !isNumbered(lines[i])) {
       para.push(escapeHtml(lines[i]));

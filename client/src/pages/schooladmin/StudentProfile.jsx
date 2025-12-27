@@ -1,10 +1,9 @@
 // src/pages/schooladmin/StudentProfile.jsx
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "react-oidc-context";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 
 import {
-  AppBar,
   Toolbar,
   Box,
   Typography,
@@ -35,11 +34,11 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
+  useMediaQuery,
+  useTheme,
 } from "@mui/material";
 
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
-import SchoolIcon from "@mui/icons-material/School";
-import WorkspacePremiumIcon from "@mui/icons-material/WorkspacePremium";
 import ClassIcon from "@mui/icons-material/Class";
 import GradeIcon from "@mui/icons-material/Grade";
 import EventAvailableIcon from "@mui/icons-material/EventAvailable";
@@ -49,6 +48,9 @@ import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
 import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
 import EditIcon from "@mui/icons-material/Edit";
 import DeleteIcon from "@mui/icons-material/Delete";
+
+import SchoolAdminSidebar from "../../components/SchoolAdminSidebar";
+import SchoolAdminTopBar from "../../components/SchoolAdminTopBar";
 
 import {
   PieChart,
@@ -161,6 +163,7 @@ function TimetableGrid({ items, blockTimes }) {
           ))}
         </TableRow>
       </TableHead>
+
       <TableBody>
         {BLOCK_NUMBERS.map((block) => {
           const timeLabel = blockTimes?.[block] || "";
@@ -186,6 +189,7 @@ function TimetableGrid({ items, blockTimes }) {
                   </Typography>
                 )}
               </TableCell>
+
               {DAYS_OF_WEEK.map((day) => {
                 const cellItems =
                   (timetableByDayBlock[day.value] || {})[block] || [];
@@ -230,6 +234,7 @@ function TimetableGrid({ items, blockTimes }) {
                               item.class_name ||
                               item.section_code}
                           </Typography>
+
                           <Typography
                             variant="caption"
                             sx={{ display: "block", opacity: 0.8 }}
@@ -238,6 +243,7 @@ function TimetableGrid({ items, blockTimes }) {
                             {item.section_code}
                             {item.class_name ? ` • ${item.class_name}` : ""}
                           </Typography>
+
                           {item.year_level && (
                             <Typography
                               variant="caption"
@@ -261,16 +267,14 @@ function TimetableGrid({ items, blockTimes }) {
   );
 }
 
-// ---------- Shared attendance summary helper (same as UserProfile) ----------
+// ---------- Shared attendance summary helper ----------
 function buildAttendanceSummary(attendance) {
   const attendanceSafe = Array.isArray(attendance) ? attendance : [];
   const counts = { PRESENT: 0, ABSENT: 0, EXCUSED: 0, LATE: 0 };
 
   attendanceSafe.forEach((a) => {
     const key = (a.status || "").toUpperCase();
-    if (counts[key] !== undefined) {
-      counts[key] += 1;
-    }
+    if (counts[key] !== undefined) counts[key] += 1;
   });
 
   const attendanceSummary = [
@@ -285,6 +289,67 @@ function buildAttendanceSummary(attendance) {
   return { attendanceSafe, attendanceSummary, totalAttendance };
 }
 
+function PageShell({
+  isMdUp,
+  sidebarOpen,
+  setSidebarOpen,
+  onSidebarViewChange,
+  school,
+  fullNameCurrent,
+  avatarUrlCurrent,
+  onLogout,
+  children,
+}) {
+  const fileInputRef = useRef(null);
+
+  const handleAvatarSelected = (e) => {
+    // StudentProfile does not manage avatar uploads here.
+    if (e?.target) e.target.value = "";
+  };
+
+  const handleAvatarClick = () => {
+    // no-op: keep UI consistent
+  };
+
+  return (
+    <Box
+      sx={{
+        minHeight: "100vh",
+        display: "flex",
+        flexDirection: "column",
+        backgroundColor: (theme) => theme.palette.grey[50],
+      }}
+    >
+      <SchoolAdminTopBar
+  isMdUp={isMdUp}
+  onOpenMobileNav={() => setSidebarOpen(true)}
+  fullName={fullNameCurrent}
+  school={school}
+  avatarUrl={avatarUrlCurrent}
+  uploadingAvatar={false}
+  fileInputRef={fileInputRef}
+  onAvatarSelected={handleAvatarSelected}
+  onAvatarClick={handleAvatarClick}
+  onLogout={onLogout}
+/>
+
+{/* Offset fixed AppBar */}
+<Toolbar />
+
+      <Box sx={{ flexGrow: 1, display: "flex" }}>
+        <SchoolAdminSidebar
+          activeView="classes"
+          onViewChange={onSidebarViewChange}
+          mobileOpen={sidebarOpen}
+          onCloseMobile={() => setSidebarOpen(false)}
+        />
+
+        <Box sx={{ flexGrow: 1 }}>{children}</Box>
+      </Box>
+    </Box>
+  );
+}
+
 export default function StudentProfile() {
   const auth = useAuth();
   const navigate = useNavigate();
@@ -292,6 +357,16 @@ export default function StudentProfile() {
   const query = useQuery();
 
   const fromSectionId = query.get("sectionId") || "";
+
+  const theme = useTheme();
+  const isMdUp = useMediaQuery(theme.breakpoints.up("md"));
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  const handleSidebarViewChange = (view) => {
+    if (view === "dashboard") navigate("/schooladmin/dashboard");
+    else if (view === "accounts") navigate("/schooladmin/accounts");
+    else if (view === "classes") navigate("/schooladmin/sections");
+  };
 
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -321,6 +396,7 @@ export default function StudentProfile() {
         }
       }
     } catch (e) {
+      // eslint-disable-next-line no-console
       console.warn("Failed to load block times from localStorage", e);
     }
     return DEFAULT_BLOCK_TIMES;
@@ -330,7 +406,10 @@ export default function StudentProfile() {
   const appUser = stored ? JSON.parse(stored) : null;
   const fullNameCurrent = appUser?.full_name || "School Admin";
   const school =
-    appUser?.school || appUser?.tenant_name || appUser?.tenant_code || "My School";
+    appUser?.school ||
+    appUser?.tenant_name ||
+    appUser?.tenant_code ||
+    "My School";
   const avatarUrlCurrent = appUser?.avatar_url || "";
 
   // ---------- EDIT STATE: HEALTH PROFILE ----------
@@ -359,6 +438,7 @@ export default function StudentProfile() {
   const [incidentDialogOpen, setIncidentDialogOpen] = useState(false);
   const [incidentSaving, setIncidentSaving] = useState(false);
   const [editingIncident, setEditingIncident] = useState(null);
+
   const emptyIncident = {
     incident_date: "",
     incident_type: "",
@@ -387,20 +467,18 @@ export default function StudentProfile() {
         try {
           const prefix = "oidc.user:";
           Object.keys(sessionStorage).forEach((key) => {
-            if (key.startsWith(prefix)) {
-              sessionStorage.removeItem(key);
-            }
+            if (key.startsWith(prefix)) sessionStorage.removeItem(key);
           });
           Object.keys(localStorage).forEach((key) => {
-            if (key.startsWith(prefix)) {
-              localStorage.removeItem(key);
-            }
+            if (key.startsWith(prefix)) localStorage.removeItem(key);
           });
         } catch (e) {
+          // eslint-disable-next-line no-console
           console.warn("Failed to clear OIDC storage", e);
         }
       }
     } catch (err) {
+      // eslint-disable-next-line no-console
       console.error("Error during local logout:", err);
     } finally {
       window.location.href =
@@ -419,10 +497,11 @@ export default function StudentProfile() {
 
   // -------- LOAD PROFILE ----------
   useEffect(() => {
+    let cancelled = false;
+
     async function loadProfile() {
-      if (!auth.isAuthenticated || !auth.user || !studentId) {
-        return;
-      }
+      if (!auth.isAuthenticated || !auth.user || !studentId) return;
+
       setLoading(true);
       setError("");
 
@@ -431,27 +510,31 @@ export default function StudentProfile() {
         const res = await fetch(
           `${API_BASE}/schooladmin/students/${studentId}/profile`,
           {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
+            headers: { Authorization: `Bearer ${token}` },
           }
         );
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || "Failed to load student profile");
-        }
 
-        console.log("[SchoolAdmin StudentProfile] payload:", data);
-        setProfile(data);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok)
+          throw new Error(data.error || "Failed to load student profile");
+
+        if (!cancelled) setProfile(data);
       } catch (err) {
-        console.error("loadProfile (schooladmin) error:", err);
-        setError(err.message || "Failed to load student profile");
+        if (!cancelled) {
+          // eslint-disable-next-line no-console
+          console.error("loadProfile (schooladmin) error:", err);
+          setError(err?.message || "Failed to load student profile");
+          setProfile(null);
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
 
     loadProfile();
+    return () => {
+      cancelled = true;
+    };
   }, [auth.isAuthenticated, auth.user, studentId]);
 
   // -------- LOAD ATTENDANCE FROM USER PROFILE (for pie chart) ----------
@@ -477,14 +560,11 @@ export default function StudentProfile() {
         const res = await fetch(
           `${API_BASE}/schooladmin/users/${profile.student.user_id}/profile`,
           {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
+            headers: { Authorization: `Bearer ${token}` },
           }
         );
 
         const data = await res.json().catch(() => ({}));
-
         if (!res.ok) {
           throw new Error(
             data.error || "Failed to load attendance from user profile"
@@ -499,19 +579,17 @@ export default function StudentProfile() {
         }
       } catch (err) {
         if (!cancelled) {
+          // eslint-disable-next-line no-console
           console.error("loadAttendanceFromUserProfile error:", err);
-          setAttendanceError(err.message || "Failed to load attendance data");
+          setAttendanceError(err?.message || "Failed to load attendance data");
           setAttendanceFromUserProfile(null);
         }
       } finally {
-        if (!cancelled) {
-          setAttendanceLoading(false);
-        }
+        if (!cancelled) setAttendanceLoading(false);
       }
     }
 
     loadAttendanceFromUserProfile();
-
     return () => {
       cancelled = true;
     };
@@ -537,10 +615,10 @@ export default function StudentProfile() {
 
   // -------- LOAD TIMETABLE ----------
   useEffect(() => {
+    let cancelled = false;
+
     async function loadTimetable() {
-      if (!auth.isAuthenticated || !auth.user || !studentId) {
-        return;
-      }
+      if (!auth.isAuthenticated || !auth.user || !studentId) return;
 
       setTimetableLoading(true);
       setTimetableError("");
@@ -550,35 +628,37 @@ export default function StudentProfile() {
         const res = await fetch(
           `${API_BASE}/schooladmin/students/${studentId}/timetable`,
           {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
+            headers: { Authorization: `Bearer ${token}` },
           }
         );
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || "Failed to load student timetable");
-        }
 
-        console.log("[SchoolAdmin StudentProfile] timetable payload:", data);
-        setTimetableItems(Array.isArray(data.items) ? data.items : []);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok)
+          throw new Error(data.error || "Failed to load student timetable");
+
+        if (!cancelled)
+          setTimetableItems(Array.isArray(data.items) ? data.items : []);
       } catch (err) {
-        console.error("loadTimetable (schooladmin) error:", err);
-        setTimetableError(err.message || "Failed to load student timetable");
-        setTimetableItems([]);
+        if (!cancelled) {
+          // eslint-disable-next-line no-console
+          console.error("loadTimetable (schooladmin) error:", err);
+          setTimetableError(err?.message || "Failed to load student timetable");
+          setTimetableItems([]);
+        }
       } finally {
-        setTimetableLoading(false);
+        if (!cancelled) setTimetableLoading(false);
       }
     }
 
     loadTimetable();
+    return () => {
+      cancelled = true;
+    };
   }, [auth.isAuthenticated, auth.user, studentId]);
 
   // -------- LOAD INCIDENTS (new endpoint) ----------
   useEffect(() => {
-    if (!auth.isAuthenticated || !auth.user || !studentId) {
-      return;
-    }
+    if (!auth.isAuthenticated || !auth.user || !studentId) return;
 
     let cancelled = false;
 
@@ -591,33 +671,29 @@ export default function StudentProfile() {
         const res = await fetch(
           `${API_BASE}/schooladmin/students/${studentId}/incidents`,
           {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
+            headers: { Authorization: `Bearer ${token}` },
           }
         );
+
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new Error(data.error || "Failed to load incidents");
-        }
+        if (!res.ok) throw new Error(data.error || "Failed to load incidents");
+
         if (!cancelled) {
           const list = Array.isArray(data.incidents) ? data.incidents : [];
           setIncidents(list);
         }
       } catch (err) {
         if (!cancelled) {
+          // eslint-disable-next-line no-console
           console.error("Student incidents load error:", err);
-          setIncidentsError(err.message || "Failed to load incidents");
+          setIncidentsError(err?.message || "Failed to load incidents");
         }
       } finally {
-        if (!cancelled) {
-          setIncidentsLoading(false);
-        }
+        if (!cancelled) setIncidentsLoading(false);
       }
     }
 
     loadIncidents();
-
     return () => {
       cancelled = true;
     };
@@ -668,17 +744,16 @@ export default function StudentProfile() {
       );
 
       const data = await res.json().catch(() => ({}));
-
-      if (!res.ok) {
+      if (!res.ok)
         throw new Error(data.error || "Failed to save health profile");
-      }
 
       const updated = data.health_profile || data;
       setHealthProfile(updated);
       setHealthEditing(false);
     } catch (err) {
+      // eslint-disable-next-line no-console
       console.error("Save health profile error:", err);
-      setHealthError(err.message || "Failed to save health profile");
+      setHealthError(err?.message || "Failed to save health profile");
     } finally {
       setHealthSaving(false);
     }
@@ -757,9 +832,7 @@ export default function StudentProfile() {
       });
 
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to save incident");
-      }
+      if (!res.ok) throw new Error(data.error || "Failed to save incident");
 
       const updated = data.incident || data;
 
@@ -772,24 +845,19 @@ export default function StudentProfile() {
         } else {
           next = [updated, ...prev];
         }
-        return next
-          .slice()
-          .sort((a, b) => {
-            const da = a.incident_date
-              ? new Date(a.incident_date).getTime()
-              : 0;
-            const db = b.incident_date
-              ? new Date(b.incident_date).getTime()
-              : 0;
-            return db - da;
-          });
+        return next.slice().sort((a, b) => {
+          const da = a.incident_date ? new Date(a.incident_date).getTime() : 0;
+          const db = b.incident_date ? new Date(b.incident_date).getTime() : 0;
+          return db - da;
+        });
       });
 
       setIncidentDialogOpen(false);
       setEditingIncident(null);
     } catch (err) {
+      // eslint-disable-next-line no-console
       console.error("Save incident error:", err);
-      setIncidentsError(err.message || "Failed to save incident");
+      setIncidentsError(err?.message || "Failed to save incident");
     } finally {
       setIncidentSaving(false);
     }
@@ -797,6 +865,7 @@ export default function StudentProfile() {
 
   const handleDeleteIncident = async (incident) => {
     if (!studentId || !auth.user) return;
+    // eslint-disable-next-line no-alert
     if (!window.confirm("Delete this incident?")) return;
 
     setIncidentsError("");
@@ -807,9 +876,7 @@ export default function StudentProfile() {
         `${API_BASE}/schooladmin/students/${studentId}/incidents/${incident.incident_id}`,
         {
           method: "DELETE",
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
+          headers: { Authorization: `Bearer ${token}` },
         }
       );
 
@@ -822,8 +889,9 @@ export default function StudentProfile() {
         prev.filter((it) => it.incident_id !== incident.incident_id)
       );
     } catch (err) {
+      // eslint-disable-next-line no-console
       console.error("Delete incident error:", err);
-      setIncidentsError(err.message || "Failed to delete incident");
+      setIncidentsError(err?.message || "Failed to delete incident");
     }
   };
 
@@ -832,6 +900,7 @@ export default function StudentProfile() {
     if (!studentId || !auth.user) return;
     if (!enrollment || !enrollment.section_id) return;
 
+    // eslint-disable-next-line no-alert
     const confirmed = window.confirm(
       `Remove this student from section ${enrollment.section_code || ""}?`
     );
@@ -846,30 +915,25 @@ export default function StudentProfile() {
         `${API_BASE}/schooladmin/sections/${enrollment.section_id}/students/${studentId}`,
         {
           method: "DELETE",
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
+          headers: { Authorization: `Bearer ${token}` },
         }
       );
 
       const data = await res.json().catch(() => ({}));
-
-      if (!res.ok) {
+      if (!res.ok)
         throw new Error(data.error || "Failed to remove student from class");
-      }
 
-      // Remove from local enrollments list
       setEnrollmentsState((prev) =>
         prev.filter((e) => e.enrollment_id !== enrollment.enrollment_id)
       );
 
-      // Also remove related timetable blocks from local timetable
       setTimetableItems((prev) =>
         prev.filter((item) => item.section_id !== enrollment.section_id)
       );
     } catch (err) {
+      // eslint-disable-next-line no-console
       console.error("Remove from class error:", err);
-      setClassError(err.message || "Failed to remove student from class");
+      setClassError(err?.message || "Failed to remove student from class");
     } finally {
       setClassSaving(false);
     }
@@ -879,111 +943,28 @@ export default function StudentProfile() {
   const formatDateTime = (value) => {
     if (!value) return "-";
     const d = new Date(value);
-    if (Number.isNaN(d.getTime())) return value;
+    if (Number.isNaN(d.getTime())) return String(value);
     return d.toLocaleString();
   };
 
   const formatDateOnly = (value) => {
     if (!value) return "-";
     const d = new Date(value);
-    if (Number.isNaN(d.getTime())) return value;
+    if (Number.isNaN(d.getTime())) return String(value);
     return d.toLocaleDateString();
   };
 
   // ---------- LOADING / ERROR UI ----------
   if (loading) {
     return (
-      <Box
-        sx={{
-          minHeight: "100vh",
-          display: "flex",
-          flexDirection: "column",
-          backgroundColor: (theme) => theme.palette.grey[50],
-        }}
+      <PageShell
+        isMdUp={isMdUp}
+        sidebarOpen={sidebarOpen}
+        setSidebarOpen={setSidebarOpen}
+        onSidebarViewChange={handleSidebarViewChange}        school={school}
+        fullNameCurrent={fullNameCurrent}
+        avatarUrlCurrent={avatarUrlCurrent}        onLogout={handleLogout}
       >
-        <AppBar position="static" color="primary" elevation={3}>
-          <Toolbar>
-            <IconButton
-              edge="start"
-              color="inherit"
-              onClick={handleBack}
-              sx={{ mr: 2 }}
-            >
-              <ArrowBackIcon />
-            </IconButton>
-
-            <Stack
-              direction="row"
-              spacing={1.5}
-              alignItems="center"
-              sx={{ flexGrow: 1 }}
-            >
-              <Avatar
-                sx={{
-                  width: 36,
-                  height: 36,
-                  bgcolor: "common.white",
-                  color: "primary.main",
-                }}
-              >
-                <SchoolIcon />
-              </Avatar>
-              <Box>
-                <Typography variant="h6" sx={{ lineHeight: 1.2 }}>
-                  SkoolHarbor
-                </Typography>
-                <Typography variant="caption" sx={{ opacity: 0.85 }}>
-                  School: {school} • Student Profile
-                </Typography>
-              </Box>
-            </Stack>
-
-            <Stack direction="row" spacing={2} alignItems="center">
-              <Box sx={{ textAlign: "right" }}>
-                <Typography variant="body2">{fullNameCurrent}</Typography>
-                <Typography variant="caption" sx={{ opacity: 0.8 }}>
-                  School Admin
-                </Typography>
-              </Box>
-              <Chip
-                size="small"
-                icon={<WorkspacePremiumIcon fontSize="small" />}
-                label="School Admin"
-                sx={{
-                  bgcolor: "primary.light",
-                  color: "primary.contrastText",
-                }}
-              />
-              <Avatar
-                src={avatarUrlCurrent || undefined}
-                sx={{
-                  width: 40,
-                  height: 40,
-                  ml: 1,
-                  border: "2px solid rgba(255,255,255,0.85)",
-                  boxShadow: 2,
-                }}
-              >
-                {!avatarUrlCurrent && fullNameCurrent
-                  ? fullNameCurrent.charAt(0)
-                  : null}
-              </Avatar>
-            </Stack>
-
-            <Button
-              color="inherit"
-              sx={{ ml: 2 }}
-              onClick={() => navigate("/schooladmin/dashboard")}
-            >
-              Dashboard
-            </Button>
-
-            <Button color="inherit" onClick={handleLogout}>
-              Logout
-            </Button>
-          </Toolbar>
-        </AppBar>
-
         <Box
           sx={{
             flexGrow: 1,
@@ -995,109 +976,26 @@ export default function StudentProfile() {
         >
           <CircularProgress />
         </Box>
-      </Box>
+      </PageShell>
     );
   }
 
   if (error || !profile) {
     return (
-      <Box
-        sx={{
-          minHeight: "100vh",
-          display: "flex",
-          flexDirection: "column",
-          backgroundColor: (theme) => theme.palette.grey[50],
-        }}
+      <PageShell
+        isMdUp={isMdUp}
+        sidebarOpen={sidebarOpen}
+        setSidebarOpen={setSidebarOpen}
+        onSidebarViewChange={handleSidebarViewChange}        school={school}
+        fullNameCurrent={fullNameCurrent}
+        avatarUrlCurrent={avatarUrlCurrent}        onLogout={handleLogout}
       >
-        <AppBar position="static" color="primary" elevation={3}>
-          <Toolbar>
-            <IconButton
-              edge="start"
-              color="inherit"
-              onClick={handleBack}
-              sx={{ mr: 2 }}
-            >
-              <ArrowBackIcon />
-            </IconButton>
-
-            <Stack
-              direction="row"
-              spacing={1.5}
-              alignItems="center"
-              sx={{ flexGrow: 1 }}
-            >
-              <Avatar
-                sx={{
-                  width: 36,
-                  height: 36,
-                  bgcolor: "common.white",
-                  color: "primary.main",
-                }}
-              >
-                <SchoolIcon />
-              </Avatar>
-              <Box>
-                <Typography variant="h6" sx={{ lineHeight: 1.2 }}>
-                  SkoolHarbor
-                </Typography>
-                <Typography variant="caption" sx={{ opacity: 0.85 }}>
-                  School: {school} • Student Profile
-                </Typography>
-              </Box>
-            </Stack>
-
-            <Stack direction="row" spacing={2} alignItems="center">
-              <Box sx={{ textAlign: "right" }}>
-                <Typography variant="body2">{fullNameCurrent}</Typography>
-                <Typography variant="caption" sx={{ opacity: 0.8 }}>
-                  School Admin
-                </Typography>
-              </Box>
-              <Chip
-                size="small"
-                icon={<WorkspacePremiumIcon fontSize="small" />}
-                label="School Admin"
-                sx={{
-                  bgcolor: "primary.light",
-                  color: "primary.contrastText",
-                }}
-              />
-              <Avatar
-                src={avatarUrlCurrent || undefined}
-                sx={{
-                  width: 40,
-                  height: 40,
-                  ml: 1,
-                  border: "2px solid rgba(255,255,255,0.85)",
-                  boxShadow: 2,
-                }}
-              >
-                {!avatarUrlCurrent && fullNameCurrent
-                  ? fullNameCurrent.charAt(0)
-                  : null}
-              </Avatar>
-            </Stack>
-
-            <Button
-              color="inherit"
-              sx={{ ml: 2 }}
-              onClick={() => navigate("/schooladmin/dashboard")}
-            >
-              Dashboard
-            </Button>
-
-            <Button color="inherit" onClick={handleLogout}>
-              Logout
-            </Button>
-          </Toolbar>
-        </AppBar>
-
         <Box sx={{ flexGrow: 1, p: { xs: 3, md: 4 } }}>
           <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>
             {error || "Unable to load student profile"}
           </Alert>
         </Box>
-      </Box>
+      </PageShell>
     );
   }
 
@@ -1110,10 +1008,12 @@ export default function StudentProfile() {
     grades: rawGrades = [],
   } = profile;
 
-  const guardians = rawGuardians;
-  const enrollments = enrollmentsState.length ? enrollmentsState : rawEnrollments;
-  const attendance = rawAttendance;
-  const grades = rawGrades;
+  const guardians = Array.isArray(rawGuardians) ? rawGuardians : [];
+  const enrollments = enrollmentsState.length
+    ? enrollmentsState
+    : rawEnrollments;
+  const attendance = Array.isArray(rawAttendance) ? rawAttendance : [];
+  const grades = Array.isArray(rawGrades) ? rawGrades : [];
 
   const studentName = student?.full_name || "Student";
   const studentAvatar = student?.avatar_url || null;
@@ -1133,98 +1033,39 @@ export default function StudentProfile() {
     buildAttendanceSummary(attendanceSource);
 
   return (
-    <Box
-      sx={{
-        minHeight: "100vh",
-        display: "flex",
-        flexDirection: "column",
-        backgroundColor: (theme) => theme.palette.grey[50],
-      }}
+    <PageShell
+      isMdUp={isMdUp}
+      sidebarOpen={sidebarOpen}
+      setSidebarOpen={setSidebarOpen}
+      onSidebarViewChange={handleSidebarViewChange}      school={school}
+      fullNameCurrent={fullNameCurrent}
+      avatarUrlCurrent={avatarUrlCurrent}      onLogout={handleLogout}
     >
-      <AppBar position="static" color="primary" elevation={3}>
-        <Toolbar>
-          <IconButton
-            edge="start"
-            color="inherit"
-            onClick={handleBack}
-            sx={{ mr: 2 }}
-          >
-            <ArrowBackIcon />
-          </IconButton>
-
-          <Stack
-            direction="row"
-            spacing={1.5}
-            alignItems="center"
-            sx={{ flexGrow: 1 }}
-          >
-            <Avatar
-              sx={{
-                width: 36,
-                height: 36,
-                bgcolor: "common.white",
-                color: "primary.main",
-              }}
-            >
-              <SchoolIcon />
-            </Avatar>
-            <Box>
-              <Typography variant="h6" sx={{ lineHeight: 1.2 }}>
-                SkoolHarbor
-              </Typography>
-              <Typography variant="caption" sx={{ opacity: 0.85 }}>
-                School: {school} • Student Profile
-              </Typography>
-            </Box>
-          </Stack>
-
-          <Stack direction="row" spacing={2} alignItems="center">
-            <Box sx={{ textAlign: "right" }}>
-              <Typography variant="body2">{fullNameCurrent}</Typography>
-              <Typography variant="caption" sx={{ opacity: 0.8 }}>
-                School Admin
-              </Typography>
-            </Box>
-            <Chip
-              size="small"
-              icon={<WorkspacePremiumIcon fontSize="small" />}
-              label="School Admin"
-              sx={{
-                bgcolor: "primary.light",
-                color: "primary.contrastText",
-              }}
-            />
-            <Avatar
-              src={avatarUrlCurrent || undefined}
-              sx={{
-                width: 40,
-                height: 40,
-                ml: 1,
-                border: "2px solid rgba(255,255,255,0.85)",
-                boxShadow: 2,
-              }}
-            >
-              {!avatarUrlCurrent && fullNameCurrent
-                ? fullNameCurrent.charAt(0)
-                : null}
-            </Avatar>
-          </Stack>
-
-          <Button
-            color="inherit"
-            sx={{ ml: 2 }}
-            onClick={() => navigate("/schooladmin/dashboard")}
-          >
-            Dashboard
-          </Button>
-
-          <Button color="inherit" onClick={handleLogout}>
-            Logout
-          </Button>
-        </Toolbar>
-      </AppBar>
-
       <Box sx={{ flexGrow: 1, p: { xs: 3, md: 4 } }}>
+<Stack
+  direction="row"
+  spacing={1}
+  alignItems="center"
+  sx={{ mb: 2 }}
+>
+  <Button
+    size="small"
+    startIcon={<ArrowBackIcon />}
+    variant="outlined"
+    onClick={handleBack}
+  >
+    Back
+  </Button>
+
+  <Button
+    size="small"
+    variant="outlined"
+    onClick={() => navigate("/schooladmin/dashboard")}
+  >
+    Dashboard
+  </Button>
+</Stack>
+
         {/* HEADER CARD */}
         <Paper
           elevation={3}
@@ -1247,14 +1088,22 @@ export default function StudentProfile() {
               >
                 {!studentAvatar && studentName ? studentName.charAt(0) : null}
               </Avatar>
+
               <Box>
                 <Typography variant="h5" fontWeight="bold">
                   {studentName}
                 </Typography>
+
                 <Typography variant="body2" sx={{ opacity: 0.8 }}>
                   {studentEmail}
                 </Typography>
-                <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+
+                <Stack
+                  direction="row"
+                  spacing={1}
+                  sx={{ mt: 1 }}
+                  flexWrap="wrap"
+                >
                   <Chip
                     size="small"
                     label={`Student No: ${studentNo}`}
@@ -1284,6 +1133,7 @@ export default function StudentProfile() {
               Guardians
             </Typography>
             <Divider sx={{ mb: 2 }} />
+
             {guardians.length === 0 ? (
               <Typography variant="body2" sx={{ opacity: 0.7 }}>
                 No guardians linked to this student yet.
@@ -1305,6 +1155,7 @@ export default function StudentProfile() {
                         ? g.full_name.charAt(0)
                         : null}
                     </Avatar>
+
                     <Box>
                       <Typography variant="body2">{g.full_name}</Typography>
                       <Typography
@@ -1337,6 +1188,7 @@ export default function StudentProfile() {
               <ClassIcon fontSize="small" />
               <Typography variant="h6">Sections &amp; Classes</Typography>
             </Stack>
+
             <Divider sx={{ mb: 2 }} />
 
             {classError && (
@@ -1362,6 +1214,7 @@ export default function StudentProfile() {
                       <TableCell align="right">Actions</TableCell>
                     </TableRow>
                   </TableHead>
+
                   <TableBody>
                     {enrollments.map((e) => (
                       <TableRow key={e.enrollment_id}>
@@ -1420,7 +1273,9 @@ export default function StudentProfile() {
                   {timetableOpen ? "Hide" : "Show"}
                 </Typography>
               </AccordionSummary>
+
               <Divider />
+
               <AccordionDetails sx={{ p: 2.5 }}>
                 {timetableLoading ? (
                   <Stack
@@ -1447,7 +1302,10 @@ export default function StudentProfile() {
                     No timetable blocks assigned for this student.
                   </Typography>
                 ) : (
-                  <TimetableGrid items={timetableItems} blockTimes={blockTimes} />
+                  <TimetableGrid
+                    items={timetableItems}
+                    blockTimes={blockTimes}
+                  />
                 )}
               </AccordionDetails>
             </Accordion>
@@ -1465,6 +1323,7 @@ export default function StudentProfile() {
               <Typography variant="h6">Grades &amp; Tasks</Typography>
             </Stack>
             <Divider sx={{ mb: 2 }} />
+
             {grades.length === 0 ? (
               <Typography variant="body2" sx={{ opacity: 0.7 }}>
                 No grades recorded yet for this student.
@@ -1483,6 +1342,7 @@ export default function StudentProfile() {
                       <TableCell>Graded At</TableCell>
                     </TableRow>
                   </TableHead>
+
                   <TableBody>
                     {grades.map((g) => (
                       <TableRow key={g.grade_id}>
@@ -1531,9 +1391,7 @@ export default function StudentProfile() {
             {attendanceLoading ? (
               <Stack direction="row" spacing={1} alignItems="center">
                 <CircularProgress size={20} />
-                <Typography variant="body2">
-                  Loading attendance...
-                </Typography>
+                <Typography variant="body2">Loading attendance...</Typography>
               </Stack>
             ) : totalAttendance === 0 || attendanceSummary.length === 0 ? (
               <Typography variant="body2" sx={{ opacity: 0.7 }}>
@@ -1550,12 +1408,7 @@ export default function StudentProfile() {
                 }}
               >
                 {/* Pie Chart */}
-                <Box
-                  sx={{
-                    width: { xs: "100%", md: "45%" },
-                    height: 260,
-                  }}
-                >
+                <Box sx={{ width: { xs: "100%", md: "45%" }, height: 260 }}>
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
@@ -1574,26 +1427,24 @@ export default function StudentProfile() {
                           />
                         ))}
                       </Pie>
+
                       <RechartsTooltip
                         formatter={(value, name) => [
-                          `${
-                            value ?? 0
-                          } (${
+                          `${value ?? 0} (${
                             totalAttendance
-                              ? Math.round(
-                                  (value / totalAttendance) * 100
-                                )
+                              ? Math.round((value / totalAttendance) * 100)
                               : 0
                           }%)`,
                           name,
                         ]}
                       />
+
                       <Legend verticalAlign="bottom" height={24} />
                     </PieChart>
                   </ResponsiveContainer>
                 </Box>
 
-                {/* Summary / Legend with counts */}
+                {/* Summary */}
                 <Box
                   sx={{
                     width: { xs: "100%", md: "50%" },
@@ -1605,9 +1456,11 @@ export default function StudentProfile() {
                   <Typography variant="subtitle1" sx={{ mb: 1 }}>
                     Summary
                   </Typography>
+
                   <Typography variant="body2" sx={{ mb: 1, opacity: 0.8 }}>
                     Total records: <strong>{totalAttendance}</strong>
                   </Typography>
+
                   <Table size="small">
                     <TableHead>
                       <TableRow>
@@ -1616,6 +1469,7 @@ export default function StudentProfile() {
                         <TableCell align="right">Percentage</TableCell>
                       </TableRow>
                     </TableHead>
+
                     <TableBody>
                       {attendanceSummary.map((item) => {
                         const percent = totalAttendance
@@ -1668,7 +1522,9 @@ export default function StudentProfile() {
                   <Typography variant="h6">Health Profile</Typography>
                 </Stack>
               </AccordionSummary>
+
               <Divider />
+
               <AccordionDetails sx={{ p: 2.5 }}>
                 {healthError && (
                   <Alert severity="error" sx={{ mb: 2 }}>
@@ -1718,20 +1574,19 @@ export default function StudentProfile() {
                         multiline
                         minRows={2}
                       />
+
                       <TextField
                         label="Medications"
                         value={healthForm.medications}
                         onChange={(e) =>
-                          handleHealthFieldChange(
-                            "medications",
-                            e.target.value
-                          )
+                          handleHealthFieldChange("medications", e.target.value)
                         }
                         fullWidth
                         size="small"
                         multiline
                         minRows={2}
                       />
+
                       <TextField
                         label="Allergies"
                         value={healthForm.allergies}
@@ -1743,18 +1598,17 @@ export default function StudentProfile() {
                         multiline
                         minRows={2}
                       />
+
                       <TextField
                         label="Blood Group"
                         value={healthForm.blood_group}
                         onChange={(e) =>
-                          handleHealthFieldChange(
-                            "blood_group",
-                            e.target.value
-                          )
+                          handleHealthFieldChange("blood_group", e.target.value)
                         }
                         fullWidth
                         size="small"
                       />
+
                       <TextField
                         label="Genotype"
                         value={healthForm.genotype}
@@ -1764,6 +1618,7 @@ export default function StudentProfile() {
                         fullWidth
                         size="small"
                       />
+
                       <Box sx={{ gridColumn: { xs: "span 1", md: "span 2" } }}>
                         <TextField
                           label="Notes"
@@ -1778,6 +1633,7 @@ export default function StudentProfile() {
                         />
                       </Box>
                     </Box>
+
                     <Stack
                       direction="row"
                       spacing={2}
@@ -1819,6 +1675,7 @@ export default function StudentProfile() {
                         {healthProfile.medical_conditions || "-"}
                       </Typography>
                     </Box>
+
                     <Box>
                       <Typography variant="caption" sx={{ opacity: 0.7 }}>
                         Medications
@@ -1827,6 +1684,7 @@ export default function StudentProfile() {
                         {healthProfile.medications || "-"}
                       </Typography>
                     </Box>
+
                     <Box>
                       <Typography variant="caption" sx={{ opacity: 0.7 }}>
                         Allergies
@@ -1835,6 +1693,7 @@ export default function StudentProfile() {
                         {healthProfile.allergies || "-"}
                       </Typography>
                     </Box>
+
                     <Box>
                       <Typography variant="caption" sx={{ opacity: 0.7 }}>
                         Blood Group
@@ -1843,6 +1702,7 @@ export default function StudentProfile() {
                         {healthProfile.blood_group || "-"}
                       </Typography>
                     </Box>
+
                     <Box>
                       <Typography variant="caption" sx={{ opacity: 0.7 }}>
                         Genotype
@@ -1851,6 +1711,7 @@ export default function StudentProfile() {
                         {healthProfile.genotype || "-"}
                       </Typography>
                     </Box>
+
                     <Box sx={{ gridColumn: { xs: "span 1", md: "span 2" } }}>
                       <Typography variant="caption" sx={{ opacity: 0.7 }}>
                         Notes
@@ -1877,7 +1738,9 @@ export default function StudentProfile() {
                   <Typography variant="h6">Incident Reports</Typography>
                 </Stack>
               </AccordionSummary>
+
               <Divider />
+
               <AccordionDetails sx={{ p: 2.5 }}>
                 <Stack
                   direction="row"
@@ -1929,6 +1792,7 @@ export default function StudentProfile() {
                           <TableCell align="right">Actions</TableCell>
                         </TableRow>
                       </TableHead>
+
                       <TableBody>
                         {incidents.map((h) => (
                           <TableRow key={h.incident_id}>
@@ -1949,7 +1813,9 @@ export default function StudentProfile() {
                                   }`
                                 : "-"}
                             </TableCell>
-                            <TableCell>{formatDateTime(h.created_at)}</TableCell>
+                            <TableCell>
+                              {formatDateTime(h.created_at)}
+                            </TableCell>
                             <TableCell align="right">
                               <IconButton
                                 size="small"
@@ -1983,6 +1849,7 @@ export default function StudentProfile() {
                   <DialogTitle>
                     {editingIncident ? "Edit Incident" : "Add Incident"}
                   </DialogTitle>
+
                   <DialogContent dividers>
                     <Stack spacing={2} sx={{ mt: 1 }}>
                       <TextField
@@ -1999,6 +1866,7 @@ export default function StudentProfile() {
                         fullWidth
                         size="small"
                       />
+
                       <TextField
                         label="Title"
                         value={incidentForm.title}
@@ -2008,6 +1876,7 @@ export default function StudentProfile() {
                         fullWidth
                         size="small"
                       />
+
                       <TextField
                         label="Type"
                         value={incidentForm.incident_type}
@@ -2046,14 +1915,12 @@ export default function StudentProfile() {
                         label="Location"
                         value={incidentForm.location}
                         onChange={(e) =>
-                          handleIncidentFieldChange(
-                            "location",
-                            e.target.value
-                          )
+                          handleIncidentFieldChange("location", e.target.value)
                         }
                         fullWidth
                         size="small"
                       />
+
                       <TextField
                         label="Description"
                         value={incidentForm.description}
@@ -2068,6 +1935,7 @@ export default function StudentProfile() {
                         multiline
                         minRows={3}
                       />
+
                       <TextField
                         label="Actions Taken"
                         value={incidentForm.actions_taken}
@@ -2082,14 +1950,12 @@ export default function StudentProfile() {
                         multiline
                         minRows={2}
                       />
+
                       <TextField
                         label="Follow Up"
                         value={incidentForm.follow_up}
                         onChange={(e) =>
-                          handleIncidentFieldChange(
-                            "follow_up",
-                            e.target.value
-                          )
+                          handleIncidentFieldChange("follow_up", e.target.value)
                         }
                         fullWidth
                         size="small"
@@ -2098,6 +1964,7 @@ export default function StudentProfile() {
                       />
                     </Stack>
                   </DialogContent>
+
                   <DialogActions>
                     <Button
                       onClick={handleCloseIncidentDialog}
@@ -2118,23 +1985,25 @@ export default function StudentProfile() {
             </Accordion>
           </Paper>
         </Stack>
-      </Box>
 
-      {/* FOOTER */}
-      <Box
-        sx={{
-          py: 2.5,
-          textAlign: "center",
-          opacity: 0.7,
-          borderTop: (theme) => `1px solid ${theme.palette.divider}`,
-          backgroundColor: "background.paper",
-        }}
-      >
-        <Typography variant="caption">
-          © 2025 South Pacific Software Solutions Nigeria Limited. All rights
-          reserved.
-        </Typography>
+        {/* FOOTER */}
+        <Box
+          sx={{
+            mt: 4,
+            py: 2.5,
+            textAlign: "center",
+            opacity: 0.7,
+            borderTop: (theme) => `1px solid ${theme.palette.divider}`,
+            backgroundColor: "background.paper",
+            borderRadius: 2,
+          }}
+        >
+          <Typography variant="caption">
+            © 2025 South Pacific Software Solutions Nigeria Limited. All rights
+            reserved.
+          </Typography>
+        </Box>
       </Box>
-    </Box>
+    </PageShell>
   );
 }

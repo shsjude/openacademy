@@ -43,25 +43,21 @@ import ArrowForwardIosIcon from "@mui/icons-material/ArrowForwardIos";
 import AssignmentIcon from "@mui/icons-material/Assignment";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 
+// ✅ real gradebook view (your file)
+import { GradebookView as GradebookTermView } from "./GradebookTermView";
+
 /* =========================
    SAFE DATE HELPERS (NO AUTO-LOOPING)
-   - Fixes date input edge cases:
-     * if parent passes Date object => convert
-     * if parent passes number timestamp => convert
-     * if parent passes ISO w/ time => keep yyyy-mm-dd
-     * ignore transient/invalid values (prevents random reselect/jumps)
    ========================= */
 
 function normalizeISODate(value) {
   if (value === null || value === undefined) return "";
 
-  // Accept Date objects
   if (value instanceof Date) {
     if (isNaN(value.getTime())) return "";
     return value.toISOString().slice(0, 10);
   }
 
-  // Accept numeric timestamps
   if (typeof value === "number") {
     const d = new Date(value);
     if (isNaN(d.getTime())) return "";
@@ -71,13 +67,10 @@ function normalizeISODate(value) {
   const s = String(value).trim();
   if (!s) return "";
 
-  // If backend/parent passes timestamp, keep only yyyy-mm-dd
   const head = s.length >= 10 ? s.slice(0, 10) : s;
 
-  // Must be YYYY-MM-DD
   if (!/^\d{4}-\d{2}-\d{2}$/.test(head)) return "";
 
-  // Validate as real calendar date WITHOUT timezone shifting
   const [yy, mm, dd] = head.split("-").map((x) => parseInt(x, 10));
   if (!Number.isFinite(yy) || !Number.isFinite(mm) || !Number.isFinite(dd))
     return "";
@@ -228,7 +221,7 @@ function WeeklyTimetableTable({ items, blockTimes, onSlotClick }) {
         overflow: "hidden",
         backgroundColor: "background.paper",
         mt: 1,
-        minWidth: 900, // keeps columns readable; TableContainer handles scroll on small screens
+        minWidth: 900,
       }}
     >
       <TableHead>
@@ -385,12 +378,6 @@ function WeeklyTimetableTable({ items, blockTimes, onSlotClick }) {
   );
 }
 
-/**
- * Mobile-first timetable:
- * - Day selector (Mon..Fri)
- * - For selected day: list Period cards (P1..P8) with slots inside
- * - Uses SAME grid mapping as desktop table (no logic change)
- */
 function MobileTimetableView({ items, blockTimes, onSlotClick }) {
   const timetableByDayBlock = React.useMemo(
     () => buildTeacherTimetableGrid(items, blockTimes),
@@ -398,7 +385,6 @@ function MobileTimetableView({ items, blockTimes, onSlotClick }) {
   );
 
   const [selectedDay, setSelectedDay] = React.useState(() => {
-    // pick today if Mon..Fri, else Monday
     const jsDay = new Date().getDay(); // 0 Sun..6 Sat
     if (jsDay >= 1 && jsDay <= 5) return jsDay;
     return 1;
@@ -408,7 +394,6 @@ function MobileTimetableView({ items, blockTimes, onSlotClick }) {
     return DAYS_OF_WEEK.find((d) => d.value === selectedDay) || DAYS_OF_WEEK[0];
   }, [selectedDay]);
 
-  // ✅ Stable: compute dayBlocks + totalSlots in a single memo (no `|| {}` used in deps)
   const { dayBlocks, totalSlotsInDay } = React.useMemo(() => {
     const blocksForDay =
       (timetableByDayBlock &&
@@ -628,16 +613,11 @@ export function ClassAttendancePanel({
     setRows(attendance || []);
   }, [attendance]);
 
-  // ✅ Always keep date input stable and valid YYYY-MM-DD (no random jumps)
   const safeDate = React.useMemo(() => normalizeISODate(date), [date]);
 
   const handleDateChange = (event) => {
-    // IMPORTANT:
-    // - Do NOT "adjust" date.
-    // - Do NOT auto-loop.
-    // - Only forward a valid YYYY-MM-DD (ignore transient/invalid values).
     const next = normalizeISODate(event.target.value);
-    if (!next) return; // ignore empty/invalid intermediate states
+    if (!next) return;
     if (onChangeDate) onChangeDate(next);
   };
 
@@ -988,9 +968,6 @@ export function ClassAttendancePanel({
 
 /* =========================
    TASK NORMALIZATION (DB-FIRST)
-   - NO PLACEHOLDERS
-   - matches your backend:
-     task_id, unit_id, section_id, title, type, due_at, weight, ...
    ========================= */
 
 function pick(obj, keys, fallback = undefined) {
@@ -1001,31 +978,25 @@ function pick(obj, keys, fallback = undefined) {
 }
 
 function taskColorFromType(type) {
-  const t = String(type || "")
-    .toUpperCase()
-    .trim();
-  if (t === "SUMMATIVE") return "#7c3aed"; // purple
-  if (t === "FORMATIVE") return "#2563eb"; // blue
-  return "#94a3b8"; // slate
+  const t = String(type || "").toUpperCase().trim();
+  if (t === "SUMMATIVE") return "#7c3aed";
+  if (t === "FORMATIVE") return "#2563eb";
+  return "#94a3b8";
 }
 
 function normalizeTask(t) {
   if (!t || typeof t !== "object") return null;
 
-  // DB ids
   const id = pick(t, ["task_id", "taskId", "id"]);
   const sectionId = pick(t, ["section_id", "sectionId"]);
   const unitId = pick(t, ["unit_id", "unitId"]);
 
-  // DB title/type/due
   const title = pick(t, ["title", "task_title", "name"], "");
   const type = pick(t, ["type", "task_type"], "");
 
-  // Your DB uses due_at (timestamp)
   const dueRaw = pick(t, ["due_at", "dueAt", "due_date", "dueDate", "date"]);
   const dueISO = dueRaw ? String(dueRaw).slice(0, 10) : "";
 
-  // If you ever add a color column later, we'll respect it
   const color = pick(t, ["color", "task_color"], taskColorFromType(type));
 
   return {
@@ -1034,9 +1005,7 @@ function normalizeTask(t) {
     _section_id: sectionId != null ? String(sectionId) : "",
     _unit_id: unitId != null ? String(unitId) : "",
     _title: String(title || "").trim() || "Untitled task",
-    _type: String(type || "")
-      .toUpperCase()
-      .trim(),
+    _type: String(type || "").toUpperCase().trim(),
     _due: dueISO,
     _color: String(color || taskColorFromType(type)),
   };
@@ -1054,11 +1023,10 @@ function startOfDayMs(d) {
   return new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
 }
 
-// Sunday-start week to match your calendar header (Sun..Sat)
 function startOfWeekSunday(dateLike) {
   const d = dateLike instanceof Date ? new Date(dateLike) : new Date(dateLike);
   if (isNaN(d.getTime())) return new Date();
-  const day = d.getDay(); // 0=Sun
+  const day = d.getDay();
   const start = new Date(d.getFullYear(), d.getMonth(), d.getDate());
   start.setDate(start.getDate() - day);
   start.setHours(0, 0, 0, 0);
@@ -1109,8 +1077,8 @@ export function DashboardGrid({
   loadingEvents,
   tasks,
   upcomingCount,
-  onTaskView, // ✅ optional handler (no placeholders)
-  onEventClick, // ✅ handles calendar event clicks (TASK => view, SCHOOL => dialog)
+  onTaskView,
+  onEventClick,
 }) {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
@@ -1119,7 +1087,6 @@ export function DashboardGrid({
     return (Array.isArray(tasks) ? tasks : []).map(normalizeTask).filter(Boolean);
   }, [tasks]);
 
-  // ✅ deadline day set (ISO yyyy-mm-dd) so calendar can highlight entire cell
   const dueDaySet = React.useMemo(() => {
     const s = new Set();
     normalizedTasks.forEach((t) => {
@@ -1128,16 +1095,12 @@ export function DashboardGrid({
     return s;
   }, [normalizedTasks]);
 
-  // =========================
-  // ✅ Calendar filter: Month (default) / Week
-  // =========================
-  const [calendarMode, setCalendarMode] = React.useState("month"); // "month" | "week"
+  const [calendarMode, setCalendarMode] = React.useState("month");
   const [weekAnchor, setWeekAnchor] = React.useState(() =>
     startOfWeekSunday(today || new Date())
   );
 
   React.useEffect(() => {
-    // if "today" changes (rare), keep week anchored around today
     setWeekAnchor(startOfWeekSunday(today || new Date()));
   }, [today]);
 
@@ -1152,9 +1115,6 @@ export function DashboardGrid({
     return fmtRangeLabel(start, end);
   }, [weekAnchor]);
 
-  // =========================
-  // ✅ Upcoming + Recently Passed (last 14 days)
-  // =========================
   const now = new Date();
   const today0 = startOfDayMs(now);
   const fourteenDaysMs = 14 * 24 * 60 * 60 * 1000;
@@ -1167,19 +1127,16 @@ export function DashboardGrid({
     for (const t of normalizedTasks) {
       const dueMs = t?._due ? safeDateMs(t._due) : Number.POSITIVE_INFINITY;
 
-      // No due date -> keep in Upcoming (at bottom)
       if (dueMs === Number.POSITIVE_INFINITY) {
         upcoming.push(t);
         continue;
       }
 
-      // Upcoming: due today or later
       if (dueMs >= today0) {
         upcoming.push(t);
         continue;
       }
 
-      // Recently past: within last 14 days
       if (dueMs < today0 && dueMs >= pastCutoff) {
         recentlyPast.push(t);
       }
@@ -1235,8 +1192,8 @@ export function DashboardGrid({
       >
         <Box
           sx={{
-            width: 40,
-            height: 40,
+            width: 42,
+            height: 42,
             borderRadius: 2,
             display: "grid",
             placeItems: "center",
@@ -1275,7 +1232,7 @@ export function DashboardGrid({
           >
             <Typography
               sx={{
-                fontWeight: 850,
+                fontWeight: 900,
                 fontSize: 14,
                 letterSpacing: "-0.01em",
               }}
@@ -1285,11 +1242,16 @@ export function DashboardGrid({
             </Typography>
           </Button>
 
-          <Stack direction="row" spacing={0.9} alignItems="center" sx={{ mt: 0.35 }}>
+          <Stack
+            direction="row"
+            spacing={0.9}
+            alignItems="center"
+            sx={{ mt: 0.35, flexWrap: "wrap", rowGap: 0.6 }}
+          >
             <Chip
               size="small"
               icon={<AccessTimeIcon sx={{ fontSize: 16 }} />}
-              label={isPast ? `Due ${dueLabel}` : `Due ${dueLabel}`}
+              label={`Due ${dueLabel}`}
               sx={{
                 height: 24,
                 borderRadius: 999,
@@ -1309,7 +1271,7 @@ export function DashboardGrid({
                 bgcolor: `${task._color}12`,
                 borderColor: `${task._color}33`,
                 color: task._color,
-                fontWeight: 700,
+                fontWeight: 800,
               }}
               variant="outlined"
             />
@@ -1353,7 +1315,6 @@ export function DashboardGrid({
     );
   };
 
-  // Build calendar cells based on mode
   const renderMonthGrid = () => {
     return (
       <Box
@@ -1363,12 +1324,7 @@ export function DashboardGrid({
           gridTemplateColumns: "repeat(7, 1fr)",
           borderRadius: 2,
           overflow: "hidden",
-          ...(isMobile
-            ? {
-                // make month grid usable on phones without horizontal scroll
-                "& > div": { minWidth: 0 },
-              }
-            : {}),
+          width: "100%",
         }}
       >
         {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((dayName) => (
@@ -1379,7 +1335,7 @@ export function DashboardGrid({
               py: 1,
               borderRight: "1px solid #e5e7eb",
               borderBottom: "1px solid #e5e7eb",
-              fontWeight: 600,
+              fontWeight: 700,
               textAlign: "center",
               fontSize: 13,
             }}
@@ -1402,21 +1358,16 @@ export function DashboardGrid({
           const hasTaskEvent = todaysEvents.some(
             (evt) => evt?.kind === "TASK" || !!evt?.task
           );
-
           const hasDeadline = day ? dueDaySet.has(dateISO) || hasTaskEvent : false;
 
           return (
             <Box
               key={index}
               sx={{
-                minHeight: isMobile ? 72 : 80,
-                p: isMobile ? 0.75 : 1,
+                minHeight: isMobile ? 92 : 118,
+                p: isMobile ? 0.9 : 1.15,
                 textAlign: "left",
-                background: day
-                  ? hasDeadline
-                    ? "#fee2e2"
-                    : "#ffffff"
-                  : "#f9fafb",
+                background: day ? (hasDeadline ? "#fee2e2" : "#ffffff") : "#f9fafb",
                 borderRight: "1px solid #e5e7eb",
                 borderBottom: "1px solid #e5e7eb",
                 overflow: "hidden",
@@ -1425,8 +1376,8 @@ export function DashboardGrid({
               <Typography
                 sx={{
                   fontSize: "0.78rem",
-                  fontWeight: 600,
-                  mb: 0.5,
+                  fontWeight: 800,
+                  mb: 0.55,
                   color:
                     day &&
                     day === today.getDate() &&
@@ -1472,11 +1423,11 @@ export function DashboardGrid({
                         : evt.audience_type === "ALL_SCHOOL"
                         ? "#e3f2fd"
                         : "#ede7f6",
-                      fontSize: "0.7rem",
+                      fontSize: "0.72rem",
                       px: 1,
-                      py: 0.3,
+                      py: 0.45,
                       borderRadius: 999,
-                      mb: 0.4,
+                      mb: 0.5,
                       whiteSpace: "nowrap",
                       overflow: "hidden",
                       textOverflow: "ellipsis",
@@ -1513,6 +1464,7 @@ export function DashboardGrid({
           gridTemplateColumns: "repeat(7, 1fr)",
           borderRadius: 2,
           overflow: "hidden",
+          width: "100%",
         }}
       >
         {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((dayName) => (
@@ -1523,7 +1475,7 @@ export function DashboardGrid({
               py: 1,
               borderRight: "1px solid #e5e7eb",
               borderBottom: "1px solid #e5e7eb",
-              fontWeight: 600,
+              fontWeight: 700,
               textAlign: "center",
               fontSize: 13,
             }}
@@ -1544,7 +1496,6 @@ export function DashboardGrid({
           const hasTaskEvent = todaysEvents.some(
             (evt) => evt?.kind === "TASK" || !!evt?.task
           );
-
           const hasDeadline = dueDaySet.has(dateISO) || hasTaskEvent;
 
           const isToday =
@@ -1556,8 +1507,8 @@ export function DashboardGrid({
             <Box
               key={`${dateKey}_${idx}`}
               sx={{
-                minHeight: isMobile ? 84 : 92,
-                p: isMobile ? 0.75 : 1,
+                minHeight: isMobile ? 106 : 128,
+                p: isMobile ? 0.9 : 1.15,
                 textAlign: "left",
                 background: hasDeadline ? "#fee2e2" : "#ffffff",
                 borderRight: "1px solid #e5e7eb",
@@ -1568,8 +1519,8 @@ export function DashboardGrid({
               <Typography
                 sx={{
                   fontSize: "0.78rem",
-                  fontWeight: 700,
-                  mb: 0.5,
+                  fontWeight: 900,
+                  mb: 0.6,
                   color: isToday ? "primary.main" : "inherit",
                 }}
               >
@@ -1579,7 +1530,7 @@ export function DashboardGrid({
                   sx={{
                     ml: 0.75,
                     fontSize: "0.72rem",
-                    fontWeight: 600,
+                    fontWeight: 700,
                     opacity: 0.7,
                   }}
                 >
@@ -1620,11 +1571,11 @@ export function DashboardGrid({
                         : evt.audience_type === "ALL_SCHOOL"
                         ? "#e3f2fd"
                         : "#ede7f6",
-                      fontSize: "0.7rem",
+                      fontSize: "0.72rem",
                       px: 1,
-                      py: 0.3,
+                      py: 0.45,
                       borderRadius: 999,
-                      mb: 0.4,
+                      mb: 0.5,
                       whiteSpace: "nowrap",
                       overflow: "hidden",
                       textOverflow: "ellipsis",
@@ -1656,18 +1607,22 @@ export function DashboardGrid({
     <Box
       sx={{
         display: "grid",
-        gridTemplateColumns: { xs: "1fr", md: "3fr 2fr" },
-        gap: 3,
+        gridTemplateColumns: {
+          xs: "1fr",
+          md: "minmax(0, 2.2fr) minmax(0, 1.3fr)",
+          xl: "minmax(0, 2.4fr) minmax(0, 1.2fr)",
+        },
+        gap: { xs: 2, md: 3 },
+        alignItems: "start",
       }}
     >
       <Paper
         elevation={3}
         sx={{
-          p: 2.5,
+          p: { xs: 2, md: 2.75 },
           borderRadius: 3,
           width: "100%",
-          maxWidth: 780,
-          mx: "auto",
+          minWidth: 0,
           backgroundColor: "#ffffff",
           border: "1px solid rgba(226, 232, 240, 0.9)",
         }}
@@ -1680,13 +1635,15 @@ export function DashboardGrid({
           spacing={1.5}
         >
           <Box>
-            <Typography variant="h6" sx={{ fontWeight: 700 }}>
+            <Typography variant="h6" sx={{ fontWeight: 800 }}>
               {calendarMode === "month"
                 ? `${today.toLocaleString("default", { month: "long" })} ${year}`
                 : `Week • ${weekLabel}`}
             </Typography>
             <Typography variant="body2" sx={{ color: "text.secondary" }}>
-              {loadingEvents ? "Loading events..." : "School events + task deadlines"}
+              {loadingEvents
+                ? "Loading events..."
+                : "School events + task deadlines"}
             </Typography>
           </Box>
 
@@ -1768,10 +1725,11 @@ export function DashboardGrid({
       <Paper
         elevation={3}
         sx={{
-          p: 2.5,
+          p: { xs: 2, md: 2.75 },
           borderRadius: 3,
           backgroundColor: "#ffffff",
           border: "1px solid rgba(226,232,240,0.9)",
+          minWidth: 0,
         }}
       >
         <Stack
@@ -1782,7 +1740,7 @@ export function DashboardGrid({
         >
           <Stack direction="row" spacing={1} alignItems="center">
             <AssignmentIcon sx={{ fontSize: 20, opacity: 0.85 }} />
-            <Typography variant="h6" sx={{ fontWeight: 800 }}>
+            <Typography variant="h6" sx={{ fontWeight: 900 }}>
               Upcoming Tasks
             </Typography>
           </Stack>
@@ -1816,7 +1774,6 @@ export function DashboardGrid({
           </Stack>
         )}
 
-        {/* ✅ Recently past (last 14 days) */}
         <Divider sx={{ my: 2 }} />
 
         <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
@@ -1990,14 +1947,10 @@ export function ClassesView({
     } catch (_) {}
   }, [activeTab, selectedSection?.section_id]);
 
-  // ✅ NO PLACEHOLDERS: render only what DB returns via parent fetch
   const normalizedTasks = React.useMemo(() => {
-    return (Array.isArray(tasks) ? tasks : [])
-      .map(normalizeTask)
-      .filter(Boolean);
+    return (Array.isArray(tasks) ? tasks : []).map(normalizeTask).filter(Boolean);
   }, [tasks]);
 
-  // ✅ helper: calculate "today" start once for filters (fixes past deadlines showing as upcoming)
   const today0 = React.useMemo(() => startOfDayMs(new Date()), []);
 
   if (!selectedClassId || !selectedSection) {
@@ -2106,7 +2059,6 @@ export function ClassesView({
     }
   };
 
-  // --------- tiny helper just for UI in overview lists ----------
   const renderTaskCard = (task, variant = "upcoming") => {
     const isPast = variant === "past";
     const dueLabel = task?._due ? formatDuePretty(task._due) : "No due date";
@@ -2152,7 +2104,6 @@ export function ClassesView({
         </Box>
 
         <Box sx={{ minWidth: 0, flex: 1 }}>
-          {/* ✅ title is clickable (no "View" required) */}
           <Button
             variant="text"
             onClick={open}
@@ -2165,7 +2116,10 @@ export function ClassesView({
               alignItems: "flex-start",
               lineHeight: 1.15,
               color: "text.primary",
-              "&:hover": { backgroundColor: "transparent", textDecoration: "underline" },
+              "&:hover": {
+                backgroundColor: "transparent",
+                textDecoration: "underline",
+              },
             }}
           >
             <Typography
@@ -2291,9 +2245,7 @@ export function ClassesView({
               {selectedSection.year_level
                 ? `Year ${selectedSection.year_level}`
                 : "Year level N/A"}
-              {selectedSection.section_code
-                ? ` • ${selectedSection.section_code}`
-                : ""}
+              {selectedSection.section_code ? ` • ${selectedSection.section_code}` : ""}
               {selectedSection.academic_year
                 ? ` • ${selectedSection.academic_year}`
                 : ""}
@@ -2341,9 +2293,7 @@ export function ClassesView({
               <Typography sx={{ fontWeight: 600, fontSize: 14 }}>
                 Class Overview
               </Typography>
-              <Typography
-                sx={{ fontSize: 12, color: "text.secondary", mt: 0.5 }}
-              >
+              <Typography sx={{ fontSize: 12, color: "text.secondary", mt: 0.5 }}>
                 Quick highlights and upcoming tasks.
               </Typography>
             </Box>
@@ -2384,9 +2334,7 @@ export function ClassesView({
               <Typography sx={{ fontWeight: 600, fontSize: 14 }}>
                 Unit Planning
               </Typography>
-              <Typography
-                sx={{ fontSize: 12, color: "text.secondary", mt: 0.5 }}
-              >
+              <Typography sx={{ fontSize: 12, color: "text.secondary", mt: 0.5 }}>
                 Create and manage unit plans.
               </Typography>
             </Box>
@@ -2424,15 +2372,14 @@ export function ClassesView({
               <Typography sx={{ fontWeight: 600, fontSize: 14 }}>
                 Mark Attendance
               </Typography>
-              <Typography
-                sx={{ fontSize: 12, color: "text.secondary", mt: 0.5 }}
-              >
+              <Typography sx={{ fontSize: 12, color: "text.secondary", mt: 0.5 }}>
                 Open the attendance page.
               </Typography>
             </Box>
           </Stack>
         </Paper>
 
+        {/* ✅ FIXED: Gradebook now works inside this page */}
         <Paper
           elevation={0}
           sx={{
@@ -2440,10 +2387,13 @@ export function ClassesView({
             borderRadius: 2,
             border: (theme) => `1px solid ${theme.palette.divider}`,
             cursor: "pointer",
-            bgcolor: "background.paper",
+            bgcolor: activeTab === "gradebook" ? "grey.50" : "background.paper",
             "&:hover": { boxShadow: 2 },
           }}
-          onClick={() => onGoToGradebook && onGoToGradebook()}
+          onClick={() => {
+            setActiveTab("gradebook");
+            if (onGoToGradebook) onGoToGradebook();
+          }}
         >
           <Stack direction="row" spacing={1.5} alignItems="flex-start">
             <Box
@@ -2464,10 +2414,8 @@ export function ClassesView({
               <Typography sx={{ fontWeight: 600, fontSize: 14 }}>
                 Gradebook
               </Typography>
-              <Typography
-                sx={{ fontSize: 12, color: "text.secondary", mt: 0.5 }}
-              >
-                Coming next (tasks & grades).
+              <Typography sx={{ fontSize: 12, color: "text.secondary", mt: 0.5 }}>
+                Open gradebook for this class.
               </Typography>
             </Box>
           </Stack>
@@ -2485,9 +2433,7 @@ export function ClassesView({
               bgcolor: "grey.50",
             }}
           >
-            <Typography sx={{ fontWeight: 800, mb: 0.5 }}>
-              Quick actions
-            </Typography>
+            <Typography sx={{ fontWeight: 800, mb: 0.5 }}>Quick actions</Typography>
             <Typography variant="body2" sx={{ color: "text.secondary" }}>
               Use the cards above to jump to Units, Attendance, and Gradebook.
             </Typography>
@@ -2586,9 +2532,7 @@ export function ClassesView({
 
             <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.25 }}>
               <HistoryIcon sx={{ fontSize: 18, opacity: 0.85 }} />
-              <Typography sx={{ fontWeight: 900, fontSize: 13 }}>
-                Past Tasks
-              </Typography>
+              <Typography sx={{ fontWeight: 900, fontSize: 13 }}>Past Tasks</Typography>
 
               {(() => {
                 const classTasks = normalizedTasks.filter((t) => {
@@ -2644,7 +2588,9 @@ export function ClassesView({
 
               return (
                 <Stack spacing={1.1}>
-                  {sortedPast.slice(0, 12).map((task) => renderTaskCard(task, "past"))}
+                  {sortedPast.slice(0, 12).map((task) =>
+                    renderTaskCard(task, "past")
+                  )}
                 </Stack>
               );
             })()}
@@ -2662,16 +2608,10 @@ export function ClassesView({
             sx={{ mb: 1.5 }}
           >
             <Box>
-              <Typography
-                variant="subtitle2"
-                sx={{ fontWeight: 700, fontSize: 13 }}
-              >
+              <Typography variant="subtitle2" sx={{ fontWeight: 700, fontSize: 13 }}>
                 Unit Planning
               </Typography>
-              <Typography
-                variant="body2"
-                sx={{ color: "text.secondary", fontSize: 13 }}
-              >
+              <Typography variant="body2" sx={{ color: "text.secondary", fontSize: 13 }}>
                 Create unit plans tied to SUPERADMIN standards/strands.
               </Typography>
             </Box>
@@ -2679,7 +2619,11 @@ export function ClassesView({
             <Button
               variant="contained"
               startIcon={<AddIcon />}
-              sx={{ borderRadius: 999, textTransform: "none", width: { xs: "100%", sm: "auto" } }}
+              sx={{
+                borderRadius: 999,
+                textTransform: "none",
+                width: { xs: "100%", sm: "auto" },
+              }}
               onClick={goCreatePlan}
             >
               Create Unit Plan
@@ -2708,10 +2652,7 @@ export function ClassesView({
           )}
 
           {!unitsLoading && !unitsError && (!units || units.length === 0) && (
-            <Typography
-              variant="body2"
-              sx={{ color: "text.secondary", fontSize: 13 }}
-            >
+            <Typography variant="body2" sx={{ color: "text.secondary", fontSize: 13 }}>
               No unit plans created yet. Click <strong>Create Unit Plan</strong>.
             </Typography>
           )}
@@ -2734,12 +2675,8 @@ export function ClassesView({
                     <TableCell sx={{ fontWeight: 700, fontSize: 13 }}>
                       Academic Year
                     </TableCell>
-                    <TableCell sx={{ fontWeight: 700, fontSize: 13 }}>
-                      Term
-                    </TableCell>
-                    <TableCell sx={{ fontWeight: 700, fontSize: 13 }}>
-                      Dates
-                    </TableCell>
+                    <TableCell sx={{ fontWeight: 700, fontSize: 13 }}>Term</TableCell>
+                    <TableCell sx={{ fontWeight: 700, fontSize: 13 }}>Dates</TableCell>
                     <TableCell sx={{ fontWeight: 700, fontSize: 13, width: 260 }}>
                       Actions
                     </TableCell>
@@ -2814,6 +2751,18 @@ export function ClassesView({
           ) : null}
         </Box>
       )}
+
+      {/* ✅ NEW TAB CONTENT */}
+      {activeTab === "gradebook" && (
+        <Box sx={{ mt: 1 }}>
+          <GradebookTermView
+            selectedClassId={selectedClassId}
+            classDetail={classDetail}
+            loadingDetail={loadingDetail}
+            detailError={detailError}
+          />
+        </Box>
+      )}
     </Paper>
   );
 }
@@ -2857,10 +2806,7 @@ export function TimetableView({
           <Typography variant="h6" sx={{ fontWeight: 600 }}>
             My Timetable
           </Typography>
-          <Typography
-            variant="body2"
-            sx={{ color: "text.secondary", fontSize: 13 }}
-          >
+          <Typography variant="body2" sx={{ color: "text.secondary", fontSize: 13 }}>
             {academicYear ? `Academic year ${academicYear}` : "Academic year"}
             {termNumber ? ` • Term ${termNumber}` : ""}
           </Typography>
@@ -2964,12 +2910,7 @@ export function AttendanceView({
       {!selectedClassId || !selectedSection ? (
         <>
           {loadingDetail ? (
-            <Stack
-              direction="row"
-              spacing={1}
-              alignItems="center"
-              sx={{ py: 3 }}
-            >
+            <Stack direction="row" spacing={1} alignItems="center" sx={{ py: 3 }}>
               <CircularProgress size={22} />
               <Typography variant="body2">Loading class details…</Typography>
             </Stack>
@@ -2982,8 +2923,7 @@ export function AttendanceView({
               variant="body2"
               sx={{ color: "text.secondary", fontSize: 13 }}
             >
-              Select a class from the sidebar, then choose{" "}
-              <strong>Attendance</strong>.
+              Select a class from the sidebar, then choose <strong>Attendance</strong>.
             </Typography>
           )}
         </>
@@ -3019,16 +2959,11 @@ export function AttendanceView({
                     ? `${selectedSection.subject_name} (${selectedSection.class_name})`
                     : selectedSection.class_name}
                 </Typography>
-                <Typography
-                  variant="body2"
-                  sx={{ color: "text.secondary", fontSize: 13 }}
-                >
+                <Typography variant="body2" sx={{ color: "text.secondary", fontSize: 13 }}>
                   {selectedSection.year_level
                     ? `Year ${selectedSection.year_level}`
                     : "Year level N/A"}
-                  {selectedSection.section_code
-                    ? ` • ${selectedSection.section_code}`
-                    : ""}
+                  {selectedSection.section_code ? ` • ${selectedSection.section_code}` : ""}
                   {selectedSection.academic_year
                     ? ` • ${selectedSection.academic_year}`
                     : ""}
@@ -3036,11 +2971,7 @@ export function AttendanceView({
               </Box>
             </Stack>
 
-            <Chip
-              label={`Date: ${safeDate || ""}`}
-              size="small"
-              sx={{ borderRadius: 999, fontSize: 11 }}
-            />
+            <Chip label={`Date: ${safeDate || ""}`} size="small" sx={{ borderRadius: 999, fontSize: 11 }} />
           </Stack>
 
           <ClassAttendancePanel
@@ -3060,98 +2991,9 @@ export function AttendanceView({
 }
 
 /* =========================
-   GRADEBOOK PLACEHOLDER
+   ✅ REAL GRADEBOOK VIEW (EXPORT COMPAT)
    ========================= */
 
-export function GradebookView({
-  selectedClassId,
-  classDetail,
-  loadingDetail,
-  detailError,
-}) {
-  const selectedSection = classDetail?.section || null;
-
-  return (
-    <Paper
-      elevation={3}
-      sx={{
-        p: 3,
-        borderRadius: 3,
-        backgroundColor: "#ffffff",
-        border: "1px solid rgba(226,232,240,0.9)",
-      }}
-    >
-      {!selectedClassId || !selectedSection ? (
-        <>
-          {loadingDetail ? (
-            <Stack
-              direction="row"
-              spacing={1}
-              alignItems="center"
-              sx={{ py: 3 }}
-            >
-              <CircularProgress size={22} />
-              <Typography variant="body2">Loading class details…</Typography>
-            </Stack>
-          ) : detailError ? (
-            <Typography color="error" variant="body2">
-              {detailError}
-            </Typography>
-          ) : (
-            <Typography
-              variant="body2"
-              sx={{ color: "text.secondary", fontSize: 13 }}
-            >
-              Select a class, then open <strong>Gradebook</strong>.
-            </Typography>
-          )}
-        </>
-      ) : (
-        <>
-          <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 2 }}>
-            <Box
-              sx={{
-                width: 40,
-                height: 40,
-                borderRadius: 2,
-                bgcolor: "warning.light",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                color: "warning.contrastText",
-              }}
-            >
-              <GradeIcon />
-            </Box>
-            <Box>
-              <Typography variant="h6" sx={{ fontWeight: 700 }}>
-                Gradebook • {selectedSection.class_name}
-              </Typography>
-              <Typography
-                variant="body2"
-                sx={{ color: "text.secondary", fontSize: 13 }}
-              >
-                This will be wired after Tasks/Assessments are tied to
-                Standards/Strands + Grades.
-              </Typography>
-            </Box>
-          </Stack>
-
-          <Paper elevation={0} sx={{ p: 2, borderRadius: 2, bgcolor: "grey.50" }}>
-            <Typography sx={{ fontWeight: 700, mb: 0.5 }}>
-              Next wiring (when we build it)
-            </Typography>
-            <Typography variant="body2" sx={{ color: "text.secondary" }}>
-              - Create assessment tasks (Tasks table) per unit
-              <br />
-              - Link tasks to standards/strands (task_standards join table)
-              <br />
-              - Record grades (Grades table) per task per student
-              <br />- Display summary by student and by standard
-            </Typography>
-          </Paper>
-        </>
-      )}
-    </Paper>
-  );
+export function GradebookView(props) {
+  return <GradebookTermView {...props} />;
 }

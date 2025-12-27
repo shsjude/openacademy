@@ -1228,17 +1228,44 @@ export default function StudentDashboard() {
     return Array.from(map.values());
   }, [classTasks]);
 
-  const handleLogout = React.useCallback(async () => {
-    try {
-      console.log("[StudentDashboard] logout clicked");
-      localStorage.removeItem("app_user");
+const handleLogout = React.useCallback(async () => {
+  // keep these consistent with your working logout
+  const clientId = "20ona6d57d8e8u12bluk4thfhl";
+  const logoutUri = `${window.location.origin}/login`;
+  const cognitoDomain =
+    "https://af-south-1iz8novkik.auth.af-south-1.amazoncognito.com";
+
+  try {
+    console.log("[StudentDashboard] logout clicked");
+
+    // app-specific
+    localStorage.removeItem("app_user");
+
+    // OIDC: remove from oidc-client if available; otherwise clear storage keys
+    if (auth && typeof auth.removeUser === "function") {
       await auth.removeUser();
-    } catch (e) {
-      console.warn("[StudentDashboard] logout error", e);
-    } finally {
-      navigate("/login");
+    } else {
+      const prefix = "oidc.user:";
+      try {
+        Object.keys(sessionStorage).forEach((key) => {
+          if (key.startsWith(prefix)) sessionStorage.removeItem(key);
+        });
+        Object.keys(localStorage).forEach((key) => {
+          if (key.startsWith(prefix)) localStorage.removeItem(key);
+        });
+      } catch (e) {
+        console.warn("[StudentDashboard] Failed to clear OIDC storage", e);
+      }
     }
-  }, [auth, navigate]);
+  } catch (e) {
+    console.warn("[StudentDashboard] logout error", e);
+  } finally {
+    // IMPORTANT: full Cognito logout to kill hosted-ui session
+    window.location.href =
+      `${cognitoDomain}/logout?client_id=${clientId}` +
+      `&logout_uri=${encodeURIComponent(logoutUri)}`;
+  }
+}, [auth]);
 
   const goBackToDashboard = React.useCallback(() => {
     console.log("[StudentDashboard] goBackToDashboard");
@@ -1304,7 +1331,9 @@ export default function StudentDashboard() {
     <Box
       sx={{
         minHeight: "100vh",
+        width: "100%",
         bgcolor: (t) => t.palette.grey[50],
+        overflowX: "hidden", // ✅ prevent horizontal scroll on mobile
         "& .MuiTypography-root": { letterSpacing: "-0.01em" },
       }}
     >
@@ -1328,9 +1357,16 @@ export default function StudentDashboard() {
         sidebarMobileOpen={mobileOpen}
       />
 
+      {/* TopBar spacer */}
       <Toolbar />
 
-      <Box sx={{ display: "flex", minHeight: "calc(100vh - 64px)" }}>
+      <Box
+        sx={{
+          display: "flex",
+          width: "100%",
+          minHeight: "calc(100vh - 64px)",
+        }}
+      >
         <StudentSidebar
           activeView={activeView}
           onViewChange={(v) => {
@@ -1360,8 +1396,16 @@ export default function StudentDashboard() {
           onCloseMobile={() => setMobileOpen(false)}
         />
 
-        <Box sx={{ flex: 1, px: { xs: 2, md: 4 }, pt: { xs: 2, md: 3 }, pb: 4 }}>
-          <Box sx={{ maxWidth: 1320, mx: "auto" }}>
+        <Box
+          sx={{
+            flex: 1,
+            minWidth: 0, // ✅ important: allow content to shrink on mobile
+            px: { xs: 1.25, sm: 2, md: 4 }, // ✅ smaller padding on mobile
+            pt: { xs: 1.5, sm: 2, md: 3 },
+            pb: { xs: 2.5, md: 4 },
+          }}
+        >
+          <Box sx={{ maxWidth: 1320, mx: "auto", width: "100%" }}>
             {activeView === "class" && (selectedSection || selectedClassId) ? (
               <StudentClassWorkspace
                 key={`class-workspace-${
@@ -1411,7 +1455,7 @@ export default function StudentDashboard() {
                   justifyContent="space-between"
                   sx={{ mb: 2.75 }}
                 >
-                  <Box sx={{ minWidth: 0 }}>
+                  <Box sx={{ minWidth: 0, width: "100%" }}>
                     <Typography
                       variant="h4"
                       sx={{
@@ -1419,6 +1463,7 @@ export default function StudentDashboard() {
                         lineHeight: 1.1,
                         mb: 0.6,
                         letterSpacing: "-0.03em",
+                        fontSize: { xs: 28, sm: 34, md: 36 }, // ✅ scale down on phones
                       }}
                     >
                       Welcome, {fullName}
@@ -1446,7 +1491,7 @@ export default function StudentDashboard() {
                 <Paper
                   elevation={0}
                   sx={{
-                    p: 1.75,
+                    p: { xs: 1.25, sm: 1.75 }, // ✅ smaller on mobile
                     borderRadius: 3,
                     mb: 2.5,
                     border: "1px solid rgba(226,232,240,0.95)",
@@ -1459,7 +1504,13 @@ export default function StudentDashboard() {
                     alignItems={{ xs: "stretch", sm: "center" }}
                     sx={{ flexWrap: "wrap" }}
                   >
-                    <Stack direction="row" spacing={1} alignItems="center">
+                    {/* ✅ Month row becomes full width on phones */}
+                    <Stack
+                      direction={{ xs: "column", sm: "row" }}
+                      spacing={1}
+                      alignItems={{ xs: "stretch", sm: "center" }}
+                      sx={{ minWidth: 0 }}
+                    >
                       <Typography
                         variant="body2"
                         sx={{ fontWeight: 900, fontSize: 13 }}
@@ -1486,12 +1537,19 @@ export default function StudentDashboard() {
                           fontSize: 14,
                           fontWeight: 650,
                           outline: "none",
-                          minWidth: 190,
+                          minWidth: 0, // ✅ remove hard minWidth (prevents overflow)
+                          width: "100%", // ✅ full width on mobile
+                          maxWidth: 240, // ✅ keeps it tidy on larger screens
                         }}
                       />
                     </Stack>
 
-                    <Stack direction="row" spacing={1} alignItems="center">
+                    <Stack
+                      direction="row"
+                      spacing={1}
+                      alignItems="center"
+                      sx={{ flexWrap: "wrap" }}
+                    >
                       <Button
                         size="small"
                         variant="outlined"
@@ -1518,11 +1576,15 @@ export default function StudentDashboard() {
                       )}
                     </Stack>
 
-                    <Box sx={{ flex: 1 }} />
+                    <Box sx={{ flex: 1, display: { xs: "none", sm: "block" } }} />
 
                     <Typography
                       variant="caption"
-                      sx={{ color: "text.secondary" }}
+                      sx={{
+                        color: "text.secondary",
+                        display: { xs: "block", sm: "block" },
+                        mt: { xs: 0.25, sm: 0 },
+                      }}
                     >
                       Tip: Click tasks or school events in the calendar to open
                       details.
@@ -1572,8 +1634,9 @@ export default function StudentDashboard() {
                     sx={{
                       display: "grid",
                       gridTemplateColumns: { xs: "1fr", lg: "3fr 2fr" },
-                      gap: 3,
+                      gap: { xs: 2, md: 3 }, // ✅ slightly smaller gap on mobile
                       alignItems: "start",
+                      minWidth: 0,
                     }}
                   >
                     <StudentCalendarCard
@@ -1588,14 +1651,17 @@ export default function StudentDashboard() {
                       openSchoolEvent={openSchoolEvent}
                     />
 
-                    <Stack spacing={3}>
-                      <StudentTasksCard tasks={upcomingTasks} onOpenTask={openTask} />
+                    <Stack spacing={{ xs: 2, md: 3 }}>
+                      <StudentTasksCard
+                        tasks={upcomingTasks}
+                        onOpenTask={openTask}
+                      />
 
                       {/* ✅ Past Tasks (deadline passed) */}
                       <Paper
                         elevation={0}
                         sx={{
-                          p: 2.75,
+                          p: { xs: 2, sm: 2.75 },
                           borderRadius: 3,
                           backgroundColor: "#fff",
                           border: "1px solid rgba(226,232,240,0.92)",
@@ -1606,11 +1672,17 @@ export default function StudentDashboard() {
                           direction="row"
                           justifyContent="space-between"
                           alignItems="center"
-                          sx={{ mb: 1.25 }}
+                          sx={{ mb: 1.25, gap: 1 }}
                         >
                           <Typography
                             variant="h6"
-                            sx={{ fontWeight: 950, letterSpacing: "-0.02em" }}
+                            sx={{
+                              fontWeight: 950,
+                              letterSpacing: "-0.02em",
+                              fontSize: { xs: 16.5, sm: 18, md: 20 },
+                              minWidth: 0,
+                            }}
+                            noWrap
                           >
                             Past Tasks (overdue)
                           </Typography>
@@ -1626,6 +1698,7 @@ export default function StudentDashboard() {
                               fontSize: 11,
                               fontWeight: 900,
                               borderColor: "rgba(239,68,68,0.45)",
+                              flex: "0 0 auto",
                             }}
                           />
                         </Stack>
@@ -1651,9 +1724,12 @@ export default function StudentDashboard() {
                                   display: "flex",
                                   justifyContent: "space-between",
                                   alignItems: "center",
+                                  gap: 1,
                                   borderLeft: `5px solid rgba(239,68,68,0.9)`,
-                                  background: "linear-gradient(135deg,#ffffff,#fff7f7)",
+                                  background:
+                                    "linear-gradient(135deg,#ffffff,#fff7f7)",
                                   boxShadow: "0 10px 25px rgba(15,23,42,0.06)",
+                                  minWidth: 0,
                                 }}
                               >
                                 <Box sx={{ minWidth: 0 }}>
@@ -1664,7 +1740,10 @@ export default function StudentDashboard() {
                                     {t._title}
                                   </Typography>
                                   <Typography
-                                    sx={{ fontSize: 12.5, color: "text.secondary" }}
+                                    sx={{
+                                      fontSize: 12.5,
+                                      color: "text.secondary",
+                                    }}
                                     noWrap
                                   >
                                     {t._type ? `${t._type} • ` : ""}Due:{" "}
@@ -1681,6 +1760,7 @@ export default function StudentDashboard() {
                                     fontSize: 12.5,
                                     fontWeight: 950,
                                     borderRadius: 999,
+                                    flex: "0 0 auto",
                                   }}
                                 >
                                   View
@@ -1716,6 +1796,7 @@ export default function StudentDashboard() {
               borderTop: (theme) => `1px solid ${theme.palette.divider}`,
               mt: 4,
               backgroundColor: "transparent",
+              px: { xs: 1, sm: 0 },
             }}
           >
             © 2025 South Pacific Software Solutions Nigeria Limited.

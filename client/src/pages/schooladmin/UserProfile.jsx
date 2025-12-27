@@ -1,15 +1,16 @@
 // src/pages/schooladmin/UserProfile.jsx
-import React, { useEffect, useState, useMemo } from "react";
-import { useAuth } from "react-oidc-context";
+import React, { useEffect, useState, useMemo, useRef } from "react";
+import {
+  useAuth } from "react-oidc-context";
 import {
   useNavigate,
   useParams,
   useLocation,
   useSearchParams,
-} from "react-router-dom";
+  } from "react-router-dom";
 import {
-  AppBar,
   Toolbar,
+  useMediaQuery,
   Box,
   Typography,
   Stack,
@@ -37,11 +38,10 @@ import {
   Dialog,
   DialogTitle,
   DialogContent,
-  DialogActions,
+  DialogActions
 } from "@mui/material";
+import { useTheme } from "@mui/material/styles";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
-import SchoolIcon from "@mui/icons-material/School";
-import WorkspacePremiumIcon from "@mui/icons-material/WorkspacePremium";
 import LocalHospitalIcon from "@mui/icons-material/LocalHospital";
 import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
@@ -57,6 +57,8 @@ import {
   Legend,
   ResponsiveContainer,
 } from "recharts";
+import SchoolAdminSidebar from "../../components/SchoolAdminSidebar";
+import SchoolAdminTopBar from "../../components/SchoolAdminTopBar";
 
 const API_BASE = process.env.REACT_APP_API_URL || "http://localhost:3001";
 
@@ -295,6 +297,12 @@ export default function SchoolAdminUserProfile() {
   const [searchParams] = useSearchParams();
   const { userId } = useParams();
 
+  const theme = useTheme();
+  const isMdUp = useMediaQuery(theme.breakpoints.up("md"));
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const fileInputRef = useRef(null);
+  const uploadingAvatar = false;
+
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -413,6 +421,15 @@ export default function SchoolAdminUserProfile() {
     navigate(qs ? `/schooladmin/users?${qs}` : "/schooladmin/users");
   };
 
+  const handleOpenMobileNav = () => setMobileOpen(true);
+  const handleCloseMobileNav = () => setMobileOpen(false);
+  const handleAvatarClick = () => {
+    // Intentionally no-op here to avoid behavior changes.
+  };
+  const handleAvatarSelected = () => {
+    // Intentionally no-op.
+  };
+
   if (loading) {
     return (
       <Box
@@ -437,77 +454,20 @@ export default function SchoolAdminUserProfile() {
   if (error || !profile) {
     return (
       <>
-        <AppBar position="static" color="primary" elevation={3}>
-          <Toolbar>
-            <Stack
-              direction="row"
-              spacing={1.5}
-              alignItems="center"
-              sx={{ flexGrow: 1 }}
-            >
-              <Avatar
-                sx={{
-                  width: 36,
-                  height: 36,
-                  bgcolor: "common.white",
-                  color: "primary.main",
-                }}
-              >
-                <SchoolIcon />
-              </Avatar>
-              <Box>
-                <Typography variant="h6" sx={{ lineHeight: 1.2 }}>
-                  SkoolHarbor
-                </Typography>
-                <Typography variant="caption" sx={{ opacity: 0.85 }}>
-                  School: {school} • User Profile
-                </Typography>
-              </Box>
-            </Stack>
+        <SchoolAdminTopBar
+          isMdUp={isMdUp}
+          onOpenMobileNav={handleOpenMobileNav}
+          fullName={fullName}
+          school={school}
+          avatarUrl={avatarUrl}
+          uploadingAvatar={uploadingAvatar}
+          fileInputRef={fileInputRef}
+          onAvatarSelected={handleAvatarSelected}
+          onAvatarClick={handleAvatarClick}
+          onLogout={handleLogout}
+        />
 
-            <Stack direction="row" spacing={2} alignItems="center">
-              <Box sx={{ textAlign: "right" }}>
-                <Typography variant="body2">{fullName}</Typography>
-                <Typography variant="caption" sx={{ opacity: 0.8 }}>
-                  School Admin
-                </Typography>
-              </Box>
-              <Chip
-                size="small"
-                icon={<WorkspacePremiumIcon fontSize="small" />}
-                label="School Admin"
-                sx={{
-                  bgcolor: "primary.light",
-                  color: "primary.contrastText",
-                }}
-              />
-              <Avatar
-                src={avatarUrl || undefined}
-                sx={{
-                  width: 40,
-                  height: 40,
-                  ml: 1,
-                  border: "2px solid rgba(255,255,255,0.85)",
-                  boxShadow: 2,
-                }}
-              >
-                {!avatarUrl && fullName ? fullName.charAt(0) : null}
-              </Avatar>
-            </Stack>
-
-            <Button
-              color="inherit"
-              sx={{ ml: 2 }}
-              onClick={() => navigate("/schooladmin/dashboard")}
-            >
-              Dashboard
-            </Button>
-
-            <Button color="inherit" onClick={handleLogout}>
-              Logout
-            </Button>
-          </Toolbar>
-        </AppBar>
+        <Toolbar />
 
         <Box sx={{ p: 4 }}>
           <Alert severity="error">{error || "Failed to load profile"}</Alert>
@@ -517,6 +477,9 @@ export default function SchoolAdminUserProfile() {
             onClick={handleBack}
           >
             Back to Users
+          </Button>
+          <Button sx={{ mt: 1.25 }} variant="outlined" onClick={() => navigate("/schooladmin/dashboard")}>
+            Dashboard
           </Button>
         </Box>
       </>
@@ -530,105 +493,56 @@ export default function SchoolAdminUserProfile() {
   const isGuardian = roleUpper === "GUARDIAN";
   const isTeacher = roleUpper === "TEACHER";
 
-  const headerSubtitle =
-    roleUpper === "STUDENT"
-      ? "Student Profile"
-      : roleUpper === "GUARDIAN"
-      ? "Guardian Profile"
-      : roleUpper === "TEACHER"
-      ? "Teacher Profile"
-      : "User Profile";
 
   return (
     <>
-      <AppBar position="static" color="primary" elevation={3}>
-        <Toolbar>
-          <IconButton
-            edge="start"
-            color="inherit"
-            onClick={handleBack}
-            sx={{ mr: 1 }}
-          >
-            <ArrowBackIcon />
-          </IconButton>
+      <SchoolAdminTopBar
+        isMdUp={isMdUp}
+        onOpenMobileNav={handleOpenMobileNav}
+        fullName={fullName}
+        school={school}
+        avatarUrl={avatarUrl}
+        uploadingAvatar={uploadingAvatar}
+        fileInputRef={fileInputRef}
+        onAvatarSelected={handleAvatarSelected}
+        onAvatarClick={handleAvatarClick}
+        onLogout={handleLogout}
+      />
 
-          <Stack
-            direction="row"
-            spacing={1.5}
-            alignItems="center"
-            sx={{ flexGrow: 1 }}
-          >
-            <Avatar
-              sx={{
-                width: 36,
-                height: 36,
-                bgcolor: "common.white",
-                color: "primary.main",
-              }}
-            >
-              <SchoolIcon />
-            </Avatar>
-            <Box>
-              <Typography variant="h6" sx={{ lineHeight: 1.2 }}>
-                SkoolHarbor
-              </Typography>
-              <Typography variant="caption" sx={{ opacity: 0.85 }}>
-                School: {school} • {headerSubtitle}
-              </Typography>
-            </Box>
-          </Stack>
-
-          <Stack direction="row" spacing={2} alignItems="center">
-            <Box sx={{ textAlign: "right" }}>
-              <Typography variant="body2">{fullName}</Typography>
-              <Typography variant="caption" sx={{ opacity: 0.8 }}>
-                School Admin
-              </Typography>
-            </Box>
-            <Chip
-              size="small"
-              icon={<WorkspacePremiumIcon fontSize="small" />}
-              label="School Admin"
-              sx={{
-                bgcolor: "primary.light",
-                color: "primary.contrastText",
-              }}
-            />
-            <Avatar
-              src={avatarUrl || undefined}
-              sx={{
-                width: 40,
-                height: 40,
-                ml: 1,
-                border: "2px solid rgba(255,255,255,0.85)",
-                boxShadow: 2,
-              }}
-            >
-              {!avatarUrl && fullName ? fullName.charAt(0) : null}
-            </Avatar>
-          </Stack>
-
-          <Button
-            color="inherit"
-            sx={{ ml: 2 }}
-            onClick={() => navigate("/schooladmin/dashboard")}
-          >
-            Dashboard
-          </Button>
-
-          <Button color="inherit" onClick={handleLogout}>
-            Logout
-          </Button>
-        </Toolbar>
-      </AppBar>
+      <Toolbar />
 
       <Box
         sx={{
-          p: { xs: 3, md: 4 },
-          minHeight: "calc(100vh - 64px - 56px)",
+          display: "flex",
+          minHeight: "calc(100vh - 64px)",
           backgroundColor: (theme) => theme.palette.grey[50],
         }}
       >
+      <Box sx={{ position: "fixed", top: 64, left: 0, right: 0, zIndex: (t) => t.zIndex.drawer + 1, bgcolor: "background.paper", borderBottom: (t) => `1px solid ${t.palette.divider}` }}>
+        <Box sx={{ px: { xs: 2, md: 3 }, py: 1.25, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, flexWrap: "wrap" }}>
+          <Button startIcon={<ArrowBackIcon />} onClick={handleBack}>
+            Back to Users
+          </Button>
+          <Button variant="outlined" onClick={() => navigate("/schooladmin/dashboard")}>
+            Dashboard
+          </Button>
+        </Box>
+      </Box>
+
+      <Box sx={{ height: 56 }} />
+        <SchoolAdminSidebar
+          activeView="accounts"
+          onViewChange={() => {}}
+          mobileOpen={mobileOpen}
+          onCloseMobile={handleCloseMobileNav}
+        />
+
+        <Box
+          sx={{
+            flexGrow: 1,
+            p: { xs: 3, md: 4 },
+          }}
+        >
         {/* TOP CARD: core user info */}
         <Paper
           elevation={3}
@@ -727,6 +641,7 @@ export default function SchoolAdminUserProfile() {
             </Typography>
           </Paper>
         )}
+        </Box>
       </Box>
 
       <Box

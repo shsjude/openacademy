@@ -1,11 +1,16 @@
 // src/pages/schooladmin/SectionManagement.jsx
-import React, { useEffect, useMemo, useState } from "react";
-import { useAuth } from "react-oidc-context";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useAuth } from "react-oidc-context";
 import { useNavigate } from "react-router-dom";
+import { useTheme } from "@mui/material/styles";
+import useMediaQuery from "@mui/material/useMediaQuery";
 import AutoStoriesIcon from "@mui/icons-material/AutoStories";
+import GradingIcon from "@mui/icons-material/Grading";
+import SchoolAdminSidebar from "../../components/SchoolAdminSidebar";
+import SchoolAdminTopBar from "../../components/SchoolAdminTopBar";
 
 import {
-  AppBar,
   Toolbar,
   Box,
   Typography,
@@ -31,7 +36,6 @@ import {
   TextField,
   Pagination,
   ListSubheader,
-  Avatar,
   Chip,
   Tooltip,
   TableContainer,
@@ -43,9 +47,8 @@ import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import AddIcon from "@mui/icons-material/Add";
 import DeleteIcon from "@mui/icons-material/Delete";
 import GroupIcon from "@mui/icons-material/Group";
-import SchoolIcon from "@mui/icons-material/School";
-import WorkspacePremiumIcon from "@mui/icons-material/WorkspacePremium";
 import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
+
 
 const API_BASE = process.env.REACT_APP_API_URL || "http://localhost:3001";
 
@@ -106,6 +109,30 @@ export default function SectionManagement() {
   const auth = useAuth();
   const navigate = useNavigate();
 
+  const handleViewGradebook = (section) => {
+    navigate(`/schooladmin/sections/${encodeURIComponent(String(section.section_id))}/gradebook`, {
+      state: { selectedSection: section, selectedClassId: section.class_id || section.classId || null },
+    });
+  };
+
+  // Sidebar (mobile)
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+const theme = useTheme();
+const isMdUp = useMediaQuery(theme.breakpoints.up("md"));
+
+// Avatar upload (kept non-breaking; upload handler intentionally no-op on this page)
+const fileInputRef = useRef(null);
+const [uploadingAvatar] = useState(false);
+
+const handleAvatarClick = () => {
+  if (fileInputRef.current) fileInputRef.current.click();
+};
+
+const handleAvatarSelected = () => {
+  // Intentionally no-op for this page to avoid changing behavior.
+};
+
   const stored = localStorage.getItem("app_user");
   const appUser = stored ? JSON.parse(stored) : null;
   const fullName = appUser?.full_name || "School Admin";
@@ -133,6 +160,9 @@ export default function SectionManagement() {
   const [limit] = useState(10);
   const [totalPages, setTotalPages] = useState(1);
   const [search, setSearch] = useState("");
+
+  // ✅ NEW: Filter by year level (All by default)
+  const [yearLevelFilter, setYearLevelFilter] = useState("");
 
   const [addOpen, setAddOpen] = useState(false);
   const [savingSection, setSavingSection] = useState(false);
@@ -217,6 +247,16 @@ export default function SectionManagement() {
     return grid;
   }, [teacherTimetable]);
 
+  // ✅ NEW: Apply year-level filter locally as a safety net
+  const filteredSections = useMemo(() => {
+    if (!yearLevelFilter) return sections;
+    const target = String(yearLevelFilter).trim().toUpperCase();
+    return (sections || []).filter((sec) => {
+      const yl = (sec?.year_level ?? "").toString().trim().toUpperCase();
+      return yl === target;
+    });
+  }, [sections, yearLevelFilter]);
+
   // ✅ FIX: must be inside component (needs navigate)
   const handleOpenOverview = (section) => {
     if (!section?.section_id) return;
@@ -297,10 +337,15 @@ export default function SectionManagement() {
       try {
         const token = auth.user.id_token;
 
+        // ✅ NEW: include year_level filter in API query (backend can use it)
+        const yearParam = yearLevelFilter
+          ? `&year_level=${encodeURIComponent(yearLevelFilter)}`
+          : "";
+
         const res = await fetch(
           `${API_BASE}/schooladmin/sections?page=${page}&limit=${limit}&search=${encodeURIComponent(
             search
-          )}`,
+          )}${yearParam}`,
           {
             headers: { Authorization: `Bearer ${token}` },
           }
@@ -320,10 +365,24 @@ export default function SectionManagement() {
     }
 
     loadSections();
-  }, [auth.isAuthenticated, auth.user, page, limit, search, reloadKey]);
+  }, [
+    auth.isAuthenticated,
+    auth.user,
+    page,
+    limit,
+    search,
+    reloadKey,
+    yearLevelFilter, // ✅ NEW dependency
+  ]);
 
   const handleBack = () => {
     navigate("/schooladmin/dashboard");
+  };
+
+  const handleSidebarViewChange = (view) => {
+    if (view === "dashboard") return navigate("/schooladmin/dashboard");
+    if (view === "accounts") return navigate("/schooladmin/accounts");
+    if (view === "classes") return navigate("/schooladmin/sections");
   };
 
   const resetAddDialogState = () => {
@@ -472,6 +531,12 @@ export default function SectionManagement() {
 
   const handleSearchChange = (evt) => {
     setSearch(evt.target.value);
+    setPage(1);
+  };
+
+  // ✅ NEW: Year level filter handler
+  const handleYearFilterChange = (evt) => {
+    setYearLevelFilter(evt.target.value);
     setPage(1);
   };
 
@@ -673,88 +738,31 @@ export default function SectionManagement() {
         backgroundColor: (theme) => theme.palette.grey[50],
       }}
     >
-      <AppBar position="static" color="primary" elevation={3}>
-        <Toolbar>
-          <IconButton
-            edge="start"
-            color="inherit"
-            onClick={handleBack}
-            sx={{ mr: 2 }}
-          >
-            <ArrowBackIcon />
-          </IconButton>
+      <SchoolAdminTopBar
+  isMdUp={isMdUp}
+  onOpenMobileNav={() => setMobileOpen(true)}
+  fullName={fullName}
+  school={school}
+  avatarUrl={avatarUrl}
+  uploadingAvatar={uploadingAvatar}
+  fileInputRef={fileInputRef}
+  onAvatarSelected={handleAvatarSelected}
+  onAvatarClick={handleAvatarClick}
+  onLogout={handleLogout}
+/>
+{/* Spacer for fixed AppBar */}
+<Toolbar />
 
-          <Stack
-            direction="row"
-            spacing={1.5}
-            alignItems="center"
-            sx={{ flexGrow: 1 }}
-          >
-            <Avatar
-              sx={{
-                width: 36,
-                height: 36,
-                bgcolor: "common.white",
-                color: "primary.main",
-              }}
-            >
-              <SchoolIcon />
-            </Avatar>
-            <Box>
-              <Typography variant="h6" sx={{ lineHeight: 1.2 }}>
-                SkoolHarbor
-              </Typography>
-              <Typography variant="caption" sx={{ opacity: 0.85 }}>
-                School: {school} • Section Management
-              </Typography>
-            </Box>
-          </Stack>
 
-          <Stack direction="row" spacing={2} alignItems="center">
-            <Box sx={{ textAlign: "right" }}>
-              <Typography variant="body2">{fullName}</Typography>
-              <Typography variant="caption" sx={{ opacity: 0.8 }}>
-                School Admin
-              </Typography>
-            </Box>
-            <Chip
-              size="small"
-              icon={<WorkspacePremiumIcon fontSize="small" />}
-              label="School Admin"
-              sx={{
-                bgcolor: "primary.light",
-                color: "primary.contrastText",
-              }}
-            />
-            <Avatar
-              src={avatarUrl || undefined}
-              sx={{
-                width: 40,
-                height: 40,
-                ml: 1,
-                border: "2px solid rgba(255,255,255,0.85)",
-                boxShadow: 2,
-              }}
-            >
-              {!avatarUrl && fullName ? fullName.charAt(0) : null}
-            </Avatar>
-          </Stack>
+      <Box sx={{ display: "flex", flexGrow: 1, minHeight: 0 }}>
+        <SchoolAdminSidebar
+          activeView="classes"
+          onViewChange={handleSidebarViewChange}
+          mobileOpen={mobileOpen}
+          onCloseMobile={() => setMobileOpen(false)}
+        />
 
-          <Button
-            color="inherit"
-            sx={{ ml: 2 }}
-            onClick={() => navigate("/schooladmin/dashboard")}
-          >
-            Dashboard
-          </Button>
-
-          <Button color="inherit" onClick={handleLogout}>
-            Logout
-          </Button>
-        </Toolbar>
-      </AppBar>
-
-      <Box sx={{ flexGrow: 1, p: { xs: 3, md: 4 } }}>
+        <Box component="main" sx={{ flexGrow: 1, p: { xs: 3, md: 4 }, minWidth: 0 }}>
         <Paper
           elevation={3}
           sx={{
@@ -836,6 +844,27 @@ export default function SectionManagement() {
               sx={{ flexGrow: 1 }}
             />
 
+            {/* ✅ NEW: Year Level filter */}
+            <FormControl size="small" sx={{ minWidth: 180 }}>
+              <InputLabel id="filter-year-level-label">Year Level</InputLabel>
+              <Select
+                labelId="filter-year-level-label"
+                label="Year Level"
+                value={yearLevelFilter}
+                onChange={handleYearFilterChange}
+              >
+                <MenuItem value="">
+                  <em>All year levels</em>
+                </MenuItem>
+                {YEAR_LEVELS.map((lvl) => (
+                  <MenuItem key={lvl.value} value={lvl.value}>
+                    {lvl.label} ({lvl.value})
+                  </MenuItem>
+                ))}
+              </Select>
+              <FormHelperText>Filter the list by grade.</FormHelperText>
+            </FormControl>
+
             <Button
               variant="contained"
               startIcon={<AddIcon />}
@@ -857,7 +886,7 @@ export default function SectionManagement() {
             <Box sx={{ textAlign: "center", py: 4 }}>
               <CircularProgress />
             </Box>
-          ) : sections.length === 0 ? (
+          ) : filteredSections.length === 0 ? (
             <Box sx={{ py: 2 }}>
               <Typography variant="body1" sx={{ mb: 1 }}>
                 No sections yet for {school}.
@@ -886,7 +915,7 @@ export default function SectionManagement() {
                   </TableHead>
 
                   <TableBody>
-                    {sections.map((sec) => (
+                    {filteredSections.map((sec) => (
                       <TableRow key={sec.section_id} hover>
                         <TableCell>{sec.code}</TableCell>
                         <TableCell>{sec.class_name || "-"}</TableCell>
@@ -950,6 +979,17 @@ export default function SectionManagement() {
                               </IconButton>
                             </Tooltip>
 
+                            <Tooltip title="Gradebook">
+                              <IconButton
+                                size="small"
+                                color="primary"
+                                onClick={() => handleViewGradebook(sec)}
+                              >
+                                <GradingIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+
+
                             <Tooltip title="Delete section">
                               <IconButton
                                 size="small"
@@ -984,6 +1024,7 @@ export default function SectionManagement() {
             </>
           )}
         </Paper>
+        </Box>
       </Box>
 
       {/* ADD SECTION DIALOG */}

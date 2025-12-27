@@ -1,7 +1,13 @@
 // C:\Users\otunb\openacademy\client\src\pages\schooladmin\SectionOverview.jsx
 import React, { useEffect, useMemo, useState, useRef } from "react";
-import { useAuth } from "react-oidc-context";
-import { useNavigate, useParams } from "react-router-dom";
+import {
+  useAuth } from "react-oidc-context";
+import { useNavigate,
+  useParams } from "react-router-dom";
+import { useTheme } from "@mui/material/styles";
+import useMediaQuery from "@mui/material/useMediaQuery";
+import SchoolAdminSidebar from "../../components/SchoolAdminSidebar";
+import SchoolAdminTopBar from "../../components/SchoolAdminTopBar";
 
 import {
   Box,
@@ -22,9 +28,13 @@ import {
   Chip,
   IconButton,
   Tooltip,
-  AppBar,
   Toolbar,
-  Avatar,
+  List,
+  ListItemButton,
+  ListItemText,
+  ListSubheader,
+  ButtonBase,
+  InputAdornment,
 } from "@mui/material";
 
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
@@ -35,7 +45,7 @@ import AssignmentIcon from "@mui/icons-material/Assignment";
 import AutoStoriesIcon from "@mui/icons-material/AutoStories";
 import PsychologyIcon from "@mui/icons-material/Psychology";
 import SchoolIcon from "@mui/icons-material/School";
-import WorkspacePremiumIcon from "@mui/icons-material/WorkspacePremium";
+import SearchIcon from "@mui/icons-material/Search";
 
 const API_BASE = process.env.REACT_APP_API_URL || "http://localhost:3001";
 
@@ -176,7 +186,9 @@ Fix route/mount path on server or adjust client path.`;
 
     const msg =
       msgFromJson ||
-      (isHtml ? `PDF endpoint returned HTML. Status ${res.status}.` : `PDF fetch failed (${res.status}).`);
+      (isHtml
+        ? `PDF endpoint returned HTML. Status ${res.status}.`
+        : `PDF fetch failed (${res.status}).`);
 
     if (res.status === 401 || res.status === 403) {
       if (typeof onError === "function") onError("Session expired. Please login again.");
@@ -223,6 +235,12 @@ export default function SectionOverview() {
   const fullName = appUser?.full_name || "School Admin";
   const school = appUser?.school || appUser?.tenant_name || appUser?.tenant_code || "My School";
 
+  // Sidebar (mobile)
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+const theme = useTheme();
+const isMdUp = useMediaQuery(theme.breakpoints.up("md"));
+
   // --- Match SchoolAdminDashboard topbar UX (avatar upload + logout) ---
   const [avatarUrl, setAvatarUrl] = useState(appUser?.avatar_url || "");
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -256,10 +274,9 @@ export default function SectionOverview() {
       // eslint-disable-next-line no-console
       console.error("Error during local logout:", err);
     } finally {
-    window.location.href = `${cognitoDomain}/logout?client_id=${clientId}&logout_uri=${encodeURIComponent(
-  logoutUri
-)}`;
-
+      window.location.href = `${cognitoDomain}/logout?client_id=${clientId}&logout_uri=${encodeURIComponent(
+        logoutUri
+      )}`;
     }
   };
 
@@ -336,6 +353,11 @@ export default function SectionOverview() {
   const [tasksTotalPages, setTasksTotalPages] = useState(1);
   const [tasks, setTasks] = useState([]);
   const [tasksLoading, setTasksLoading] = useState(false);
+
+  // RIGHT PANEL: Other sections
+  const [allSections, setAllSections] = useState([]);
+  const [sectionsLoading, setSectionsLoading] = useState(false);
+  const [sectionsSearch, setSectionsSearch] = useState("");
 
   const headerTitle = useMemo(() => {
     if (!section) return "Section Overview";
@@ -432,6 +454,39 @@ export default function SectionOverview() {
     loadTasks();
   }, [auth, navigate, token, auth.isAuthenticated, auth.user, sectionId, tasksPage, taskSearch]);
 
+  // Load sections for right-side navigation (uses the same endpoint pattern as SectionManagement)
+  useEffect(() => {
+    if (!auth.isAuthenticated || !auth.user || !token) return;
+
+    let ignore = false;
+
+    async function loadAllSections() {
+      setSectionsLoading(true);
+      try {
+        const data = await apiGetJson({
+          endpoint: `${API_BASE}/schooladmin/sections?page=1&limit=200&search=`,
+          token,
+          auth,
+          navigate,
+          onError: setError,
+        });
+
+        if (ignore) return;
+
+        const items = Array.isArray(data?.items) ? data.items : Array.isArray(data) ? data : [];
+        setAllSections(items);
+      } finally {
+        if (!ignore) setSectionsLoading(false);
+      }
+    }
+
+    loadAllSections();
+
+    return () => {
+      ignore = true;
+    };
+  }, [auth.isAuthenticated, auth.user, token, auth, navigate]);
+
   const unitsPageSize = 10;
 
   const filteredUnits = useMemo(() => {
@@ -460,7 +515,34 @@ export default function SectionOverview() {
     if (unitsPage > unitsTotalPages) setUnitsPage(1);
   }, [unitsPage, unitsTotalPages]);
 
+  const filteredSectionsForNav = useMemo(() => {
+    const q = (sectionsSearch || "").trim().toLowerCase();
+    if (!q) return allSections;
+
+    return (allSections || []).filter((s) => {
+      const code = (s?.code || "").toLowerCase();
+      const className = (s?.class_name || "").toLowerCase();
+      const subjectName = (s?.subject_name || "").toLowerCase();
+      const subjectCode = (s?.subject_code || "").toLowerCase();
+      const year = (s?.year_level || "").toLowerCase();
+      const teacher = (s?.teacher_name || "").toLowerCase();
+      return (
+        code.includes(q) ||
+        className.includes(q) ||
+        subjectName.includes(q) ||
+        subjectCode.includes(q) ||
+        year.includes(q) ||
+        teacher.includes(q)
+      );
+    });
+  }, [allSections, sectionsSearch]);
+
   const handleBack = () => navigate("/schooladmin/sections");
+  const handleSidebarViewChange = (view) => {
+    if (view === "dashboard") return navigate("/schooladmin/dashboard");
+    if (view === "accounts") return navigate("/schooladmin/accounts");
+    if (view === "classes") return navigate("/schooladmin/sections");
+  };
   const handleViewStudents = () => navigate(`/schooladmin/sections/${sectionId}/students`);
 
   const openUnitEdit = (unitId) => {
@@ -497,7 +579,15 @@ export default function SectionOverview() {
       navigate("/login", { replace: true });
       return;
     }
-    navigate(`/teacher/tasks/${taskId}`);
+
+    navigate(
+      `/schooladmin/tasks/${encodeURIComponent(taskId)}?sectionId=${encodeURIComponent(sectionId)}`
+    );
+  };
+
+  const handleOpenOtherSection = (sec) => {
+    if (!sec?.section_id) return;
+    navigate(`/schooladmin/sections/${sec.section_id}/overview`);
   };
 
   return (
@@ -509,463 +599,587 @@ export default function SectionOverview() {
         backgroundColor: (theme) => theme.palette.grey[50],
       }}
     >
-      {/* TOP BAR (match SchoolAdminDashboard vibe) */}
-      <AppBar position="static" color="primary" elevation={3}>
-        <Toolbar>
-          {/* LEFT: BRAND */}
-          <Stack direction="row" spacing={1.5} alignItems="center" sx={{ flexGrow: 1 }}>
-            <Avatar
-              sx={{
-                width: 36,
-                height: 36,
-                bgcolor: "common.white",
-                color: "primary.main",
-              }}
-            >
-              <SchoolIcon />
-            </Avatar>
-            <Box>
-              <Typography variant="h6" sx={{ lineHeight: 1.2 }}>
-                SkoolHarbor
-              </Typography>
-              <Typography variant="caption" sx={{ opacity: 0.85 }}>
-                School: {school}
-              </Typography>
-            </Box>
-          </Stack>
+      {/* TOP BAR */}
+      <SchoolAdminTopBar
+  isMdUp={isMdUp}
+  onOpenMobileNav={() => setMobileOpen(true)}
+  fullName={fullName}
+  school={school}
+  avatarUrl={avatarUrl}
+  uploadingAvatar={uploadingAvatar}
+  fileInputRef={fileInputRef}
+  onAvatarSelected={handleAvatarSelected}
+  onAvatarClick={handleAvatarClick}
+  onLogout={handleLogout}
+/>
+{/* Spacer for fixed AppBar */}
+<Toolbar />
 
-          {/* RIGHT: USER INFO + AVATAR */}
-          <Stack direction="row" spacing={2} alignItems="center" sx={{ mr: { xs: 0, md: 1 } }}>
-            <Box sx={{ textAlign: "right" }}>
-              <Typography variant="body2">Welcome, {fullName}</Typography>
-              <Typography variant="caption" sx={{ opacity: 0.8 }}>
-                School Admin
-              </Typography>
-            </Box>
 
-            <Chip
-              size="small"
-              icon={<WorkspacePremiumIcon fontSize="small" />}
-              label="School Admin"
-              sx={{
-                bgcolor: "primary.light",
-                color: "primary.contrastText",
-              }}
-            />
+      <Box sx={{ display: "flex", flexGrow: 1, minHeight: 0 }}>
+        <SchoolAdminSidebar
+          activeView="classes"
+          onViewChange={handleSidebarViewChange}
+          mobileOpen={mobileOpen}
+          onCloseMobile={() => setMobileOpen(false)}
+        />
 
-            {/* Hidden file input */}
-            <input
-              type="file"
-              accept="image/*"
-              ref={fileInputRef}
-              onChange={handleAvatarSelected}
-              style={{ display: "none" }}
-            />
-
-            {/* Avatar clickable for upload */}
-            <Box sx={{ position: "relative" }}>
-              <Avatar
-                src={avatarUrl || undefined}
-                sx={{
-                  width: 40,
-                  height: 40,
-                  cursor: uploadingAvatar ? "default" : "pointer",
-                  border: "2px solid rgba(255,255,255,0.85)",
-                  boxShadow: 2,
-                }}
-                onClick={handleAvatarClick}
-              >
-                {!avatarUrl && fullName ? fullName.charAt(0) : null}
-              </Avatar>
-
-              {uploadingAvatar && (
-                <Box
-                  sx={{
-                    position: "absolute",
-                    inset: 0,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    bgcolor: "rgba(0,0,0,0.35)",
-                    borderRadius: "50%",
-                  }}
-                >
-                  <CircularProgress size={22} color="inherit" />
-                </Box>
-              )}
-            </Box>
-          </Stack>
-
-          <Button color="inherit" onClick={handleLogout} sx={{ ml: 2 }}>
-            Logout
-          </Button>
-        </Toolbar>
-      </AppBar>
-
-      {/* MAIN CONTENT (match SchoolAdminDashboard spacing) */}
-      <Box sx={{ p: { xs: 3, md: 4 }, flexGrow: 1 }}>
-        <Box sx={{ maxWidth: 1280, mx: "auto" }}>
-          {/* Title row like dashboard */}
-          <Box
-            sx={{
-              mb: 3,
-              display: "flex",
-              flexDirection: { xs: "column", md: "row" },
-              justifyContent: "space-between",
-              alignItems: { xs: "flex-start", md: "center" },
-              gap: 2,
-            }}
-          >
-            <Box>
-              <Stack direction="row" spacing={1.25} alignItems="center" sx={{ mb: 0.5 }}>
-                <Button
-                  variant="outlined"
-                  startIcon={<ArrowBackIcon />}
-                  onClick={handleBack}
-                  sx={{ borderRadius: 999, textTransform: "none" }}
-                >
-                  Back
-                </Button>
-
-                <Chip
-                  size="small"
-                  variant="outlined"
-                  label="Section Overview"
-                  sx={{ borderRadius: 999, fontWeight: 800 }}
-                />
-              </Stack>
-
-              <Typography variant="h4" fontWeight="bold" sx={{ mb: 0.5, lineHeight: 1.2 }}>
-                {headerTitle}
-              </Typography>
-
-              <Typography variant="body2" sx={{ opacity: 0.75, maxWidth: 720 }}>
-                Units & Tasks overview for this section within <strong>{school}</strong>.
-              </Typography>
-            </Box>
-
+        {/* MAIN CONTENT */}
+        <Box component="main" sx={{ p: { xs: 3, md: 4 }, flexGrow: 1, minWidth: 0 }}>
+          <Box sx={{ maxWidth: 1680, mx: "auto" }}>
             <Box
               sx={{
-                px: 2.5,
-                py: 1.5,
-                borderRadius: 2,
-                border: (theme) => `1px solid ${theme.palette.divider}`,
-                backgroundColor: "background.paper",
-                minWidth: { xs: "100%", md: 320 },
+                display: "grid",
+                gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1fr) 360px" },
+                gap: 2.5,
+                alignItems: "start",
               }}
             >
-              <Typography
-                variant="caption"
-                sx={{ textTransform: "uppercase", letterSpacing: 0.8, opacity: 0.7 }}
-              >
-                Quick context
-              </Typography>
-
-              <Stack direction="row" spacing={1} sx={{ mt: 0.75, flexWrap: "wrap" }}>
-                <Chip size="small" variant="outlined" label={`Units: ${counts.units || filteredUnits.length || 0}`} />
-                <Chip size="small" variant="outlined" label={`Tasks: ${counts.tasks || 0}`} />
-              </Stack>
-
-              <Typography variant="caption" sx={{ opacity: 0.8, display: "block", mt: 0.75 }}>
-                Use the buttons below to view students or manage units/tasks.
-              </Typography>
-            </Box>
-          </Box>
-
-          {error && (
-            <Paper
-              elevation={0}
-              sx={{
-                mb: 2.5,
-                p: 1.25,
-                borderRadius: 2,
-                border: "1px solid rgba(239,68,68,0.35)",
-                bgcolor: "rgba(254,242,242,0.8)",
-              }}
-            >
-              <Typography color="error" variant="body2">
-                {error}
-              </Typography>
-            </Paper>
-          )}
-
-          {/* Overview card */}
-          <Paper
-            elevation={3}
-            sx={{
-              p: 2.25,
-              borderRadius: 3,
-              backgroundColor: "#ffffff",
-              border: "1px solid rgba(226,232,240,0.9)",
-              mb: 2.5,
-            }}
-          >
-            {loading ? (
-              <Stack direction="row" spacing={1} alignItems="center">
-                <CircularProgress size={22} />
-                <Typography variant="body2">Loading section…</Typography>
-              </Stack>
-            ) : !section ? (
-              <Typography variant="body2" sx={{ opacity: 0.75 }}>
-                Section not found.
-              </Typography>
-            ) : (
-              <Stack spacing={1}>
-                <Stack
-                  direction={{ xs: "column", sm: "row" }}
-                  spacing={1.25}
-                  alignItems={{ xs: "flex-start", sm: "center" }}
-                  justifyContent="space-between"
+              {/* LEFT COLUMN */}
+              <Box sx={{ minWidth: 0 }}>
+                {/* Title row */}
+                <Box
+                  sx={{
+                    mb: 3,
+                    display: "flex",
+                    flexDirection: { xs: "column", md: "row" },
+                    justifyContent: "space-between",
+                    alignItems: { xs: "flex-start", md: "center" },
+                    gap: 2,
+                  }}
                 >
-                  <Stack direction="row" spacing={1.25} alignItems="center">
-                    <Box
-                      sx={{
-                        width: 36,
-                        height: 36,
-                        borderRadius: 2,
-                        bgcolor: "secondary.light",
-                        color: "secondary.contrastText",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      <PsychologyIcon fontSize="small" />
-                    </Box>
+                  <Box>
+                    <Stack direction="row" spacing={1.25} alignItems="center" sx={{ mb: 0.5 }}>
+                      <Button
+                        variant="outlined"
+                        startIcon={<ArrowBackIcon />}
+                        onClick={handleBack}
+                        sx={{ borderRadius: 999, textTransform: "none" }}
+                      >
+                        Back
+                      </Button>
 
-                    <Box>
-                      <Typography variant="h6" sx={{ fontWeight: 800, lineHeight: 1.1 }}>
-                        {section.code} — {section.class_name || "Class"}{" "}
-                        {section.subject_name ? `(${section.subject_name})` : ""}
-                      </Typography>
-                      <Typography variant="body2" sx={{ color: "text.secondary", fontSize: 13 }}>
-                        Teacher: {section.teacher_name || "-"} • Students: {section.student_count || 0}
-                      </Typography>
-                    </Box>
+                      <Chip
+                        size="small"
+                        variant="outlined"
+                        label="Section Overview"
+                        sx={{ borderRadius: 999, fontWeight: 800 }}
+                      />
+                    </Stack>
+
+                    <Typography variant="h4" fontWeight="bold" sx={{ mb: 0.5, lineHeight: 1.2 }}>
+                      {headerTitle}
+                    </Typography>
+
+                    <Typography variant="body2" sx={{ opacity: 0.75, maxWidth: 900 }}>
+                      Units & Tasks overview for this section within <strong>{school}</strong>.
+                    </Typography>
+                  </Box>
+
+                  <Box
+                    sx={{
+                      px: 2.5,
+                      py: 1.5,
+                      borderRadius: 2,
+                      border: (theme) => `1px solid ${theme.palette.divider}`,
+                      backgroundColor: "background.paper",
+                      minWidth: { xs: "100%", md: 360 },
+                    }}
+                  >
+                    <Typography
+                      variant="caption"
+                      sx={{ textTransform: "uppercase", letterSpacing: 0.8, opacity: 0.7 }}
+                    >
+                      Quick context
+                    </Typography>
+
+                    <Stack direction="row" spacing={1} sx={{ mt: 0.75, flexWrap: "wrap" }}>
+                      <Chip
+                        size="small"
+                        variant="outlined"
+                        label={`Units: ${counts.units || filteredUnits.length || 0}`}
+                      />
+                      <Chip size="small" variant="outlined" label={`Tasks: ${counts.tasks || 0}`} />
+                    </Stack>
+
+                    <Typography variant="caption" sx={{ opacity: 0.8, display: "block", mt: 0.75 }}>
+                      Use the buttons below to view students or manage units/tasks.
+                    </Typography>
+                  </Box>
+                </Box>
+
+                {error && (
+                  <Paper
+                    elevation={0}
+                    sx={{
+                      mb: 2.5,
+                      p: 1.25,
+                      borderRadius: 2,
+                      border: "1px solid rgba(239,68,68,0.35)",
+                      bgcolor: "rgba(254,242,242,0.8)",
+                    }}
+                  >
+                    <Typography color="error" variant="body2">
+                      {error}
+                    </Typography>
+                  </Paper>
+                )}
+
+                {/* Overview card */}
+                <Paper
+                  elevation={3}
+                  sx={{
+                    p: 2.25,
+                    borderRadius: 3,
+                    backgroundColor: "#ffffff",
+                    border: "1px solid rgba(226,232,240,0.9)",
+                    mb: 2.5,
+                  }}
+                >
+                  {loading ? (
+                    <Stack direction="row" spacing={1} alignItems="center">
+                      <CircularProgress size={22} />
+                      <Typography variant="body2">Loading section…</Typography>
+                    </Stack>
+                  ) : !section ? (
+                    <Typography variant="body2" sx={{ opacity: 0.75 }}>
+                      Section not found.
+                    </Typography>
+                  ) : (
+                    <Stack spacing={1}>
+                      <Stack
+                        direction={{ xs: "column", sm: "row" }}
+                        spacing={1.25}
+                        alignItems={{ xs: "flex-start", sm: "center" }}
+                        justifyContent="space-between"
+                      >
+                        <Stack direction="row" spacing={1.25} alignItems="center">
+                          <Box
+                            sx={{
+                              width: 36,
+                              height: 36,
+                              borderRadius: 2,
+                              bgcolor: "secondary.light",
+                              color: "secondary.contrastText",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                            }}
+                          >
+                            <PsychologyIcon fontSize="small" />
+                          </Box>
+
+                          <Box>
+                            <Typography variant="h6" sx={{ fontWeight: 800, lineHeight: 1.1 }}>
+                              {section.code} — {section.class_name || "Class"}{" "}
+                              {section.subject_name ? `(${section.subject_name})` : ""}
+                            </Typography>
+                            <Typography variant="body2" sx={{ color: "text.secondary", fontSize: 13 }}>
+                              Teacher: {section.teacher_name || "-"} • Students: {section.student_count || 0}
+                            </Typography>
+                          </Box>
+                        </Stack>
+
+                        <Button
+                          variant="contained"
+                          startIcon={<GroupIcon />}
+                          sx={{ borderRadius: 999, textTransform: "none" }}
+                          onClick={handleViewStudents}
+                        >
+                          Students
+                        </Button>
+                      </Stack>
+
+                      <Stack direction="row" spacing={1} flexWrap="wrap" sx={{ pt: 0.5 }}>
+                        <Chip size="small" variant="outlined" label={`Year: ${section.year_level || "-"}`} />
+                        <Chip size="small" variant="outlined" label={`Subject: ${section.subject_code || "-"}`} />
+                        <Chip size="small" variant="outlined" label={`Units: ${counts.units || 0}`} />
+                        <Chip size="small" variant="outlined" label={`Tasks: ${counts.tasks || 0}`} />
+                      </Stack>
+                    </Stack>
+                  )}
+                </Paper>
+
+                {/* UNITS */}
+                <Paper
+                  elevation={3}
+                  sx={{
+                    p: 2.25,
+                    borderRadius: 3,
+                    backgroundColor: "#ffffff",
+                    border: "1px solid rgba(226,232,240,0.9)",
+                    mb: 2.5,
+                  }}
+                >
+                  <Stack
+                    direction={{ xs: "column", md: "row" }}
+                    justifyContent="space-between"
+                    alignItems={{ xs: "stretch", md: "center" }}
+                    spacing={2}
+                    sx={{ mb: 1.75 }}
+                  >
+                    <Stack direction="row" spacing={1} alignItems="center">
+                      <AutoStoriesIcon fontSize="small" />
+                      <Typography sx={{ fontWeight: 900 }}>Units</Typography>
+                      <Chip
+                        size="small"
+                        variant="outlined"
+                        label={`${filteredUnits.length} total`}
+                        sx={{ borderRadius: 999 }}
+                      />
+                    </Stack>
+
+                    <TextField
+                      size="small"
+                      label="Search units"
+                      value={unitSearch}
+                      onChange={(e) => {
+                        setUnitSearch(e.target.value);
+                        setUnitsPage(1);
+                      }}
+                      sx={{ minWidth: { xs: "100%", md: 360 } }}
+                    />
                   </Stack>
 
-                  <Button
-                    variant="contained"
-                    startIcon={<GroupIcon />}
-                    sx={{ borderRadius: 999, textTransform: "none" }}
-                    onClick={handleViewStudents}
+                  <Divider sx={{ mb: 2 }} />
+
+                  {unitsLoading ? (
+                    <Box sx={{ textAlign: "center", py: 3 }}>
+                      <CircularProgress />
+                    </Box>
+                  ) : pagedUnits.length === 0 ? (
+                    <Typography variant="body2" sx={{ opacity: 0.75 }}>
+                      No units found for this section.
+                    </Typography>
+                  ) : (
+                    <>
+                      <TableContainer>
+                        <Table size="small">
+                          <TableHead>
+                            <TableRow>
+                              <TableCell sx={{ fontWeight: 900 }}>Title</TableCell>
+                              <TableCell sx={{ fontWeight: 900 }}>Start</TableCell>
+                              <TableCell sx={{ fontWeight: 900 }}>End</TableCell>
+                              <TableCell sx={{ fontWeight: 900 }}>Updated</TableCell>
+                              <TableCell sx={{ fontWeight: 900 }} align="right">
+                                Actions
+                              </TableCell>
+                            </TableRow>
+                          </TableHead>
+                          <TableBody>
+                            {pagedUnits.map((u) => (
+                              <TableRow key={u.unit_id} hover>
+                                <TableCell sx={{ pr: 1 }}>
+                                  <ButtonBase
+                                    onClick={() => openUnitEdit(u.unit_id)}
+                                    sx={{
+                                      display: "inline-flex",
+                                      textAlign: "left",
+                                      alignItems: "center",
+                                      justifyContent: "flex-start",
+                                      width: "100%",
+                                      borderRadius: 1,
+                                      py: 0.25,
+                                    }}
+                                  >
+                                    <Typography
+                                      variant="body2"
+                                      sx={{
+                                        fontWeight: 600,
+                                        color: "primary.main",
+                                        textDecoration: "underline",
+                                        textDecorationColor: "rgba(25,118,210,0.35)",
+                                        textUnderlineOffset: "3px",
+                                      }}
+                                    >
+                                      {u.title || "-"}
+                                    </Typography>
+                                  </ButtonBase>
+                                </TableCell>
+                                <TableCell>{fmtDate(u.start_date)}</TableCell>
+                                <TableCell>{fmtDate(u.end_date)}</TableCell>
+                                <TableCell>{fmtDate(u.updated_at || u.created_at)}</TableCell>
+                                <TableCell align="right">
+                                  <Stack direction="row" spacing={1} justifyContent="flex-end">
+                                    <Tooltip title="Export PDF (server generated)">
+                                      <IconButton size="small" onClick={() => openUnitPdf(u.unit_id)}>
+                                        <PictureAsPdfIcon fontSize="small" />
+                                      </IconButton>
+                                    </Tooltip>
+                                    <Tooltip title="Edit (SchoolAdmin editor)">
+                                      <IconButton size="small" onClick={() => openUnitEdit(u.unit_id)}>
+                                        <EditIcon fontSize="small" />
+                                      </IconButton>
+                                    </Tooltip>
+                                  </Stack>
+                                </TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </TableContainer>
+
+                      <Box sx={{ display: "flex", justifyContent: "flex-end", mt: 2 }}>
+                        <Pagination
+                          count={unitsTotalPages}
+                          page={unitsPage}
+                          onChange={(_, v) => setUnitsPage(v)}
+                          color="primary"
+                        />
+                      </Box>
+                    </>
+                  )}
+                </Paper>
+
+                {/* TASKS */}
+                <Paper
+                  elevation={3}
+                  sx={{
+                    p: 2.25,
+                    borderRadius: 3,
+                    backgroundColor: "#ffffff",
+                    border: "1px solid rgba(226,232,240,0.9)",
+                  }}
+                >
+                  <Stack
+                    direction={{ xs: "column", md: "row" }}
+                    justifyContent="space-between"
+                    alignItems={{ xs: "stretch", md: "center" }}
+                    spacing={2}
+                    sx={{ mb: 1.75 }}
                   >
-                    Students
+                    <Stack direction="row" spacing={1} alignItems="center">
+                      <AssignmentIcon fontSize="small" />
+                      <Typography sx={{ fontWeight: 900 }}>Tasks</Typography>
+                      <Chip
+                        size="small"
+                        variant="outlined"
+                        label={`${counts.tasks || 0} total`}
+                        sx={{ borderRadius: 999 }}
+                      />
+                    </Stack>
+
+                    <TextField
+                      size="small"
+                      label="Search tasks"
+                      value={taskSearch}
+                      onChange={(e) => {
+                        setTaskSearch(e.target.value);
+                        setTasksPage(1);
+                      }}
+                      sx={{ minWidth: { xs: "100%", md: 360 } }}
+                    />
+                  </Stack>
+
+                  <Divider sx={{ mb: 2 }} />
+
+                  {tasksLoading ? (
+                    <Box sx={{ textAlign: "center", py: 3 }}>
+                      <CircularProgress />
+                    </Box>
+                  ) : tasks.length === 0 ? (
+                    <Typography variant="body2" sx={{ opacity: 0.75 }}>
+                      No tasks found for this section.
+                    </Typography>
+                  ) : (
+                    <>
+                      <TableContainer>
+                        <Table size="small">
+                          <TableHead>
+                            <TableRow>
+                              <TableCell sx={{ fontWeight: 900 }}>Title</TableCell>
+                              <TableCell sx={{ fontWeight: 900 }}>Type</TableCell>
+                              <TableCell sx={{ fontWeight: 900 }}>Weight</TableCell>
+                              <TableCell sx={{ fontWeight: 900 }}>Due</TableCell>
+                              <TableCell sx={{ fontWeight: 900 }} align="right">
+                                Actions
+                              </TableCell>
+                            </TableRow>
+                          </TableHead>
+                          <TableBody>
+                            {tasks.map((t) => (
+                              <TableRow key={t.task_id} hover>
+                                <TableCell sx={{ pr: 1 }}>
+                                  <ButtonBase
+                                    onClick={() => openTaskEdit(t.task_id)}
+                                    sx={{
+                                      display: "inline-flex",
+                                      textAlign: "left",
+                                      alignItems: "center",
+                                      justifyContent: "flex-start",
+                                      width: "100%",
+                                      borderRadius: 1,
+                                      py: 0.25,
+                                    }}
+                                  >
+                                    <Typography
+                                      variant="body2"
+                                      sx={{
+                                        fontWeight: 600,
+                                        color: "primary.main",
+                                        textDecoration: "underline",
+                                        textDecorationColor: "rgba(25,118,210,0.35)",
+                                        textUnderlineOffset: "3px",
+                                      }}
+                                    >
+                                      {t.title || "-"}
+                                    </Typography>
+                                  </ButtonBase>
+                                </TableCell>
+                                <TableCell>{t.type || "-"}</TableCell>
+                                <TableCell>{t.weight ?? "-"}</TableCell>
+                                <TableCell>{fmtDate(t.due_at)}</TableCell>
+                                <TableCell align="right">
+                                  <Stack direction="row" spacing={1} justifyContent="flex-end">
+                                    <Tooltip title="Edit in Teacher editor">
+                                      <IconButton size="small" onClick={() => openTaskEdit(t.task_id)}>
+                                        <EditIcon fontSize="small" />
+                                      </IconButton>
+                                    </Tooltip>
+                                  </Stack>
+                                </TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </TableContainer>
+
+                      <Box sx={{ display: "flex", justifyContent: "flex-end", mt: 2 }}>
+                        <Pagination
+                          count={tasksTotalPages}
+                          page={tasksPage}
+                          onChange={(_, v) => setTasksPage(v)}
+                          color="primary"
+                        />
+                      </Box>
+                    </>
+                  )}
+                </Paper>
+              </Box>
+
+              {/* RIGHT COLUMN */}
+              <Box sx={{ display: { xs: "none", lg: "block" } }}>
+                <Paper
+                  elevation={3}
+                  sx={{
+                    position: "sticky",
+                    top: 16,
+                    p: 2,
+                    borderRadius: 3,
+                    border: "1px solid rgba(226,232,240,0.9)",
+                    bgcolor: "background.paper",
+                  }}
+                >
+                  <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+                    <SchoolIcon fontSize="small" />
+                    <Typography sx={{ fontWeight: 900 }}>Other Sections</Typography>
+                  </Stack>
+
+                  <TextField
+                    size="small"
+                    placeholder="Search sections…"
+                    value={sectionsSearch}
+                    onChange={(e) => setSectionsSearch(e.target.value)}
+                    InputProps={{
+                      startAdornment: (
+                        <InputAdornment position="start">
+                          <SearchIcon fontSize="small" sx={{ opacity: 0.7 }} />
+                        </InputAdornment>
+                      ),
+                    }}
+                    sx={{ mb: 1.25 }}
+                    fullWidth
+                  />
+
+                  <Divider sx={{ mb: 1 }} />
+
+                  {sectionsLoading ? (
+                    <Box sx={{ py: 2.5, textAlign: "center" }}>
+                      <CircularProgress size={24} />
+                    </Box>
+                  ) : filteredSectionsForNav.length === 0 ? (
+                    <Typography variant="body2" sx={{ opacity: 0.75, py: 1 }}>
+                      No sections found.
+                    </Typography>
+                  ) : (
+                    <List
+                      dense
+                      disablePadding
+                      subheader={
+                        <ListSubheader disableSticky sx={{ bgcolor: "transparent", px: 0, lineHeight: 1.8 }}>
+                          Click a section to open its overview
+                        </ListSubheader>
+                      }
+                      sx={{
+                        maxHeight: "calc(100vh - 220px)",
+                        overflowY: "auto",
+                        pr: 0.5,
+                      }}
+                    >
+                      {filteredSectionsForNav.map((sec) => {
+                        const active = String(sec.section_id) === String(sectionId);
+                        const primary = sec.code || "—";
+                        const secondaryParts = [];
+                        if (sec.year_level) secondaryParts.push(sec.year_level);
+                        if (sec.subject_code) secondaryParts.push(sec.subject_code);
+                        if (sec.class_name) secondaryParts.push(sec.class_name);
+                        const secondary = secondaryParts.join(" • ");
+
+                        return (
+                          <ListItemButton
+                            key={sec.section_id}
+                            onClick={() => handleOpenOtherSection(sec)}
+                            selected={active}
+                            sx={{
+                              borderRadius: 2,
+                              mb: 0.5,
+                              alignItems: "flex-start",
+                            }}
+                          >
+                            <ListItemText
+                              primary={
+                                <Stack direction="row" spacing={1} alignItems="center" sx={{ pr: 1 }}>
+                                  <Typography sx={{ fontWeight: active ? 900 : 700 }}>{primary}</Typography>
+                                  {active && (
+                                    <Chip
+                                      size="small"
+                                      label="Current"
+                                      sx={{ height: 20, fontSize: 11, borderRadius: 999 }}
+                                      color="primary"
+                                    />
+                                  )}
+                                </Stack>
+                              }
+                              secondary={
+                                <Typography variant="caption" sx={{ opacity: 0.8 }}>
+                                  {secondary || "—"}
+                                </Typography>
+                              }
+                            />
+                          </ListItemButton>
+                        );
+                      })}
+                    </List>
+                  )}
+
+                  <Divider sx={{ mt: 1.25, mb: 1.25 }} />
+
+                  <Button
+                    fullWidth
+                    variant="outlined"
+                    sx={{ borderRadius: 2, textTransform: "none" }}
+                    onClick={() => navigate("/schooladmin/sections")}
+                  >
+                    Manage Sections
                   </Button>
-                </Stack>
-
-                <Stack direction="row" spacing={1} flexWrap="wrap" sx={{ pt: 0.5 }}>
-                  <Chip size="small" variant="outlined" label={`Year: ${section.year_level || "-"}`} />
-                  <Chip size="small" variant="outlined" label={`Subject: ${section.subject_code || "-"}`} />
-                  <Chip size="small" variant="outlined" label={`Units: ${counts.units || 0}`} />
-                  <Chip size="small" variant="outlined" label={`Tasks: ${counts.tasks || 0}`} />
-                </Stack>
-              </Stack>
-            )}
-          </Paper>
-
-          {/* UNITS */}
-          <Paper
-            elevation={3}
-            sx={{
-              p: 2.25,
-              borderRadius: 3,
-              backgroundColor: "#ffffff",
-              border: "1px solid rgba(226,232,240,0.9)",
-              mb: 2.5,
-            }}
-          >
-            <Stack
-              direction={{ xs: "column", md: "row" }}
-              justifyContent="space-between"
-              alignItems={{ xs: "stretch", md: "center" }}
-              spacing={2}
-              sx={{ mb: 1.75 }}
-            >
-              <Stack direction="row" spacing={1} alignItems="center">
-                <AutoStoriesIcon fontSize="small" />
-                <Typography sx={{ fontWeight: 900 }}>Units</Typography>
-                <Chip size="small" variant="outlined" label={`${filteredUnits.length} total`} sx={{ borderRadius: 999 }} />
-              </Stack>
-
-              <TextField
-                size="small"
-                label="Search units"
-                value={unitSearch}
-                onChange={(e) => {
-                  setUnitSearch(e.target.value);
-                  setUnitsPage(1);
-                }}
-                sx={{ minWidth: { xs: "100%", md: 320 } }}
-              />
-            </Stack>
-
-            <Divider sx={{ mb: 2 }} />
-
-            {unitsLoading ? (
-              <Box sx={{ textAlign: "center", py: 3 }}>
-                <CircularProgress />
+                </Paper>
               </Box>
-            ) : pagedUnits.length === 0 ? (
-              <Typography variant="body2" sx={{ opacity: 0.75 }}>
-                No units found for this section.
-              </Typography>
-            ) : (
-              <>
-                <TableContainer>
-                  <Table size="small">
-                    <TableHead>
-                      <TableRow>
-                        <TableCell sx={{ fontWeight: 900 }}>Title</TableCell>
-                        <TableCell sx={{ fontWeight: 900 }}>Start</TableCell>
-                        <TableCell sx={{ fontWeight: 900 }}>End</TableCell>
-                        <TableCell sx={{ fontWeight: 900 }}>Updated</TableCell>
-                        <TableCell sx={{ fontWeight: 900 }} align="right">
-                          Actions
-                        </TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {pagedUnits.map((u) => (
-                        <TableRow key={u.unit_id} hover>
-                          <TableCell>{u.title || "-"}</TableCell>
-                          <TableCell>{fmtDate(u.start_date)}</TableCell>
-                          <TableCell>{fmtDate(u.end_date)}</TableCell>
-                          <TableCell>{fmtDate(u.updated_at || u.created_at)}</TableCell>
-                          <TableCell align="right">
-                            <Stack direction="row" spacing={1} justifyContent="flex-end">
-                              <Tooltip title="Export PDF (server generated)">
-                                <IconButton size="small" onClick={() => openUnitPdf(u.unit_id)}>
-                                  <PictureAsPdfIcon fontSize="small" />
-                                </IconButton>
-                              </Tooltip>
-                              <Tooltip title="Edit (SchoolAdmin editor)">
-                                <IconButton size="small" onClick={() => openUnitEdit(u.unit_id)}>
-                                  <EditIcon fontSize="small" />
-                                </IconButton>
-                              </Tooltip>
-                            </Stack>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-
-                <Box sx={{ display: "flex", justifyContent: "flex-end", mt: 2 }}>
-                  <Pagination
-                    count={unitsTotalPages}
-                    page={unitsPage}
-                    onChange={(_, v) => setUnitsPage(v)}
-                    color="primary"
-                  />
-                </Box>
-              </>
-            )}
-          </Paper>
-
-          {/* TASKS */}
-          <Paper
-            elevation={3}
-            sx={{
-              p: 2.25,
-              borderRadius: 3,
-              backgroundColor: "#ffffff",
-              border: "1px solid rgba(226,232,240,0.9)",
-            }}
-          >
-            <Stack
-              direction={{ xs: "column", md: "row" }}
-              justifyContent="space-between"
-              alignItems={{ xs: "stretch", md: "center" }}
-              spacing={2}
-              sx={{ mb: 1.75 }}
-            >
-              <Stack direction="row" spacing={1} alignItems="center">
-                <AssignmentIcon fontSize="small" />
-                <Typography sx={{ fontWeight: 900 }}>Tasks</Typography>
-                <Chip
-                  size="small"
-                  variant="outlined"
-                  label={`${counts.tasks || 0} total`}
-                  sx={{ borderRadius: 999 }}
-                />
-              </Stack>
-
-              <TextField
-                size="small"
-                label="Search tasks"
-                value={taskSearch}
-                onChange={(e) => {
-                  setTaskSearch(e.target.value);
-                  setTasksPage(1);
-                }}
-                sx={{ minWidth: { xs: "100%", md: 320 } }}
-              />
-            </Stack>
-
-            <Divider sx={{ mb: 2 }} />
-
-            {tasksLoading ? (
-              <Box sx={{ textAlign: "center", py: 3 }}>
-                <CircularProgress />
-              </Box>
-            ) : tasks.length === 0 ? (
-              <Typography variant="body2" sx={{ opacity: 0.75 }}>
-                No tasks found for this section.
-              </Typography>
-            ) : (
-              <>
-                <TableContainer>
-                  <Table size="small">
-                    <TableHead>
-                      <TableRow>
-                        <TableCell sx={{ fontWeight: 900 }}>Title</TableCell>
-                        <TableCell sx={{ fontWeight: 900 }}>Type</TableCell>
-                        <TableCell sx={{ fontWeight: 900 }}>Weight</TableCell>
-                        <TableCell sx={{ fontWeight: 900 }}>Due</TableCell>
-                        <TableCell sx={{ fontWeight: 900 }} align="right">
-                          Actions
-                        </TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {tasks.map((t) => (
-                        <TableRow key={t.task_id} hover>
-                          <TableCell>{t.title || "-"}</TableCell>
-                          <TableCell>{t.type || "-"}</TableCell>
-                          <TableCell>{t.weight ?? "-"}</TableCell>
-                          <TableCell>{fmtDate(t.due_at)}</TableCell>
-                          <TableCell align="right">
-                            <Stack direction="row" spacing={1} justifyContent="flex-end">
-                              <Tooltip title="Edit in Teacher editor">
-                                <IconButton size="small" onClick={() => openTaskEdit(t.task_id)}>
-                                  <EditIcon fontSize="small" />
-                                </IconButton>
-                              </Tooltip>
-                            </Stack>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-
-                <Box sx={{ display: "flex", justifyContent: "flex-end", mt: 2 }}>
-                  <Pagination
-                    count={tasksTotalPages}
-                    page={tasksPage}
-                    onChange={(_, v) => setTasksPage(v)}
-                    color="primary"
-                  />
-                </Box>
-              </>
-            )}
-          </Paper>
+            </Box>
+          </Box>
         </Box>
       </Box>
 
-      {/* FOOTER (exact dashboard vibe) */}
+      {/* FOOTER */}
       <Box
         sx={{
           py: 2.5,

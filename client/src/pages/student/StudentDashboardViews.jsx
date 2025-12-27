@@ -46,11 +46,12 @@ const SHELL_BG =
   "linear-gradient(180deg,#f8fbff 0%, #ffffff 48%, #ffffff 100%)";
 
 const CARD_SX = {
-  p: { xs: 2, md: 2.25 },
+  p: { xs: 1.5, sm: 2, md: 2.25 }, // ✅ tighter on phones
   borderRadius: 3,
   backgroundColor: "#fff",
   border: "1px solid rgba(226,232,240,0.95)",
   boxShadow: "0 10px 28px rgba(15,23,42,0.06)",
+  minWidth: 0, // ✅ allow shrink inside grids
 };
 
 const CARD_TITLE_SX = { fontWeight: 950, letterSpacing: "-0.02em" };
@@ -65,6 +66,7 @@ function SoftContainer({ children, sx }) {
         border: "1px solid rgba(226,232,240,0.85)",
         boxShadow: "0 16px 40px rgba(15,23,42,0.06)",
         overflow: "hidden",
+        minWidth: 0,
         ...sx,
       }}
     >
@@ -74,10 +76,9 @@ function SoftContainer({ children, sx }) {
 }
 
 /**
- * ✅ Active tab style changed to match your screenshot:
+ * ✅ Active tab style:
  * - Active card becomes SOLID primary blue
  * - White text/icons
- * - Looks like the blue "Attendance" pill/tab in your image (not a custom new style)
  */
 function MiniActionCard({ icon, title, subtitle, onClick, disabled, active }) {
   const theme = useTheme();
@@ -103,12 +104,14 @@ function MiniActionCard({ icon, title, subtitle, onClick, disabled, active }) {
         }
       }}
       sx={{
-        p: 1.6,
+        p: { xs: 1.25, sm: 1.6 },
         borderRadius: 3,
+        minWidth: 0,
 
-        // ✅ ACTIVE = solid blue like your screenshot tab
         backgroundColor: active ? p : "transparent",
-        backgroundImage: active ? "none" : "linear-gradient(135deg,#ffffff,#f8fafc)",
+        backgroundImage: active
+          ? "none"
+          : "linear-gradient(135deg,#ffffff,#f8fafc)",
 
         border: active ? `1px solid ${p}` : "1px solid rgba(226,232,240,0.95)",
         boxShadow: active
@@ -126,11 +129,7 @@ function MiniActionCard({ icon, title, subtitle, onClick, disabled, active }) {
               filter: active ? "brightness(1.02)" : "brightness(0.99)",
               transform: "translateY(-1px)",
             },
-        "&:active": disabled
-          ? undefined
-          : {
-              transform: "translateY(0px)",
-            },
+        "&:active": disabled ? undefined : { transform: "translateY(0px)" },
         "&:focus-visible": disabled
           ? undefined
           : {
@@ -141,15 +140,14 @@ function MiniActionCard({ icon, title, subtitle, onClick, disabled, active }) {
       aria-current={active ? "page" : undefined}
       title={active ? "Active tab" : undefined}
     >
-      <Stack direction="row" spacing={1.25} alignItems="center">
+      <Stack direction="row" spacing={1.25} alignItems="center" sx={{ minWidth: 0 }}>
         <Box
           sx={{
-            width: 42,
-            height: 42,
+            width: { xs: 38, sm: 42 },
+            height: { xs: 38, sm: 42 },
             borderRadius: 999,
             display: "grid",
             placeItems: "center",
-            // icon bubble matches active style (white-ish inside blue)
             background: active ? alpha("#fff", 0.16) : alpha(p, 0.12),
             border: active
               ? `1px solid ${alpha("#fff", 0.22)}`
@@ -158,7 +156,6 @@ function MiniActionCard({ icon, title, subtitle, onClick, disabled, active }) {
             flex: "0 0 auto",
           }}
         >
-          {/* Ensure icon becomes white when active */}
           <Box
             sx={{
               display: "grid",
@@ -176,6 +173,9 @@ function MiniActionCard({ icon, title, subtitle, onClick, disabled, active }) {
               fontWeight: 950,
               fontSize: 13.75,
               color: active ? "#fff" : "inherit",
+              whiteSpace: { xs: "nowrap", sm: "nowrap" },
+              overflow: "hidden",
+              textOverflow: "ellipsis",
             }}
             noWrap
           >
@@ -185,6 +185,9 @@ function MiniActionCard({ icon, title, subtitle, onClick, disabled, active }) {
             sx={{
               fontSize: 12.25,
               color: active ? alpha("#fff", 0.85) : "text.secondary",
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
             }}
             noWrap
           >
@@ -194,7 +197,6 @@ function MiniActionCard({ icon, title, subtitle, onClick, disabled, active }) {
 
         <Box sx={{ flex: 1 }} />
 
-        {/* Right-side glyph: keep subtle. Active shows a small white dot like a selected tab. */}
         {active ? (
           <Box
             sx={{
@@ -207,7 +209,7 @@ function MiniActionCard({ icon, title, subtitle, onClick, disabled, active }) {
             }}
           />
         ) : (
-          <OpenInNewIcon sx={{ fontSize: 18, opacity: 0.55 }} />
+          <OpenInNewIcon sx={{ fontSize: 18, opacity: 0.55, flex: "0 0 auto" }} />
         )}
       </Stack>
     </Paper>
@@ -274,6 +276,7 @@ function normalizeTimetableItem(item) {
 
 /* =========================================================
    TIMETABLE GRID (Full weekly block layout)
+   ✅ Mobile: horizontal scroll (no broken columns)
    ========================================================= */
 function StudentTimetableGrid({ items = [], blockTimes, onSelectClass }) {
   const normalized = React.useMemo(
@@ -304,17 +307,25 @@ function StudentTimetableGrid({ items = [], blockTimes, onSelectClass }) {
       sx={{
         border: (theme) => `1px solid ${theme.palette.divider}`,
         borderRadius: 3,
-        overflow: "hidden",
+        overflowX: "auto", // ✅ scroll on mobile
+        overflowY: "hidden",
         backgroundColor: "background.paper",
         boxShadow: "0 12px 28px rgba(15,23,42,0.06)",
+        WebkitOverflowScrolling: "touch",
       }}
     >
-      <Table size="small" sx={{ tableLayout: "fixed" }}>
+      <Table
+        size="small"
+        sx={{
+          tableLayout: "fixed",
+          minWidth: 860, // ✅ ensures columns don't compress into unreadable blobs
+        }}
+      >
         <TableHead>
           <TableRow>
             <TableCell
               sx={{
-                width: 155,
+                width: { xs: 120, sm: 155 }, // ✅ narrower on phones
                 backgroundColor: "grey.50",
                 borderRight: (theme) => `1px solid ${theme.palette.divider}`,
                 borderBottom: (theme) => `1px solid ${theme.palette.divider}`,
@@ -343,7 +354,13 @@ function StudentTimetableGrid({ items = [], blockTimes, onSelectClass }) {
                   variant="caption"
                   sx={{ fontWeight: 900, display: "block" }}
                 >
-                  {day.label}
+                  {/* ✅ show short labels on xs */}
+                  <Box component="span" sx={{ display: { xs: "inline", sm: "none" } }}>
+                    {day.short}
+                  </Box>
+                  <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>
+                    {day.label}
+                  </Box>
                 </Typography>
               </TableCell>
             ))}
@@ -361,6 +378,7 @@ function StudentTimetableGrid({ items = [], blockTimes, onSelectClass }) {
                     backgroundColor: "grey.50",
                     borderRight: (theme) => `1px solid ${theme.palette.divider}`,
                     borderBottom: (theme) => `1px solid ${theme.palette.divider}`,
+                    px: { xs: 1, sm: 2 },
                   }}
                 >
                   <Typography variant="body2" sx={{ fontWeight: 950 }}>
@@ -384,7 +402,7 @@ function StudentTimetableGrid({ items = [], blockTimes, onSelectClass }) {
                     <TableCell
                       key={day.value}
                       sx={{
-                        p: 0.9,
+                        p: { xs: 0.75, sm: 0.9 },
                         verticalAlign: "top",
                         borderRight: (theme) => `1px solid ${theme.palette.divider}`,
                         borderBottom: (theme) => `1px solid ${theme.palette.divider}`,
@@ -392,7 +410,7 @@ function StudentTimetableGrid({ items = [], blockTimes, onSelectClass }) {
                       }}
                     >
                       {cellItems.length === 0 ? (
-                        <Box sx={{ minHeight: 76 }} />
+                        <Box sx={{ minHeight: { xs: 64, sm: 76 } }} />
                       ) : (
                         cellItems.map((it, idx) => {
                           const title =
@@ -443,7 +461,7 @@ function StudentTimetableGrid({ items = [], blockTimes, onSelectClass }) {
                               }}
                               sx={{
                                 mb: 0.9,
-                                p: 1.15,
+                                p: { xs: 0.95, sm: 1.15 },
                                 borderRadius: 2.75,
                                 bgcolor: "background.paper",
                                 border: (theme) =>
@@ -461,6 +479,7 @@ function StudentTimetableGrid({ items = [], blockTimes, onSelectClass }) {
                                       transform: "translateY(-1px)",
                                     }
                                   : undefined,
+                                minWidth: 0,
                               }}
                               title={
                                 canOpen
@@ -530,7 +549,12 @@ export function StudentStatsRow({
   timetableCount = 0,
 }) {
   return (
-    <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: "wrap" }}>
+    <Stack
+      direction="row"
+      spacing={1}
+      alignItems="center"
+      sx={{ flexWrap: "wrap", minWidth: 0 }}
+    >
       <Chip
         size="small"
         icon={<EventIcon />}
@@ -562,6 +586,9 @@ export function StudentStatsRow({
 
 /* =========================================================
    Calendar
+   ✅ CHANGE:
+   - Default view = last week + this week + 2 weeks ahead (28 days)
+   - Title truncation with "..." (plus CSS ellipsis)
    ========================================================= */
 export function StudentCalendarCard({
   title,
@@ -574,159 +601,264 @@ export function StudentCalendarCard({
   openTask,
   openSchoolEvent,
 }) {
+  const theme = useTheme();
+
+  const localPad2 = React.useCallback((n) => String(n).padStart(2, "0"), []);
+  const p2 = typeof pad2 === "function" ? pad2 : localPad2;
+
+  const toISO = React.useCallback(
+    (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`,
+    [p2]
+  );
+
+  const startOfWeekSunday = React.useCallback((d) => {
+    const x = new Date(d);
+    x.setHours(0, 0, 0, 0);
+    const dow = x.getDay(); // Sun=0
+    x.setDate(x.getDate() - dow);
+    return x;
+  }, []);
+
+  const addDays = React.useCallback((d, days) => {
+    const x = new Date(d);
+    x.setDate(x.getDate() + days);
+    return x;
+  }, []);
+
+  const truncate = React.useCallback((s, max = 18) => {
+    const str = String(s || "").trim();
+    if (!str) return "";
+    if (str.length <= max) return str;
+    return `${str.slice(0, Math.max(0, max - 1))}…`;
+  }, []);
+
+  const getItemTitle = React.useCallback(
+    (evt) => {
+      // supports many shapes (task/event)
+      const t =
+        evt?.title ||
+        evt?.name ||
+        evt?.event_title ||
+        evt?.summary ||
+        evt?.subject ||
+        evt?.task?.title ||
+        evt?.task?._title ||
+        "Event";
+      return String(t || "Event").trim() || "Event";
+    },
+    []
+  );
+
+  // ✅ 28-day window: last week + this week + next 2 weeks
+  const { windowDays, windowStartISO, todayISO } = React.useMemo(() => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const thisWeekStart = startOfWeekSunday(today);
+    const start = addDays(thisWeekStart, -7); // last week start
+    const days = Array.from({ length: 28 }, (_, i) => addDays(start, i));
+
+    return {
+      windowDays: days,
+      windowStartISO: toISO(start),
+      todayISO: toISO(today),
+    };
+  }, [addDays, startOfWeekSunday, toISO]);
+
   return (
     <Paper elevation={0} sx={CARD_SX}>
       <Stack
         direction="row"
         justifyContent="space-between"
         alignItems="center"
-        sx={{ mb: 1.75 }}
+        sx={{ mb: 1.75, gap: 1 }}
       >
-        <Box>
-          <Typography variant="h6" sx={CARD_TITLE_SX}>
+        <Box sx={{ minWidth: 0 }}>
+          <Typography variant="h6" sx={CARD_TITLE_SX} noWrap>
             {title}
           </Typography>
           <Typography variant="body2" sx={MUTED_SX}>
-            School events + task deadlines
+            Showing: last week, this week, +2 weeks ahead
           </Typography>
         </Box>
       </Stack>
 
+      {/* ✅ horizontal scroll wrapper */}
       <Box
         sx={{
-          border: "1px solid rgba(226,232,240,0.95)",
-          display: "grid",
-          gridTemplateColumns: "repeat(7, 1fr)",
+          overflowX: "auto",
+          WebkitOverflowScrolling: "touch",
           borderRadius: 3,
-          overflow: "hidden",
-          background: "#fff",
         }}
       >
-        {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
-          <Box
-            key={day}
-            sx={{
-              background: "linear-gradient(180deg,#fbfdff,#f8fafc)",
-              py: 1,
-              borderRight: "1px solid rgba(226,232,240,0.95)",
-              borderBottom: "1px solid rgba(226,232,240,0.95)",
-              fontWeight: 900,
-              textAlign: "center",
-              fontSize: 13,
-              letterSpacing: "-0.01em",
-            }}
-          >
-            {day}
-          </Box>
-        ))}
-
-        {calendarDays.map((dayNum, idx) => {
-          const dateISO = dayNum
-            ? `${year}-${pad2(monthIndex0 + 1)}-${pad2(dayNum)}`
-            : "";
-          const todaysEvents = dayNum ? eventsByDay?.[dateISO] || [] : [];
-          const hasDeadline = dayNum ? !!dueDaySet?.has?.(dateISO) : false;
-
-          return (
+        <Box
+          sx={{
+            border: "1px solid rgba(226,232,240,0.95)",
+            display: "grid",
+            gridTemplateColumns: "repeat(7, 1fr)",
+            borderRadius: 3,
+            overflow: "hidden",
+            background: "#fff",
+            minWidth: 560, // ✅ keep columns readable on phones
+          }}
+        >
+          {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
             <Box
-              key={idx}
+              key={day}
               sx={{
-                minHeight: 94,
-                p: 1,
-                textAlign: "left",
-                background: dayNum
-                  ? hasDeadline
-                    ? "#fff5f5"
-                    : "#ffffff"
-                  : "#f9fafb",
+                background: "linear-gradient(180deg,#fbfdff,#f8fafc)",
+                py: { xs: 0.75, sm: 1 },
                 borderRight: "1px solid rgba(226,232,240,0.95)",
                 borderBottom: "1px solid rgba(226,232,240,0.95)",
+                fontWeight: 900,
+                textAlign: "center",
+                fontSize: { xs: 12, sm: 13 },
+                letterSpacing: "-0.01em",
               }}
             >
-              <Typography sx={{ fontSize: "0.8rem", fontWeight: 950, mb: 0.6 }}>
-                {dayNum || ""}
-              </Typography>
+              {day}
+            </Box>
+          ))}
 
-              {(todaysEvents || []).slice(0, 4).map((evt, i) => {
-                const isTask =
-                  evt?.kind === "TASK" || !!evt?.task || !!evt?.task_id;
+          {windowDays.map((d, idx) => {
+            const dateISO = toISO(d);
+            const todaysEvents = eventsByDay?.[dateISO] || [];
+            const hasDeadline = !!dueDaySet?.has?.(dateISO);
 
-                const bg = isTask
-                  ? `${evt?.color || evt?.task?.color || "#94a3b8"}22`
-                  : evt?.audience_type === "ALL_SCHOOL"
-                  ? "#e3f2fd"
-                  : "#ede7f6";
+            // "month context" (based on selected month from dashboard)
+            const inSelectedMonth =
+              typeof year === "number" &&
+              typeof monthIndex0 === "number" &&
+              d.getFullYear() === year &&
+              d.getMonth() === monthIndex0;
 
-                const key =
-                  evt?.event_id ||
-                  evt?.task_id ||
-                  evt?.task?.task_id ||
-                  `${dateISO}-${i}`;
+            const isToday = dateISO === todayISO;
 
-                const canOpen = isTask
-                  ? typeof openTask === "function"
-                  : typeof openSchoolEvent === "function";
-
-                return (
-                  <Box
-                    key={key}
-                    onClick={(e) => {
-                      e.preventDefault?.();
-                      e.stopPropagation?.();
-
-                      if (isTask) {
-                        if (typeof openTask === "function")
-                          openTask(evt?.task || evt, "calendar-pill");
-                        return;
-                      }
-                      if (typeof openSchoolEvent === "function")
-                        openSchoolEvent(evt, "calendar-school-event");
+            return (
+              <Box
+                key={`${windowStartISO}-${idx}`}
+                sx={{
+                  minHeight: { xs: 78, sm: 94 },
+                  p: { xs: 0.75, sm: 1 },
+                  textAlign: "left",
+                  background: hasDeadline ? "#fff5f5" : "#ffffff",
+                  opacity: inSelectedMonth ? 1 : 0.55, // ✅ dim days outside selected month
+                  borderRight: "1px solid rgba(226,232,240,0.95)",
+                  borderBottom: "1px solid rgba(226,232,240,0.95)",
+                  outline: isToday
+                    ? `2px solid ${alpha(theme.palette.primary.main, 0.55)}`
+                    : "none",
+                  outlineOffset: isToday ? -2 : 0,
+                }}
+              >
+                <Stack
+                  direction="row"
+                  alignItems="center"
+                  justifyContent="space-between"
+                  sx={{ mb: 0.6, gap: 1, minWidth: 0 }}
+                >
+                  <Typography
+                    sx={{
+                      fontSize: { xs: 12.25, sm: "0.8rem" },
+                      fontWeight: 950,
+                      lineHeight: 1.1,
                     }}
-                    role={canOpen ? "button" : undefined}
-                    tabIndex={canOpen ? 0 : -1}
-                    onKeyDown={(e) => {
-                      if (!canOpen) return;
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
+                  >
+                    {d.getDate()}
+                  </Typography>
+
+                  {/* small month label when crossing month boundary */}
+                  {d.getDate() === 1 ? (
+                    <Typography
+                      variant="caption"
+                      sx={{ color: "text.secondary", fontWeight: 900 }}
+                      noWrap
+                    >
+                      {d.toLocaleString(undefined, { month: "short" })}
+                    </Typography>
+                  ) : null}
+                </Stack>
+
+                {(todaysEvents || []).slice(0, 4).map((evt, i) => {
+                  const isTask =
+                    evt?.kind === "TASK" || !!evt?.task || !!evt?.task_id;
+
+                  const bg = isTask
+                    ? `${evt?.color || evt?.task?.color || "#94a3b8"}22`
+                    : evt?.audience_type === "ALL_SCHOOL"
+                    ? "#e3f2fd"
+                    : "#ede7f6";
+
+                  const key =
+                    evt?.event_id ||
+                    evt?.task_id ||
+                    evt?.task?.task_id ||
+                    `${dateISO}-${i}`;
+
+                  const fullTitle = getItemTitle(evt);
+                  const shortTitle = truncate(fullTitle, 18); // ✅ "..." truncation
+
+                  const canOpen = isTask
+                    ? typeof openTask === "function"
+                    : typeof openSchoolEvent === "function";
+
+                  return (
+                    <Box
+                      key={key}
+                      onClick={(e) => {
+                        e.preventDefault?.();
                         e.stopPropagation?.();
+
                         if (isTask) {
                           if (typeof openTask === "function")
-                            openTask(evt?.task || evt, "calendar-pill-key");
-                        } else {
-                          if (typeof openSchoolEvent === "function")
-                            openSchoolEvent(evt, "calendar-school-event-key");
+                            openTask(evt?.task || evt, "calendar-pill");
+                          return;
                         }
-                      }
-                    }}
-                    sx={{
-                      background: bg,
-                      fontSize: "0.72rem",
-                      px: 1,
-                      py: 0.38,
-                      borderRadius: 999,
-                      mb: 0.5,
-                      whiteSpace: "nowrap",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      cursor: canOpen ? "pointer" : "default",
-                      transition: "filter 120ms ease",
-                      "&:hover": canOpen
-                        ? { filter: "brightness(0.99)" }
-                        : undefined,
-                    }}
-                    title={
-                      isTask
-                        ? "Task (click to open)"
-                        : "School event (click to view details)"
-                    }
-                  >
-                    {evt?.title || "Event"}
-                  </Box>
-                );
-              })}
-            </Box>
-          );
-        })}
+                        if (typeof openSchoolEvent === "function")
+                          openSchoolEvent(evt, "calendar-school-event");
+                      }}
+                      role={canOpen ? "button" : undefined}
+                      tabIndex={canOpen ? 0 : -1}
+                      onKeyDown={(e) => {
+                        if (!canOpen) return;
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          e.stopPropagation?.();
+                          if (isTask) {
+                            if (typeof openTask === "function")
+                              openTask(evt?.task || evt, "calendar-pill-key");
+                          } else {
+                            if (typeof openSchoolEvent === "function")
+                              openSchoolEvent(evt, "calendar-school-event-key");
+                          }
+                        }
+                      }}
+                      sx={{
+                        background: bg,
+                        fontSize: { xs: 11, sm: "0.72rem" },
+                        px: 1,
+                        py: 0.38,
+                        borderRadius: 999,
+                        mb: 0.5,
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        cursor: canOpen ? "pointer" : "default",
+                        transition: "filter 120ms ease",
+                        "&:hover": canOpen
+                          ? { filter: "brightness(0.99)" }
+                          : undefined,
+                      }}
+                      title={fullTitle} // ✅ tooltip shows full title
+                    >
+                      {shortTitle}
+                    </Box>
+                  );
+                })}
+              </Box>
+            );
+          })}
+        </Box>
       </Box>
     </Paper>
   );
@@ -745,9 +877,9 @@ export function StudentTasksCard({ tasks = [], onOpenTask }) {
         direction="row"
         justifyContent="space-between"
         alignItems="center"
-        sx={{ mb: 1.1 }}
+        sx={{ mb: 1.1, gap: 1 }}
       >
-        <Typography variant="h6" sx={CARD_TITLE_SX}>
+        <Typography variant="h6" sx={CARD_TITLE_SX} noWrap>
           Tasks (this month)
         </Typography>
         <Chip
@@ -755,7 +887,7 @@ export function StudentTasksCard({ tasks = [], onOpenTask }) {
           label={`${tasks.length} item${tasks.length === 1 ? "" : "s"}`}
           variant="outlined"
           color="primary"
-          sx={{ borderRadius: 999, fontSize: 11, fontWeight: 900 }}
+          sx={{ borderRadius: 999, fontSize: 11, fontWeight: 900, flex: "0 0 auto" }}
         />
       </Stack>
 
@@ -769,7 +901,9 @@ export function StudentTasksCard({ tasks = [], onOpenTask }) {
         <Stack spacing={1.1}>
           {tasks.map((t) => {
             const open = () =>
-              typeof onOpenTask === "function" ? onOpenTask(t, "tasks-list") : null;
+              typeof onOpenTask === "function"
+                ? onOpenTask(t, "tasks-list")
+                : null;
 
             return (
               <Paper
@@ -795,17 +929,25 @@ export function StudentTasksCard({ tasks = [], onOpenTask }) {
                   display: "flex",
                   justifyContent: "space-between",
                   alignItems: "center",
+                  gap: 1,
                   border: "1px solid rgba(226,232,240,0.92)",
                   borderLeft: `5px solid ${t._color}`,
                   background: "linear-gradient(135deg,#ffffff,#f8fafc)",
                   boxShadow: "0 8px 18px rgba(15,23,42,0.05)",
                   cursor: "pointer",
                   transition: "transform 120ms ease, filter 120ms ease",
-                  "&:hover": { filter: "brightness(0.99)", transform: "translateY(-1px)" },
+                  "&:hover": {
+                    filter: "brightness(0.99)",
+                    transform: "translateY(-1px)",
+                  },
                   "&:focus-visible": {
-                    outline: `3px solid ${alpha(theme.palette.primary.main, 0.22)}`,
+                    outline: `3px solid ${alpha(
+                      theme.palette.primary.main,
+                      0.22
+                    )}`,
                     outlineOffset: 2,
                   },
+                  minWidth: 0,
                 }}
                 title="Click to open task"
               >
@@ -813,7 +955,10 @@ export function StudentTasksCard({ tasks = [], onOpenTask }) {
                   <Typography sx={{ fontWeight: 950, fontSize: 14 }} noWrap>
                     {t._title}
                   </Typography>
-                  <Typography sx={{ fontSize: 12.5, color: "text.secondary" }} noWrap>
+                  <Typography
+                    sx={{ fontSize: 12.5, color: "text.secondary" }}
+                    noWrap
+                  >
                     {t._type ? `${t._type} • ` : ""}Due: {t._due || "—"}
                   </Typography>
                 </Box>
@@ -831,6 +976,7 @@ export function StudentTasksCard({ tasks = [], onOpenTask }) {
                     fontSize: 12.5,
                     fontWeight: 950,
                     borderRadius: 999,
+                    flex: "0 0 auto",
                   }}
                 >
                   View
@@ -854,7 +1000,7 @@ export function StudentTimetableCard({ timetableItems = [], onOpenTimetable }) {
     <Paper elevation={0} sx={CARD_SX}>
       <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.9 }}>
         <ScheduleIcon fontSize="small" />
-        <Typography variant="h6" sx={CARD_TITLE_SX}>
+        <Typography variant="h6" sx={CARD_TITLE_SX} noWrap>
           My Timetable
         </Typography>
         <Box sx={{ flex: 1 }} />
@@ -862,7 +1008,7 @@ export function StudentTimetableCard({ timetableItems = [], onOpenTimetable }) {
           size="small"
           label={`${count} slot${count === 1 ? "" : "s"}`}
           variant="outlined"
-          sx={{ borderRadius: 999, fontSize: 11, fontWeight: 900 }}
+          sx={{ borderRadius: 999, fontSize: 11, fontWeight: 900, flex: "0 0 auto" }}
         />
       </Stack>
 
@@ -879,7 +1025,12 @@ export function StudentTimetableCard({ timetableItems = [], onOpenTimetable }) {
           onClick={() =>
             typeof onOpenTimetable === "function" ? onOpenTimetable() : null
           }
-          sx={{ borderRadius: 999, textTransform: "none", fontWeight: 950, px: 2 }}
+          sx={{
+            borderRadius: 999,
+            textTransform: "none",
+            fontWeight: 950,
+            px: 2,
+          }}
         >
           Open timetable
         </Button>
@@ -901,7 +1052,12 @@ export function StudentTimetableView({
 
   return (
     <Box>
-      <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.75 }}>
+      <Stack
+        direction={{ xs: "column", sm: "row" }}
+        spacing={1}
+        alignItems={{ xs: "flex-start", sm: "center" }}
+        sx={{ mb: 1.75 }}
+      >
         <Button
           size="small"
           variant="text"
@@ -912,7 +1068,14 @@ export function StudentTimetableView({
           Back
         </Button>
 
-        <Typography variant="h5" sx={{ fontWeight: 950, letterSpacing: "-0.02em" }}>
+        <Typography
+          variant="h5"
+          sx={{
+            fontWeight: 950,
+            letterSpacing: "-0.02em",
+            fontSize: { xs: 20, sm: 24 },
+          }}
+        >
           My Timetable
         </Typography>
 
@@ -949,6 +1112,7 @@ export function StudentTimetableView({
 
 /* =========================================================
    STUDENT CLASS WORKSPACE (Teacher dashboard replica feel)
+   ✅ Mobile: reduce forced noWrap issues + safer chip wrapping
    ========================================================= */
 export function StudentClassWorkspace({
   sectionId,
@@ -967,7 +1131,10 @@ export function StudentClassWorkspace({
   const theme = useTheme();
 
   const classTitle =
-    classObj?.subject_name || classObj?.class_name || classObj?.section_code || "Class";
+    classObj?.subject_name ||
+    classObj?.class_name ||
+    classObj?.section_code ||
+    "Class";
 
   const teacherLine =
     classObj?.teacher_name || classObj?.teacher_email
@@ -1078,6 +1245,7 @@ export function StudentClassWorkspace({
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
+            gap: 1,
             border: "1px solid rgba(226,232,240,0.92)",
             borderLeft: `5px solid ${t._color || t.color || "#94a3b8"}`,
             background: "linear-gradient(135deg,#ffffff,#f8fafc)",
@@ -1089,6 +1257,7 @@ export function StudentClassWorkspace({
               outline: `3px solid ${alpha(theme.palette.primary.main, 0.22)}`,
               outlineOffset: 2,
             },
+            minWidth: 0,
           }}
           title="Click to open task"
         >
@@ -1120,6 +1289,7 @@ export function StudentClassWorkspace({
               fontSize: 12.5,
               fontWeight: 950,
               borderRadius: 999,
+              flex: "0 0 auto",
             }}
           >
             View
@@ -1138,6 +1308,7 @@ export function StudentClassWorkspace({
       sx={{
         flexWrap: "wrap",
         justifyContent: { xs: "flex-start", md: "flex-end" },
+        minWidth: 0,
       }}
     >
       <Chip
@@ -1181,9 +1352,14 @@ export function StudentClassWorkspace({
   );
 
   return (
-    <Box>
+    <Box sx={{ minWidth: 0 }}>
       {/* Top mini-bar */}
-      <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.6 }}>
+      <Stack
+        direction={{ xs: "column", sm: "row" }}
+        spacing={1}
+        alignItems={{ xs: "flex-start", sm: "center" }}
+        sx={{ mb: 1.6 }}
+      >
         <Button
           size="small"
           variant="text"
@@ -1214,15 +1390,16 @@ export function StudentClassWorkspace({
         </Button>
       </Stack>
 
-      {/* ===== Teacher-style big shell (replica vibe) ===== */}
+      {/* ===== Teacher-style big shell ===== */}
       <SoftContainer sx={{ mb: 2 }}>
         {/* Header block */}
-        <Box sx={{ p: { xs: 2, md: 2.25 } }}>
+        <Box sx={{ p: { xs: 1.5, sm: 2, md: 2.25 } }}>
           <Stack
             direction={{ xs: "column", md: "row" }}
             spacing={2}
             alignItems={{ xs: "flex-start", md: "center" }}
             justifyContent="space-between"
+            sx={{ minWidth: 0 }}
           >
             <Stack direction="row" spacing={1.5} alignItems="center" sx={{ minWidth: 0 }}>
               <Box
@@ -1242,10 +1419,28 @@ export function StudentClassWorkspace({
               </Box>
 
               <Box sx={{ minWidth: 0 }}>
-                <Typography variant="h5" sx={{ fontWeight: 950, letterSpacing: "-0.02em" }} noWrap>
+                <Typography
+                  variant="h5"
+                  sx={{
+                    fontWeight: 950,
+                    letterSpacing: "-0.02em",
+                    fontSize: { xs: 18.5, sm: 22, md: 24 },
+                    whiteSpace: { xs: "normal", sm: "nowrap" }, // ✅ allow wrap on phones
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                  }}
+                >
                   {classTitle}
                 </Typography>
-                <Typography variant="body2" sx={{ ...MUTED_SX }} noWrap>
+                <Typography
+                  variant="body2"
+                  sx={{
+                    ...MUTED_SX,
+                    whiteSpace: { xs: "normal", sm: "nowrap" }, // ✅ allow wrap on phones
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                  }}
+                >
                   {classObj?.class_name ? `Class: ${classObj.class_name}` : "Class workspace"}
                   {classObj?.section_code ? ` • Section: ${classObj.section_code}` : ""}
                   {teacherLine ? ` • ${teacherLine}` : ""}
@@ -1260,7 +1455,7 @@ export function StudentClassWorkspace({
         </Box>
 
         {/* Content body */}
-        <Box sx={{ px: { xs: 2, md: 2.25 }, pb: { xs: 2, md: 2.25 } }}>
+        <Box sx={{ px: { xs: 1.5, sm: 2, md: 2.25 }, pb: { xs: 1.5, sm: 2, md: 2.25 } }}>
           {loading && (
             <Paper elevation={0} sx={{ ...CARD_SX, mb: 2 }}>
               <Typography sx={{ fontWeight: 950 }}>Loading class workspace…</Typography>
@@ -1277,11 +1472,15 @@ export function StudentClassWorkspace({
 
           {!loading && !error ? (
             <>
-              {/* ===== Quick actions (ACTIVE now shows SOLID BLUE like your screenshot) ===== */}
+              {/* Quick actions */}
               <Box
                 sx={{
                   display: "grid",
-                  gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr", lg: "1fr 1fr 1fr 1fr" },
+                  gridTemplateColumns: {
+                    xs: "1fr",
+                    sm: "1fr 1fr",
+                    lg: "1fr 1fr 1fr 1fr",
+                  },
                   gap: 1.5,
                   mb: 2.25,
                 }}
@@ -1310,16 +1509,21 @@ export function StudentClassWorkspace({
                 <MiniActionCard
                   icon={<StarIcon sx={{ fontSize: 22 }} />}
                   title="Unit Plan"
-                  subtitle={unitPlanPdf?.url ? "PDF available (read-only)" : "Coming soon (PDF not published)"}
+                  subtitle={
+                    unitPlanPdf?.url
+                      ? "PDF available (read-only)"
+                      : "Coming soon (PDF not published)"
+                  }
                   onClick={() => setClassTab("unitplan")}
-                  disabled={!unitPlanPdf?.url && !unitPlan && sectionUnits.length === 0 && units.length === 0}
+                  disabled={
+                    !unitPlanPdf?.url &&
+                    !unitPlan &&
+                    sectionUnits.length === 0 &&
+                    units.length === 0
+                  }
                   active={classTab === "unitplan"}
                 />
               </Box>
-
-              {/* =========================
-                 TAB CONTENT
-                 ========================= */}
 
               {/* OVERVIEW */}
               {classTab === "overview" ? (
@@ -1328,13 +1532,14 @@ export function StudentClassWorkspace({
                     display: "grid",
                     gridTemplateColumns: { xs: "1fr", lg: "3fr 2fr" },
                     gap: 2.25,
+                    minWidth: 0,
                   }}
                 >
                   {/* LEFT: Upcoming tasks */}
                   <Paper elevation={0} sx={CARD_SX}>
                     <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
                       <ChecklistIcon fontSize="small" />
-                      <Typography variant="h6" sx={CARD_TITLE_SX}>
+                      <Typography variant="h6" sx={CARD_TITLE_SX} noWrap>
                         Upcoming Tasks
                       </Typography>
 
@@ -1344,7 +1549,7 @@ export function StudentClassWorkspace({
                         size="small"
                         variant="outlined"
                         label={`${upcomingClassTasks.length} upcoming`}
-                        sx={{ borderRadius: 999, fontWeight: 900 }}
+                        sx={{ borderRadius: 999, fontWeight: 900, flex: "0 0 auto" }}
                       />
                     </Stack>
 
@@ -1357,7 +1562,11 @@ export function StudentClassWorkspace({
                     ) : (
                       <Stack spacing={1.05}>
                         {upcomingClassTasks.slice(0, 15).map((t) => (
-                          <TaskRow key={t._task_id || t.task_id} t={t} source="class-upcoming" />
+                          <TaskRow
+                            key={t._task_id || t.task_id}
+                            t={t}
+                            source="class-upcoming"
+                          />
                         ))}
                       </Stack>
                     )}
@@ -1367,7 +1576,7 @@ export function StudentClassWorkspace({
                       <>
                         <Divider sx={{ my: 1.75 }} />
                         <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
-                          <Typography variant="subtitle2" sx={{ fontWeight: 950 }}>
+                          <Typography variant="subtitle2" sx={{ fontWeight: 950 }} noWrap>
                             Past Tasks
                           </Typography>
                           <Chip
@@ -1375,7 +1584,7 @@ export function StudentClassWorkspace({
                             color="warning"
                             variant="outlined"
                             label={`${pastClassTasks.length}`}
-                            sx={{ borderRadius: 999, fontWeight: 900 }}
+                            sx={{ borderRadius: 999, fontWeight: 900, flex: "0 0 auto" }}
                           />
                           <Box sx={{ flex: 1 }} />
                           <Button
@@ -1390,7 +1599,11 @@ export function StudentClassWorkspace({
 
                         <Stack spacing={1.05}>
                           {pastClassTasks.slice(0, 6).map((t) => (
-                            <TaskRow key={t._task_id || t.task_id} t={t} source="class-past-preview" />
+                            <TaskRow
+                              key={t._task_id || t.task_id}
+                              t={t}
+                              source="class-past-preview"
+                            />
                           ))}
                         </Stack>
                       </>
@@ -1398,11 +1611,11 @@ export function StudentClassWorkspace({
                   </Paper>
 
                   {/* RIGHT: Unit Plan + Resources */}
-                  <Stack spacing={2.25}>
+                  <Stack spacing={2.25} sx={{ minWidth: 0 }}>
                     <Paper elevation={0} sx={CARD_SX}>
                       <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
                         <AutoStoriesIcon fontSize="small" />
-                        <Typography variant="h6" sx={CARD_TITLE_SX}>
+                        <Typography variant="h6" sx={CARD_TITLE_SX} noWrap>
                           Unit Plan (Read-only)
                         </Typography>
 
@@ -1507,11 +1720,11 @@ export function StudentClassWorkspace({
                       )}
                     </Paper>
 
-                    {/* ✅ Resources list: clicking the row/title works (no need to click Open) */}
+                    {/* Resources preview */}
                     <Paper elevation={0} sx={CARD_SX}>
                       <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
                         <FolderIcon fontSize="small" />
-                        <Typography variant="h6" sx={CARD_TITLE_SX}>
+                        <Typography variant="h6" sx={CARD_TITLE_SX} noWrap>
                           Resources
                         </Typography>
 
@@ -1572,6 +1785,7 @@ export function StudentClassWorkspace({
                                     outline: `3px solid ${alpha(theme.palette.primary.main, 0.18)}`,
                                     outlineOffset: 2,
                                   },
+                                  minWidth: 0,
                                 }}
                                 title="Click to open"
                               >
@@ -1580,6 +1794,7 @@ export function StudentClassWorkspace({
                                   spacing={1}
                                   alignItems="center"
                                   justifyContent="space-between"
+                                  sx={{ minWidth: 0, gap: 1 }}
                                 >
                                   <Box sx={{ minWidth: 0 }}>
                                     <Typography sx={{ fontWeight: 950, fontSize: 13.25 }} noWrap>
@@ -1599,7 +1814,12 @@ export function StudentClassWorkspace({
                                       e.stopPropagation?.();
                                       openRes();
                                     }}
-                                    sx={{ textTransform: "none", fontWeight: 950, borderRadius: 999 }}
+                                    sx={{
+                                      textTransform: "none",
+                                      fontWeight: 950,
+                                      borderRadius: 999,
+                                      flex: "0 0 auto",
+                                    }}
                                   >
                                     Open
                                   </Button>
@@ -1626,12 +1846,13 @@ export function StudentClassWorkspace({
                     display: "grid",
                     gridTemplateColumns: { xs: "1fr", lg: "1fr 1fr" },
                     gap: 2.25,
+                    minWidth: 0,
                   }}
                 >
                   <Paper elevation={0} sx={CARD_SX}>
                     <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
                       <ChecklistIcon fontSize="small" />
-                      <Typography variant="h6" sx={CARD_TITLE_SX}>
+                      <Typography variant="h6" sx={CARD_TITLE_SX} noWrap>
                         Upcoming Tasks
                       </Typography>
                       <Box sx={{ flex: 1 }} />
@@ -1639,7 +1860,7 @@ export function StudentClassWorkspace({
                         size="small"
                         variant="outlined"
                         label={`${upcomingClassTasks.length}`}
-                        sx={{ borderRadius: 999, fontWeight: 900 }}
+                        sx={{ borderRadius: 999, fontWeight: 900, flex: "0 0 auto" }}
                       />
                     </Stack>
                     <Divider sx={{ mb: 1.4 }} />
@@ -1660,7 +1881,7 @@ export function StudentClassWorkspace({
                   <Paper elevation={0} sx={CARD_SX}>
                     <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
                       <ChecklistIcon fontSize="small" />
-                      <Typography variant="h6" sx={CARD_TITLE_SX}>
+                      <Typography variant="h6" sx={CARD_TITLE_SX} noWrap>
                         Past Tasks
                       </Typography>
                       <Box sx={{ flex: 1 }} />
@@ -1669,7 +1890,7 @@ export function StudentClassWorkspace({
                         color="warning"
                         variant="outlined"
                         label={`${pastClassTasks.length}`}
-                        sx={{ borderRadius: 999, fontWeight: 900 }}
+                        sx={{ borderRadius: 999, fontWeight: 900, flex: "0 0 auto" }}
                       />
                     </Stack>
                     <Divider sx={{ mb: 1.4 }} />
@@ -1692,9 +1913,9 @@ export function StudentClassWorkspace({
               {/* RESOURCES TAB */}
               {classTab === "resources" ? (
                 <Paper elevation={0} sx={CARD_SX}>
-                  <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+                  <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1, gap: 1 }}>
                     <FolderIcon fontSize="small" />
-                    <Typography variant="h6" sx={CARD_TITLE_SX}>
+                    <Typography variant="h6" sx={CARD_TITLE_SX} noWrap>
                       Resources
                     </Typography>
                     <Box sx={{ flex: 1 }} />
@@ -1702,7 +1923,7 @@ export function StudentClassWorkspace({
                       size="small"
                       variant="outlined"
                       label={`${resources.length}`}
-                      sx={{ borderRadius: 999, fontWeight: 900 }}
+                      sx={{ borderRadius: 999, fontWeight: 900, flex: "0 0 auto" }}
                     />
                   </Stack>
 
@@ -1753,6 +1974,7 @@ export function StudentClassWorkspace({
                                 outline: `3px solid ${alpha(theme.palette.primary.main, 0.18)}`,
                                 outlineOffset: 2,
                               },
+                              minWidth: 0,
                             }}
                             title="Click to open"
                           >
@@ -1761,6 +1983,7 @@ export function StudentClassWorkspace({
                               spacing={1}
                               alignItems="center"
                               justifyContent="space-between"
+                              sx={{ minWidth: 0, gap: 1 }}
                             >
                               <Box sx={{ minWidth: 0 }}>
                                 <Typography sx={{ fontWeight: 950, fontSize: 13.25 }} noWrap>
@@ -1784,6 +2007,7 @@ export function StudentClassWorkspace({
                                   textTransform: "none",
                                   fontWeight: 950,
                                   borderRadius: 999,
+                                  flex: "0 0 auto",
                                 }}
                               >
                                 Open
@@ -1807,7 +2031,7 @@ export function StudentClassWorkspace({
                 <Paper elevation={0} sx={CARD_SX}>
                   <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
                     <AutoStoriesIcon fontSize="small" />
-                    <Typography variant="h6" sx={CARD_TITLE_SX}>
+                    <Typography variant="h6" sx={CARD_TITLE_SX} noWrap>
                       Unit Plan (Read-only)
                     </Typography>
                     <Box sx={{ flex: 1 }} />
@@ -1883,6 +2107,7 @@ export function StudentClassWorkspace({
                                       outlineOffset: 2,
                                     }
                                   : undefined,
+                                minWidth: 0,
                               }}
                               title={canOpen ? "Click to open PDF" : "No PDF available yet"}
                             >
@@ -1929,6 +2154,7 @@ export function StudentClassWorkspace({
                                   fontWeight: 950,
                                   borderRadius: 999,
                                   whiteSpace: "nowrap",
+                                  flex: "0 0 auto",
                                 }}
                               >
                                 Open PDF

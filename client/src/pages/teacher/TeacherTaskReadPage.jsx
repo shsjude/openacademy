@@ -1695,7 +1695,7 @@ function StudentSubmissionCard({
                         label="Score"
                         value={gradeValue ?? ""}
                         onChange={(e) => onGradeChange(e.target.value)}
-                        disabled={!submissionId || savingFeedback}
+                        disabled={savingFeedback}
                         InputProps={{
                           readOnly,
                           endAdornment: (
@@ -1798,7 +1798,7 @@ function StudentSubmissionCard({
                       multiline
                       minRows={3}
                       maxRows={10}
-                      disabled={!submissionId || savingFeedback}
+                      disabled={savingFeedback}
                       InputProps={{ readOnly }}
                       sx={{
                         "& .MuiInputBase-root": {
@@ -1863,7 +1863,7 @@ function StudentSubmissionCard({
                               )
                             }
                             onClick={onSaveFeedback}
-                            disabled={!submissionId || savingFeedback}
+                            disabled={savingFeedback}
                             sx={PILL_BTN_SX}
                           >
                             {savingFeedback
@@ -2006,6 +2006,10 @@ export default function TeacherTaskReadPage() {
   // ✅ NEW: grade drafts + saved grades
   const [gradeDrafts, setGradeDrafts] = useState({}); // { [submissionId]: "90" }
   const [gradeSavedById, setGradeSavedById] = useState({}); // { [submissionId]: 90 }
+
+  // ✅ NEW: grade drafts + saved grades for students with NO submission yet
+  const [gradeDraftsByStudent, setGradeDraftsByStudent] = useState({}); // { [studentId]: "90" }
+  const [gradeSavedByStudent, setGradeSavedByStudent] = useState({}); // { [studentId]: 90 }
 
   // ✅ which submissions are in "edit" mode (we reuse this for BOTH grade + feedback)
   const [feedbackEditingIds, setFeedbackEditingIds] = useState({}); // { [submissionId]: true }
@@ -2327,6 +2331,20 @@ export default function TeacherTaskReadPage() {
   const dueAtForStatus =
     task?.due_at || (dueDate ? `${dueDate}T00:00:00.000Z` : null);
 
+  // ✅ submissions/all returns one row per student containing grade fields (even with no submissions)
+  // We keep a quick lookup map so Teacher view can display grades for "no submission yet" rows.
+  const submissionsMetaByStudent = useMemo(() => {
+    const map = new Map();
+    const raw = Array.isArray(submissions) ? submissions : [];
+    for (const r of raw) {
+      const sid = r?.student_id;
+      if (!sid) continue;
+      map.set(String(sid), r);
+    }
+    return map;
+  }, [submissions]);
+
+
   const studentRows = useMemo(() => {
     const rows = [];
     for (const st of rosterStudents) {
@@ -2350,10 +2368,14 @@ export default function TeacherTaskReadPage() {
       const latestFiles = Array.isArray(latest?.files) ? latest.files : [];
       const latestSubmissionId = latest?.submission_id || null;
 
-      const latestFeedback = safeText(latest?.feedback || "").trim();
+      const meta = submissionsMetaByStudent.get(String(studentId || "")) || null;
 
-      // NEW: latest grade signals (if returned in submissions list)
-      const latestScoreRaw = latest?.score_raw ?? null;
+      // Grade/feedback are stored at the student-level in /teacher/tasks/:taskId/submissions/all
+      // (even when there is NO submission yet). Fall back to attempt-level fields if present.
+      const latestFeedback = safeText(meta?.feedback ?? latest?.feedback ?? "").trim();
+
+      const latestScoreRaw =
+        meta?.score_raw ?? (latest?.score_raw ?? null);
 
       rows.push({
         studentId: studentId || displayName,
@@ -2370,9 +2392,44 @@ export default function TeacherTaskReadPage() {
       });
     }
     return rows;
-  }, [rosterStudents, attemptsByStudent, dueAtForStatus]);
+  }, [rosterStudents, attemptsByStudent, dueAtForStatus, submissionsMetaByStudent]);
 
-  // seed feedback drafts from latest
+  
+  // ✅ hydrate saved grades for students with NO submission from /submissions/all
+  // so the Teacher view can display "Not graded" vs an actual score.
+  useEffect(() => {
+    const raw = Array.isArray(submissions) ? submissions : [];
+    if (!raw.length) return;
+
+    // 1) seed saved grades by student
+    setGradeSavedByStudent((prev) => {
+      const next = { ...prev };
+      for (const r of raw) {
+        const sid = r?.student_id ? String(r.student_id) : "";
+        if (!sid) continue;
+        const sr = r?.score_raw ?? r?.grade?.score_raw ?? null;
+        if (sr === null || sr === undefined) continue;
+        if (next[sid] === undefined) next[sid] = sr;
+      }
+      return next;
+    });
+
+    // 2) seed grade drafts by student (only if empty)
+    setGradeDraftsByStudent((prev) => {
+      const next = { ...prev };
+      for (const r of raw) {
+        const sid = r?.student_id ? String(r.student_id) : "";
+        if (!sid) continue;
+        if (next[sid] !== undefined && next[sid] !== null && next[sid] !== "")
+          continue;
+        const sr = r?.score_raw ?? r?.grade?.score_raw ?? null;
+        next[sid] = sr === null || sr === undefined ? "" : String(sr);
+      }
+      return next;
+    });
+  }, [submissions]);
+
+// seed feedback drafts from latest
   useEffect(() => {
     setFeedbackDrafts((prev) => {
       const next = { ...prev };
@@ -2816,13 +2873,12 @@ export default function TeacherTaskReadPage() {
       if (!authHeaders) throw new Error("Not authenticated.");
       if (!submissionId) throw new Error("Missing submissionId.");
 
-      // score_raw is expected as number 0..100 or null
-      const payload = {
-        feedback: safeText(feedback || ""),
-        score_raw: score_raw === null ? null : score_raw,
-      };
+      const feedbackTrim = safeText(feedback || "").trim();
 
-      const tryPut = async (url) => {
+      // If feedback-only (no score), backend expects PUT /teacher/submissions/:id/feedback
+      const isFeedbackOnly = score_raw === null && feedbackTrim !== "";
+
+      const tryPut = async (url, payload) => {
         const res = await fetch(url, {
           method: "PUT",
           headers: { ...authHeaders, "Content-Type": "application/json" },
@@ -2832,36 +2888,36 @@ export default function TeacherTaskReadPage() {
         const data = await readJsonSafe(res);
         if (!res.ok)
           throw new Error(
-            data?.error ||
-              data?.message ||
-              `Failed to save (HTTP ${res.status})`
+            data?.error || data?.message || `Failed to save (HTTP ${res.status})`
           );
         return data;
       };
 
-      const url1 = `${API_BASE}/teacher/submissions/${encodeURIComponent(
+      const urlSubmission = `${API_BASE}/teacher/submissions/${encodeURIComponent(
         submissionId
       )}`;
-      const url2 = `${API_BASE}/teacher/submissions/${encodeURIComponent(
+      const urlFeedback = `${API_BASE}/teacher/submissions/${encodeURIComponent(
         submissionId
       )}/feedback`;
+
+      const payloadSubmission = {
+        feedback: feedbackTrim,
+        score_raw: score_raw === null ? null : score_raw,
+      };
+      const payloadFeedbackOnly = { feedback: feedbackTrim };
 
       // eslint-disable-next-line no-console
       console.log("[GRADE+FEEDBACK][SAVE] PUT", {
         submissionId,
-        url1,
-        payload,
+        url: isFeedbackOnly ? urlFeedback : urlSubmission,
+        payload: isFeedbackOnly ? payloadFeedbackOnly : payloadSubmission,
       });
 
-      try {
-        await tryPut(url1);
-      } catch (e1) {
-        // eslint-disable-next-line no-console
-        console.warn(
-          "[GRADE+FEEDBACK][SAVE] primary failed, trying fallback",
-          e1?.message || e1
-        );
-        await tryPut(url2);
+      if (isFeedbackOnly) {
+        await tryPut(urlFeedback, payloadFeedbackOnly);
+      } else {
+        // grading (and optional feedback) goes to /teacher/submissions/:submissionId
+        await tryPut(urlSubmission, payloadSubmission);
       }
 
       // hydrate fresh
@@ -2908,6 +2964,56 @@ export default function TeacherTaskReadPage() {
       }
     },
     [authHeaders, task?.task_id]
+  );
+
+  // ✅ Save grade when student has NO submission yet
+  const saveGradeForStudentNoSubmission = useCallback(
+    async ({ taskId, studentId, score_raw }) => {
+      if (!authHeaders) throw new Error("Not authenticated.");
+      if (!taskId) throw new Error("Missing taskId.");
+      if (!studentId) throw new Error("Missing studentId.");
+
+      const scoreN = toNum(score_raw);
+      if (scoreN === null) throw new Error("Score is required.");
+      const scoreClamped = clamp(scoreN, 0, 100);
+
+      const url = `${API_BASE}/teacher/tasks/${encodeURIComponent(
+        taskId
+      )}/grades/${encodeURIComponent(studentId)}`;
+
+      const payload = { score_raw: scoreClamped };
+
+      // eslint-disable-next-line no-console
+      console.log("[GRADE][NO_SUBMISSION][SAVE] PUT", {
+        taskId,
+        studentId,
+        url,
+        payload,
+      });
+
+      const res = await fetch(url, {
+        method: "PUT",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify(payload),
+      });
+      const data = await readJsonSafe(res);
+      if (!res.ok)
+        throw new Error(
+          data?.error ||
+            data?.message ||
+            `Failed to save grade (HTTP ${res.status})`
+        );
+
+      setGradeSavedByStudent((prev) => ({ ...prev, [studentId]: scoreClamped }));
+      setGradeDraftsByStudent((prev) => ({
+        ...prev,
+        [studentId]: String(scoreClamped),
+      }));
+
+      return data;
+    },
+    [authHeaders]
   );
 
   const openAttempts = useCallback((row) => {
@@ -3728,10 +3834,14 @@ export default function TeacherTaskReadPage() {
 
                             const gradeDraft = sid
                               ? gradeDrafts[sid] ?? ""
-                              : "";
+                              : gradeDraftsByStudent[row.studentId] ?? "";
+
+                            // ✅ saved grade can exist even with NO submission (stored in grades table)
                             const savedGrade = sid
-                              ? gradeSavedById[sid] ?? null
-                              : null;
+                              ? gradeSavedById[sid] ?? row.latestScoreRaw ?? null
+                              : gradeSavedByStudent[row.studentId] ??
+                                row.latestScoreRaw ??
+                                null;
 
                             return (
                               <StudentSubmissionCard
@@ -3761,75 +3871,83 @@ export default function TeacherTaskReadPage() {
                                 gradeValue={gradeDraft}
                                 savedGrade={savedGrade}
                                 onGradeChange={(val) => {
-                                  if (!sid) return;
-                                  setGradeDrafts((prev) => ({
-                                    ...prev,
-                                    [sid]: val,
-                                  }));
+                                  if (sid) {
+                                    setGradeDrafts((prev) => ({
+                                      ...prev,
+                                      [sid]: val,
+                                    }));
+                                  } else {
+                                    setGradeDraftsByStudent((prev) => ({
+                                      ...prev,
+                                      [row.studentId]: val,
+                                    }));
+                                  }
                                 }}
                                 taskWeight={taskWeightForGradebook}
                                 taskType={task?.type || type}
-                                savingFeedback={
-                                  !!sid && savingFeedbackId === sid
-                                }
+                                savingFeedback={savingFeedbackId === (sid ? sid : `student:${row.studentId}`)}
                                 isEditingFeedback={isEditingFeedback}
                                 onStartEditFeedback={() => {
-                                  if (!sid) return;
+                                  const key = sid ? sid : `student:${row.studentId}`;
                                   setFeedbackEditingIds((prev) => ({
                                     ...prev,
-                                    [sid]: true,
+                                    [key]: true,
                                   }));
                                 }}
                                 onCancelEditFeedback={async () => {
-                                  if (!sid) return;
-                                  const fresh =
-                                    await fetchGradeBundleForSubmission({
+                                  const key = sid ? sid : `student:${row.studentId}`;
+
+                                  if (sid) {
+                                    const fresh = await fetchGradeBundleForSubmission({
                                       authHeaders,
                                       submissionId: sid,
                                     });
 
-                                  setFeedbackSavedById((prev) => ({
-                                    ...prev,
-                                    [sid]: safeText(
-                                      fresh?.feedback ?? ""
-                                    ).trim(),
-                                  }));
-                                  setFeedbackDrafts((prev) => ({
-                                    ...prev,
-                                    [sid]: safeText(
-                                      fresh?.feedback ?? ""
-                                    ).trim(),
-                                  }));
+                                    setFeedbackSavedById((prev) => ({
+                                      ...prev,
+                                      [sid]: safeText(fresh?.feedback ?? "").trim(),
+                                    }));
+                                    setFeedbackDrafts((prev) => ({
+                                      ...prev,
+                                      [sid]: safeText(fresh?.feedback ?? "").trim(),
+                                    }));
 
-                                  setGradeSavedById((prev) => ({
-                                    ...prev,
-                                    [sid]: fresh?.score_raw ?? null,
-                                  }));
-                                  setGradeDrafts((prev) => ({
-                                    ...prev,
-                                    [sid]:
-                                      fresh?.score_raw === null ||
-                                      fresh?.score_raw === undefined
-                                        ? ""
-                                        : String(fresh.score_raw),
-                                  }));
+                                    setGradeSavedById((prev) => ({
+                                      ...prev,
+                                      [sid]: fresh?.score_raw ?? null,
+                                    }));
+                                    setGradeDrafts((prev) => ({
+                                      ...prev,
+                                      [sid]:
+                                        fresh?.score_raw === null ||
+                                        fresh?.score_raw === undefined
+                                          ? ""
+                                          : String(fresh.score_raw),
+                                    }));
+                                  } else {
+                                    // no submission: just revert grade draft to last saved (if any)
+                                    setGradeDraftsByStudent((prev) => ({
+                                      ...prev,
+                                      [row.studentId]:
+                                        gradeSavedByStudent[row.studentId] === null ||
+                                        gradeSavedByStudent[row.studentId] === undefined
+                                          ? ""
+                                          : String(gradeSavedByStudent[row.studentId]),
+                                    }));
+                                  }
 
                                   setFeedbackEditingIds((prev) => {
                                     const next = { ...prev };
-                                    delete next[sid];
+                                    delete next[key];
                                     return next;
                                   });
                                 }}
                                 onSaveFeedback={async () => {
-                                  if (!sid)
-                                    return setSnack({
-                                      open: true,
-                                      msg: "No submission to attach grade/feedback to yet.",
-                                    });
+                                  const key = sid ? sid : `student:${row.studentId}`;
 
                                   // validate score if present
                                   const scoreN = toNum(
-                                    gradeDrafts[sid] ?? gradeDraft
+                                    sid ? gradeDrafts[sid] ?? gradeDraft : gradeDraftsByStudent[row.studentId] ?? gradeDraft
                                   );
                                   const scoreClamped =
                                     scoreN === null
@@ -3846,12 +3964,34 @@ export default function TeacherTaskReadPage() {
                                   }
 
                                   try {
-                                    setSavingFeedbackId(sid);
-                                    await saveFeedbackForSubmission({
-                                      submissionId: sid,
-                                      feedback: feedbackDrafts[sid] ?? draftVal,
-                                      score_raw: scoreClamped,
-                                    });
+                                    setSavingFeedbackId(key);
+                                    if (sid) {
+                                      await saveFeedbackForSubmission({
+                                        submissionId: sid,
+                                        feedback: feedbackDrafts[sid] ?? draftVal,
+                                        score_raw: scoreClamped,
+                                      });
+                                    } else {
+                                      if (scoreClamped === null)
+                                        return setSnack({
+                                          open: true,
+                                          msg: "Score is required when there is no submission.",
+                                        });
+
+                                      await saveGradeForStudentNoSubmission({
+                                        taskId: task?.task_id,
+                                        studentId: row.studentId,
+                                        score_raw: scoreClamped,
+                                      });
+
+                                      setFeedbackEditingIds((prev) => {
+                                        const next = { ...prev };
+                                        delete next[key];
+                                        return next;
+                                      });
+
+                                      setSnack({ open: true, msg: "Grade saved." });
+                                    }
                                   } catch (e) {
                                     setSnack({
                                       open: true,
