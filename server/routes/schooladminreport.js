@@ -1,11 +1,15 @@
-// backend/routes/schooladminreport.js
 import express from "express";
 import { v4 as uuidv4 } from "uuid";
 import PDFDocument from "pdfkit";
 
 import { requireSchoolAdmin } from "../middleware/authMiddleware.js";
 
-import { S3Client, PutObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
+import {
+  S3Client,
+  PutObjectCommand,
+  GetObjectCommand,
+  HeadObjectCommand,
+} from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 const router = express.Router();
@@ -50,32 +54,43 @@ const AWS_REGION =
   process.env.AWS_DEFAULT_REGION ||
   "af-south-1"; // ✅ safe default for your setup
 
-const AWS_ACCESS_KEY_ID = process.env.AWS_ACCESS_KEY_ID || process.env.AWS_ACCESS_KEY || "";
+const AWS_ACCESS_KEY_ID =
+  process.env.AWS_ACCESS_KEY_ID || process.env.AWS_ACCESS_KEY || "";
 const AWS_SECRET_ACCESS_KEY =
   process.env.AWS_SECRET_ACCESS_KEY || process.env.AWS_SECRET_KEY || "";
 
 // ✅ Use the same bucket you already use in the app
-const REPORT_PDF_BUCKET =
-  process.env.UNIT_PDF_BUCKET ||
-  process.env.REPORT_PDF_BUCKET ||
-  process.env.AWS_AVATAR_BUCKET || // skoolharbor-avatars
-  "";
+const REPORT_PDF_BUCKET = process.env.AWS_AVATAR_BUCKET || "";
 
+// Optional shared secret for S3 webhook validation (recommended)
+const S3_EVENT_WEBHOOK_SECRET =
+  process.env.S3_EVENT_WEBHOOK_SECRET || process.env.S3_WEBHOOK_SECRET || "";
+
+// Optional: if you use S3->SNS subscription confirmation etc (not required here)
 const s3 =
   REPORT_PDF_BUCKET && AWS_ACCESS_KEY_ID && AWS_SECRET_ACCESS_KEY
     ? new S3Client({
         region: AWS_REGION,
-        credentials: { accessKeyId: AWS_ACCESS_KEY_ID, secretAccessKey: AWS_SECRET_ACCESS_KEY },
+        credentials: {
+          accessKeyId: AWS_ACCESS_KEY_ID,
+          secretAccessKey: AWS_SECRET_ACCESS_KEY,
+        },
       })
     : null;
 
 // Log config once on boot (helps catch region mismatches)
-console.log("🟦 [schooladminreport] S3 config:", { bucket: REPORT_PDF_BUCKET, region: AWS_REGION });
+console.log("🟦 [schooladminreport] S3 config:", {
+  bucket: REPORT_PDF_BUCKET,
+  region: AWS_REGION,
+});
 
 function assertS3Configured() {
-  if (!REPORT_PDF_BUCKET) throw new Error("REPORT bucket not configured. Missing AWS_AVATAR_BUCKET.");
+  if (!REPORT_PDF_BUCKET)
+    throw new Error("REPORT bucket not configured. Missing AWS_AVATAR_BUCKET.");
   if (!AWS_ACCESS_KEY_ID || !AWS_SECRET_ACCESS_KEY) {
-    throw new Error("AWS credentials missing. Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY.");
+    throw new Error(
+      "AWS credentials missing. Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY."
+    );
   }
   if (!s3) throw new Error("S3 client not initialized.");
 }
@@ -96,10 +111,31 @@ async function putPdfToS3({ key, buffer, contentType = "application/pdf" }) {
   return { bucket: REPORT_PDF_BUCKET, key };
 }
 
-async function presignPdf({ key, expiresInSeconds = 60 * 30 }) {
+async function presignPdf({ key, expiresInSeconds = 60 * 30, downloadFilename }) {
   assertS3Configured();
-  const cmd = new GetObjectCommand({ Bucket: REPORT_PDF_BUCKET, Key: key });
+  const cmd = new GetObjectCommand({
+    Bucket: REPORT_PDF_BUCKET,
+    Key: key,
+    ...(downloadFilename
+      ? {
+          ResponseContentDisposition: `inline; filename*=UTF-8''${encodeURIComponent(
+            downloadFilename
+          )}`,
+        }
+      : {}),
+  });
   return getSignedUrl(s3, cmd, { expiresIn: expiresInSeconds });
+}
+
+async function s3ObjectExists(key) {
+  try {
+    assertS3Configured();
+    await s3.send(new HeadObjectCommand({ Bucket: REPORT_PDF_BUCKET, Key: key }));
+    return true;
+  } catch (e) {
+    // NotFound or 404 etc
+    return false;
+  }
 }
 
 /* ---------------- Helpers ---------------- */
@@ -121,7 +157,8 @@ function requireTenant(req) {
 }
 
 function requireCurrentUserId(req) {
-  const userId = req.authUser?.user_id || req.user?.user_id || req.app_user?.user_id;
+  const userId =
+    req.authUser?.user_id || req.user?.user_id || req.app_user?.user_id;
   if (!userId) {
     const err = new Error("Missing user_id on request user.");
     err.statusCode = 401;
@@ -137,11 +174,6 @@ function safeText(v) {
 
 /**
  * ✅ Report type normalization
- * We only keep ONE midterm + ONE term report per term.
- * Supported inputs:
- * - MIDTERM, MID_TERM, MIDTERM1, MIDTERM2, MID_TERM_1, MID_TERM_2
- * - TERM, FULLTERM, FULL_TERM
- *
  * Stored values:
  * - MIDTERM
  * - TERM
@@ -163,16 +195,20 @@ function normalizeReportType(v) {
 
   if (t === "TERM" || t === "FULLTERM" || t === "FULL_TERM") return "TERM";
 
-  // Back-compat: old callers used FULLTERM
   return "TERM";
 }
 
 function termKey({ termNumber, reportType }) {
-  // ✅ Only one record per (tenant, student, academic_year, term, report_type)
   return `TERM_${Number(termNumber)}_${reportType}`;
 }
 
-function buildReportS3Key({ tenantId, academicYear, termNumber, reportType, studentId }) {
+function buildReportS3Key({
+  tenantId,
+  academicYear,
+  termNumber,
+  reportType,
+  studentId,
+}) {
   return [
     "reports",
     tenantId,
@@ -184,9 +220,10 @@ function buildReportS3Key({ tenantId, academicYear, termNumber, reportType, stud
 }
 
 async function fetchTenantName(db, tenantId) {
-  const { rows } = await db.query(`SELECT name FROM tenants WHERE tenant_id=$1::uuid LIMIT 1`, [
-    tenantId,
-  ]);
+  const { rows } = await db.query(
+    `SELECT name FROM tenants WHERE tenant_id=$1::uuid LIMIT 1`,
+    [tenantId]
+  );
   return rows?.[0]?.name || "SkoolHarbor";
 }
 
@@ -253,7 +290,11 @@ async function debugDbAndTenantShape(req, db, tenantId) {
       `,
       [tenantId]
     );
-    dbg(req, "DISTINCT class year_level (non-archived):", yl.map((x) => x.year_level));
+    dbg(
+      req,
+      "DISTINCT class year_level (non-archived):",
+      yl.map((x) => x.year_level)
+    );
   } catch (e) {
     dbg(req, "DISTINCT year_level query failed:", e?.message);
   }
@@ -274,17 +315,30 @@ async function debugDbAndTenantShape(req, db, tenantId) {
       `,
       [tenantId]
     );
-    dbg(req, "DISTINCT section academic_year (non-archived):", ay.map((x) => x.academic_year));
+    dbg(
+      req,
+      "DISTINCT section academic_year (non-archived):",
+      ay.map((x) => x.academic_year)
+    );
   } catch (e) {
     dbg(req, "DISTINCT academic_year query failed:", e?.message);
   }
 }
 
-async function fetchSectionsForScope(req, db, { tenantId, scope, sectionId, yearLevel, academicYear }) {
+async function fetchSectionsForScope(
+  req,
+  db,
+  { tenantId, scope, sectionId, yearLevel, academicYear }
+) {
   const s = String(scope || "").toUpperCase();
   const ay = String(academicYear || "").trim();
 
-  dbg(req, "fetchSectionsForScope()", { scope: s, sectionId, yearLevel, academicYear: ay });
+  dbg(req, "fetchSectionsForScope()", {
+    scope: s,
+    sectionId,
+    yearLevel,
+    academicYear: ay,
+  });
 
   if (s === "SECTION") {
     if (!sectionId) return [];
@@ -489,7 +543,6 @@ function setFont(doc, { bold = false } = {}) {
 }
 
 function drawSchoolIcon(doc, x, y, size) {
-  // Simple "graduation cap" inspired mark (vector) – keeps us independent from image assets
   const w = size;
   const h = size;
   const capY = y + h * 0.3;
@@ -497,7 +550,6 @@ function drawSchoolIcon(doc, x, y, size) {
   doc.save();
   doc.fillColor(BRAND.blue);
 
-  // Cap (diamond)
   doc
     .moveTo(x + w * 0.5, capY)
     .lineTo(x + w * 0.95, capY + h * 0.18)
@@ -506,11 +558,9 @@ function drawSchoolIcon(doc, x, y, size) {
     .closePath()
     .fill();
 
-  // Base
   doc.fillColor(BRAND.blue2);
   doc.roundedRect(x + w * 0.25, capY + h * 0.38, w * 0.5, h * 0.12, 2).fill();
 
-  // Tassel
   doc.lineWidth(1);
   doc.strokeColor(BRAND.blue2);
   doc.moveTo(x + w * 0.72, capY + h * 0.21).lineTo(x + w * 0.86, capY + h * 0.5).stroke();
@@ -531,13 +581,11 @@ function drawTopHeaderBar(doc, { tenantName, title, subtitle }) {
   doc.rect(0, 0, pageW, 96).fill(BRAND.veryLight);
   doc.rect(0, 96, pageW, 1).fill(BRAND.light);
 
-  // Icon
   const iconSize = 28;
   const ix = x0;
   const iy = y + (h - iconSize) / 2;
   drawSchoolIcon(doc, ix, iy, iconSize);
 
-  // Tenant + title
   const tx = ix + iconSize + 10;
   const ty = y + 8;
 
@@ -562,7 +610,6 @@ function drawInfoRow(doc, { label, value, x, y, w, labelW = 105 }) {
   doc.fillColor(BRAND.text).fontSize(9.8).text(value || "—", x + labelW, y, { width: w - labelW });
   doc.restore();
 
-  // rule
   doc.save();
   doc.strokeColor(BRAND.light).lineWidth(1).moveTo(x, y + 16).lineTo(x + w, y + 16).stroke();
   doc.restore();
@@ -570,7 +617,7 @@ function drawInfoRow(doc, { label, value, x, y, w, labelW = 105 }) {
 
 function drawFooter(doc, { pageNumber }) {
   const { left, right, bottom } = doc.page.margins;
-  const y = doc.page.height - bottom + 14;
+  const y = doc.page.height - bottom - 20;// keep footer inside printable area to avoid blank pages
 
   doc.save();
   doc.strokeColor(BRAND.light).lineWidth(1).moveTo(left, y - 10).lineTo(doc.page.width - right, y - 10).stroke();
@@ -582,19 +629,13 @@ function drawFooter(doc, { pageNumber }) {
   doc.restore();
 }
 
-/**
- * ✅ Fix blank/shifted pages & numbering:
- * We generate all pages first (bufferPages:true), then stamp page numbers onto
- * the *actual* buffered pages. This prevents "Page X" drifting onto a new blank page.
- */
 function addPageNumbers(doc, { startAt = 1 } = {}) {
-  const range = doc.bufferedPageRange(); // { start, count }
+  const range = doc.bufferedPageRange();
   for (let i = 0; i < range.count; i++) {
     doc.switchToPage(range.start + i);
     drawFooter(doc, { pageNumber: startAt + i });
   }
 }
-
 
 function drawSectionBlockHeader(doc, { title, rightText }) {
   const { left, right } = doc.page.margins;
@@ -615,7 +656,12 @@ function drawSectionBlockHeader(doc, { title, rightText }) {
   }
 
   doc.restore();
-  doc.moveDown(1.2);
+  // IMPORTANT: when you draw shapes/text at explicit coordinates, PDFKit may not
+  // advance the internal cursor (doc.y) by the shape height. We move doc.y
+  // manually so page-break calculations are based on the real consumed space.
+  // 24 = header block height. Extra spacing matches the previous visual layout.
+  const lh = doc.currentLineHeight(true) || 12;
+  doc.y = y + 24 + lh * 1.2;
 }
 
 function ensureSpace(doc, needed, onNewPage) {
@@ -634,11 +680,16 @@ function reportTypeLabel(reportType) {
   return reportType === "MIDTERM" ? "Mid-Term Report" : "Term Report";
 }
 
-function generateStudentReportPdf({ tenantName, academicYear, termLabel, reportType, principalComment, student, subjects }) {
+function generateStudentReportPdf({
+  tenantName,
+  academicYear,
+  termLabel,
+  reportType,
+  principalComment,
+  student,
+  subjects,
+}) {
   return pdfToBuffer((doc) => {
-    let page = 1;
-
-    /* ---------------- Page 1 (Cover / Student details) ---------------- */
     doc.addPage();
     drawTopHeaderBar(doc, {
       tenantName,
@@ -652,9 +703,10 @@ function generateStudentReportPdf({ tenantName, academicYear, termLabel, reportT
 
     doc.moveDown(0.5);
     setFont(doc, { bold: false });
-    doc.fillColor(BRAND.muted).fontSize(10).text("A summary of achievement and term teacher comments.", {
-      align: "center",
-    });
+    doc.fillColor(BRAND.muted).fontSize(10).text(
+      "A summary of achievement and term teacher comments.",
+      { align: "center" }
+    );
 
     doc.moveDown(1.4);
 
@@ -692,8 +744,9 @@ function generateStudentReportPdf({ tenantName, academicYear, termLabel, reportT
       { width: cardW - 36, align: "left", lineGap: 3 }
     );
     doc.restore();
-/* ---------------- Page 2 (Principal’s letter) ---------------- */
-doc.addPage();
+
+    // Page 2
+    doc.addPage();
     drawTopHeaderBar(doc, {
       tenantName,
       title: `${reportTypeLabel(reportType)} • ${termLabel}`,
@@ -709,26 +762,36 @@ doc.addPage();
     setFont(doc, { bold: false });
     doc.fillColor(BRAND.text).fontSize(10.5).text(principalComment || " ", { align: "left", lineGap: 4 });
     doc.restore();
-/* ---------------- Page 3+ (Term summary) ---------------- */
-doc.addPage();
-    drawTopHeaderBar(doc, {
-      tenantName,
-      title: `${reportTypeLabel(reportType)} • ${termLabel}`,
-      subtitle: `Academic Year: ${academicYear}`,
-    });
 
-    doc.moveDown(1.6);
+    // Summary of Achievement
+    // ✅ IMPORTANT: do NOT force an extra page here.
+    // Only create a new page if there isn't enough room left to render the summary heading
+    // plus at least one subject block.
+    const startSummaryPage = () => {
+      doc.addPage();
+      drawTopHeaderBar(doc, {
+        tenantName,
+        title: `${reportTypeLabel(reportType)} • ${termLabel}`,
+        subtitle: `Academic Year: ${academicYear}`,
+      });
+      doc.moveDown(1.6);
+    };
+
+    ensureSpace(doc, 240, startSummaryPage);
+    doc.moveDown(1.2);
+
     setFont(doc, { bold: true });
     doc.fillColor(BRAND.text).fontSize(14).text("Summary of Achievement", { align: "left" });
 
     doc.moveDown(0.4);
     setFont(doc, { bold: false });
-    doc.fillColor(BRAND.muted).fontSize(9.5).text("Term grade and teacher comment by subject.", { align: "left" });
+    doc.fillColor(BRAND.muted).fontSize(9.5).text("Term grade and teacher comment by subject.", {
+      align: "left",
+    });
     doc.moveDown(0.9);
 
     const addSummaryPage = () => {
-      // ✅ Always finalize current page *before* adding a new one
-doc.addPage();
+      doc.addPage();
       drawTopHeaderBar(doc, {
         tenantName,
         title: `${reportTypeLabel(reportType)} • ${termLabel}`,
@@ -774,22 +837,133 @@ doc.addPage();
       doc.moveDown(0.7);
     };
 
+    // Estimate how much vertical space (in PDF points) a subject block will use.
+    // This prevents overly-aggressive page breaks that create half-empty/blank pages.
+    const estimateSubjectBlockHeight = (s) => {
+      const comment = s && s.teacher_comment ? safeText(s.teacher_comment) : "No teacher comment.";
+      const textWidth =
+        doc.page.width - doc.page.margins.left - doc.page.margins.right - 20;
+
+      // --- Header block ---
+      // drawSectionBlockHeader(): 24pt tall + (lineHeight*1.2) spacing after.
+      doc.save();
+      setFont(doc, { bold: true });
+      doc.fontSize(10.5);
+      const headerAfter = (doc.currentLineHeight(true) || 12) * 1.2;
+      doc.restore();
+      const headerH = 24 + headerAfter;
+
+      // --- Comment text ---
+      doc.save();
+      setFont(doc, { bold: false });
+      doc.fillColor(BRAND.text).fontSize(10);
+      const textH = doc.heightOfString(comment, {
+        width: textWidth,
+        align: "left",
+        lineGap: 3,
+      });
+      const textLH = doc.currentLineHeight(true) || 12;
+      doc.restore();
+
+      // renderSubject(): comment at doc.y - 2, then moveDown(0.9), divider line,
+      // then moveDown(0.7). moveDown uses current line height.
+      const afterComment = textLH * 0.9;
+      const afterDivider = textLH * 0.7;
+
+      // Small safety buffer so we don't collide with the footer.
+      const buffer = 10;
+
+      return headerH + textH + afterComment + afterDivider + buffer;
+    };
+
     for (const s of subjects || []) {
-      // ✅ One pagination mechanism only (prevents blank pages + missing page numbers)
-      ensureSpace(doc, 150, addSummaryPage);
+      const needed = estimateSubjectBlockHeight(s);
+      ensureSpace(doc, needed, addSummaryPage);
       renderSubject(s);
     }
 
-    // Stamp page numbers onto buffered pages (includes cover)
     addPageNumbers(doc);
   });
+}
+
+/* ---------------- DB upsert (no-duplicates even without unique constraint) ---------------- */
+
+/**
+ * Guarantees ONLY ONE row exists for (tenant, student, academic_year, term).
+ * Does NOT depend on ON CONFLICT existing.
+ */
+async function upsertStudentAcademicReportTx(db, {
+  tenantId,
+  studentId,
+  academicYear,
+  term,
+  dataJson,
+  generatedByUserId,
+  overallGrade,
+  principalComment,
+}) {
+  // Try UPDATE first
+  const update = await db.query(
+    `
+    UPDATE student_academic_reports
+    SET
+      data = $5::jsonb,
+      generated_by_user_id = $6::uuid,
+      generated_at = now(),
+      overall_grade = $7::text,
+      principal_comment = $8::text
+    WHERE tenant_id = $1::uuid
+      AND student_id = $2::uuid
+      AND academic_year = $3::text
+      AND term = $4::text
+    RETURNING report_id
+    `,
+    [
+      tenantId,
+      studentId,
+      String(academicYear),
+      String(term),
+      JSON.stringify(dataJson),
+      generatedByUserId,
+      overallGrade === null || overallGrade === undefined ? null : String(overallGrade),
+      principalComment || "",
+]
+  );
+
+  if (update?.rows?.length) {
+    return update.rows[0].report_id;
+  }
+
+  // If no existing row, INSERT new
+  const reportId = uuidv4();
+  const insert = await db.query(
+    `
+    INSERT INTO student_academic_reports
+      (report_id, tenant_id, student_id, academic_year, term, data, generated_by_user_id, generated_at, overall_grade, principal_comment)
+    VALUES
+      ($1::uuid, $2::uuid, $3::uuid, $4::text, $5::text, $6::jsonb, $7::uuid, now(), $8::text, $9::text)
+    RETURNING report_id
+    `,
+    [
+      reportId,
+      tenantId,
+      studentId,
+      String(academicYear),
+      String(term),
+      JSON.stringify(dataJson),
+      generatedByUserId,
+      overallGrade === null || overallGrade === undefined ? null : String(overallGrade),
+      principalComment || "",
+    ]
+  );
+
+  return insert?.rows?.[0]?.report_id || reportId;
 }
 
 /* ---------------- Routes ---------------- */
 
 /**
  * Preview PDF (generates ONE sample student PDF and returns a signed URL).
- * Lets admin review formatting before generating for everyone.
  */
 router.post("/preview-pdf", requireSchoolAdmin, async (req, res) => {
   const db = req.db;
@@ -904,7 +1078,11 @@ router.post("/preview-pdf", requireSchoolAdmin, async (req, res) => {
 
     await putPdfToS3({ key: previewKey, buffer: pdfBuffer });
 
-    const url = await presignPdf({ key: previewKey, expiresInSeconds: 60 * 30 });
+    const url = await presignPdf({
+      key: previewKey,
+      expiresInSeconds: 60 * 30,
+      downloadFilename: "report-preview.pdf",
+    });
 
     return res.json({
       ok: true,
@@ -918,7 +1096,9 @@ router.post("/preview-pdf", requireSchoolAdmin, async (req, res) => {
     });
   } catch (err) {
     console.error("[schooladminreport] preview-pdf error:", err);
-    return res.status(err.statusCode || 500).json({ error: "Failed to preview PDF", detail: err.message });
+    return res
+      .status(err.statusCode || 500)
+      .json({ error: "Failed to preview PDF", detail: err.message });
   }
 });
 
@@ -989,7 +1169,8 @@ router.post("/generate", requireSchoolAdmin, async (req, res) => {
       });
 
       for (const student of roster) {
-        if (!reportMap.has(student.student_id)) reportMap.set(student.student_id, { student, subjects: [] });
+        if (!reportMap.has(student.student_id))
+          reportMap.set(student.student_id, { student, subjects: [] });
 
         const gbt = gradesByStudent.get(student.student_id) || new Map();
         const stg = commentsByStudent.get(student.student_id);
@@ -1005,7 +1186,6 @@ router.post("/generate", requireSchoolAdmin, async (req, res) => {
             gradesByTask: gbt,
             overridePercent: stg?.override_percent,
           }),
-          // tasks retained in data for future use
           tasks: tasks.map((t) => {
             const g = gbt.get(t.task_id);
             const sr = g?.score_raw;
@@ -1016,7 +1196,9 @@ router.post("/generate", requireSchoolAdmin, async (req, res) => {
               type: t.type,
               weight: t.weight,
               due_at: t.due_at,
-              score_raw: Number.isFinite(score_raw) ? Math.round(score_raw * 10) / 10 : null,
+              score_raw: Number.isFinite(score_raw)
+                ? Math.round(score_raw * 10) / 10
+                : null,
               feedback: g?.feedback || "",
             };
           }),
@@ -1056,92 +1238,83 @@ router.post("/generate", requireSchoolAdmin, async (req, res) => {
     const generated = [];
     const generatedByUserId = requireCurrentUserId(req);
 
-    for (const r of studentsToGenerate) {
-      const studentId = r.student.student_id;
+    // ✅ Transaction ensures consistency if you need it
+    await db.query("BEGIN");
 
-      const pdfBuffer = await generateStudentReportPdf({
-        tenantName,
-        academicYear,
-        termLabel,
-        reportType,
-        principalComment,
-        student: r.student,
-        subjects: r.subjects,
-      });
+    try {
+      for (const r of studentsToGenerate) {
+        const studentId = r.student.student_id;
 
-      const s3Key = buildReportS3Key({
-        tenantId,
-        academicYear,
-        termNumber,
-        reportType,
-        studentId,
-      });
+        const pdfBuffer = await generateStudentReportPdf({
+          tenantName,
+          academicYear,
+          termLabel,
+          reportType,
+          principalComment,
+          student: r.student,
+          subjects: r.subjects,
+        });
 
-      await putPdfToS3({ key: s3Key, buffer: pdfBuffer });
+        const s3Key = buildReportS3Key({
+          tenantId,
+          academicYear,
+          termNumber,
+          reportType,
+          studentId,
+        });
 
-      const reportId = uuidv4();
-      const tKey = termKey({ termNumber, reportType });
+        await putPdfToS3({ key: s3Key, buffer: pdfBuffer });
 
-      const dataJson = {
-        bucket: REPORT_PDF_BUCKET,
-        key: s3Key,
-        scope: String(scope || "").toUpperCase(),
-        sectionId: sectionId || null,
-        yearLevel: yearLevel || null,
-        academicYear: String(academicYear),
-        termNumber: Number(termNumber),
-        reportType,
-        generatedAt: new Date().toISOString(),
-      };
+        const tKey = termKey({ termNumber, reportType });
 
-      const percents = r.subjects
-        .map((s) => s.term_percent)
-        .filter((v) => v !== null && v !== undefined && Number.isFinite(Number(v)));
+        const dataJson = {
+          bucket: REPORT_PDF_BUCKET,
+          key: s3Key,
+          scope: String(scope || "").toUpperCase(),
+          sectionId: sectionId || null,
+          yearLevel: yearLevel || null,
+          academicYear: String(academicYear),
+          termNumber: Number(termNumber),
+          reportType,
+          generatedAt: new Date().toISOString(),
+        };
 
-      const overall =
-        percents.length > 0
-          ? Math.round((percents.reduce((a, b) => a + Number(b), 0) / percents.length) * 10) / 10
-          : null;
+        const percents = r.subjects
+          .map((s) => s.term_percent)
+          .filter((v) => v !== null && v !== undefined && Number.isFinite(Number(v)));
 
-      // ✅ Upsert ensures only one row exists per (tenant, student, year, termKey)
-      // ✅ Also update report_id so "signed-url" always works for newest generation.
-      const upserted = await db.query(
-        `
-        INSERT INTO student_academic_reports
-          (report_id, tenant_id, student_id, academic_year, term, data, generated_by_user_id, generated_at, overall_grade, principal_comment)
-        VALUES
-          ($1::uuid, $2::uuid, $3::uuid, $4::text, $5::text, $6::jsonb, $7::uuid, now(), $8::text, $9::text)
-        ON CONFLICT (tenant_id, student_id, academic_year, term)
-        DO UPDATE SET
-          report_id = EXCLUDED.report_id,
-          data = EXCLUDED.data,
-          generated_by_user_id = EXCLUDED.generated_by_user_id,
-          generated_at = now(),
-          overall_grade = EXCLUDED.overall_grade,
-          principal_comment = EXCLUDED.principal_comment
-        RETURNING report_id
-        `,
-        [
-          reportId,
+        const overall =
+          percents.length > 0
+            ? Math.round(
+                (percents.reduce((a, b) => a + Number(b), 0) / percents.length) *
+                  10
+              ) / 10
+            : null;
+
+        // ✅ UPDATE-first upsert: no duplicates even if unique index is missing
+        const finalReportId = await upsertStudentAcademicReportTx(db, {
           tenantId,
           studentId,
-          String(academicYear),
-          tKey,
-          JSON.stringify(dataJson),
+          academicYear: String(academicYear),
+          term: tKey,
+          dataJson,
           generatedByUserId,
-          overall === null ? null : String(overall),
+          overallGrade: overall === null ? null : String(overall),
           principalComment,
-        ]
-      );
+        });
 
-      const finalReportId = upserted?.rows?.[0]?.report_id || reportId;
+        generated.push({
+          report_id: finalReportId,
+          student_id: studentId,
+          report_key: tKey,
+          s3_key: s3Key,
+        });
+      }
 
-      generated.push({
-        report_id: finalReportId,
-        student_id: studentId,
-        report_key: tKey,
-        s3_key: s3Key,
-      });
+      await db.query("COMMIT");
+    } catch (e) {
+      await db.query("ROLLBACK");
+      throw e;
     }
 
     return res.json({
@@ -1156,7 +1329,9 @@ router.post("/generate", requireSchoolAdmin, async (req, res) => {
     });
   } catch (err) {
     console.error("[schooladminreport] generate error:", err);
-    return res.status(err.statusCode || 500).json({ error: "Failed to generate reports", detail: err.message });
+    return res
+      .status(err.statusCode || 500)
+      .json({ error: "Failed to generate reports", detail: err.message });
   }
 });
 
@@ -1183,6 +1358,16 @@ router.get("/student/:studentId", requireSchoolAdmin, async (req, res) => {
   }
 });
 
+function termKeyToLabel(termKey) {
+  const raw = String(termKey || "").toUpperCase();
+  // Expected: TERM_1_TERM / TERM_1_MIDTERM
+  const m = raw.match(/^TERM_(\d+)_(MIDTERM|TERM)$/);
+  if (!m) return raw || "-";
+  const termNo = m[1];
+  const type = m[2] === "MIDTERM" ? "Mid-Term" : "Term";
+  return `Term ${termNo} • ${type}`;
+}
+
 router.get("/:reportId/signed-url", requireSchoolAdmin, async (req, res) => {
   const db = req.db;
   try {
@@ -1191,7 +1376,7 @@ router.get("/:reportId/signed-url", requireSchoolAdmin, async (req, res) => {
 
     const { rows } = await db.query(
       `
-      SELECT data
+      SELECT academic_year, term, data
       FROM student_academic_reports
       WHERE tenant_id=$1::uuid AND report_id=$2::uuid
       LIMIT 1
@@ -1201,16 +1386,317 @@ router.get("/:reportId/signed-url", requireSchoolAdmin, async (req, res) => {
 
     if (!rows.length) return res.status(404).json({ error: "Report not found" });
 
-    const data = rows[0].data || {};
+    const record = rows[0] || {};
+    const data = record.data || {};
     const key = data.key || data.s3_key || data.s3Key;
     if (!key) return res.status(400).json({ error: "Report record missing S3 key" });
 
-    const url = await presignPdf({ key });
+    // If the object was deleted in S3 but DB still has it, tell the admin clearly
+    const exists = await s3ObjectExists(key);
+    if (!exists) {
+      return res.status(404).json({
+        error: "Report PDF not found in storage (S3)",
+        detail: "The database still has a record, but the PDF object key no longer exists.",
+        key,
+      });
+    }
+
+    const studentName =
+      data.student_name || data.studentName || data.full_name || data.fullName || "student";
+    const safeStudent = String(studentName)
+      .trim()
+      .replace(/\s+/g, " ")
+      .replace(/[^a-z0-9\-_. ]/gi, "")
+      .replace(/\s/g, "-")
+      .slice(0, 80);
+
+    const ay = record.academic_year || data.academicYear || "";
+    const termLabel = termKeyToLabel(record.term || data.term || "");
+    const safeTerm = String(termLabel)
+      .trim()
+      .replace(/\s+/g, " ")
+      .replace(/[^a-z0-9\-_. ]/gi, "")
+      .replace(/\s/g, "-");
+
+    const downloadFilename = ["report", ay, safeTerm, safeStudent]
+      .filter(Boolean)
+      .join("_")
+      .replace(/_+/g, "_")
+      .slice(0, 180)
+      .concat(".pdf");
+
+    const url = await presignPdf({
+      key,
+      expiresInSeconds: 60 * 30,
+      downloadFilename,
+    });
     return res.json({ ok: true, url });
   } catch (err) {
     console.error("[schooladminreport] signed-url error:", err);
     return res.status(500).json({ error: "Failed to create signed url" });
   }
 });
+
+/* ---------------- S3 Delete Webhook ----------------
+   ✅ S3 Event Notifications -> your API endpoint:
+   - Configure event: s3:ObjectRemoved:*
+   - Destination: HTTPS (API Gateway/Lambda) or SNS/SQS -> then call this endpoint
+   - This endpoint deletes DB rows whose data.key matches the deleted object key.
+*/
+
+/**
+ * POST /schooladminreport/s3-events
+ * Body: S3 event JSON (Records[])
+ * Optional header: x-s3-webhook-secret: <S3_EVENT_WEBHOOK_SECRET>
+ */
+router.post("/s3-events", async (req, res) => {
+  const db = req.db;
+
+  try {
+    // Optional shared-secret verification
+    if (S3_EVENT_WEBHOOK_SECRET) {
+      const got =
+        req.headers["x-s3-webhook-secret"] ||
+        req.headers["x-webhook-secret"] ||
+        "";
+      if (String(got) !== String(S3_EVENT_WEBHOOK_SECRET)) {
+        return res.status(401).json({ error: "Unauthorized webhook" });
+      }
+    }
+
+    const payload = req.body || {};
+    const records = Array.isArray(payload?.Records) ? payload.Records : [];
+
+    if (!records.length) {
+      return res.json({ ok: true, deleted: 0, note: "No Records[] in payload" });
+    }
+
+    // extract keys
+    const keys = [];
+    for (const r of records) {
+      const eventName = String(r?.eventName || "");
+      const bucket = r?.s3?.bucket?.name || "";
+      const rawKey = r?.s3?.object?.key || "";
+
+      // only act on our bucket (if bucket name present)
+      if (bucket && REPORT_PDF_BUCKET && bucket !== REPORT_PDF_BUCKET) continue;
+
+      // We only care about removals, but we tolerate others
+      if (eventName && !eventName.toLowerCase().includes("objectremoved")) continue;
+
+      if (rawKey) {
+        // S3 sends URL-encoded keys sometimes
+        const decoded = decodeURIComponent(String(rawKey).replace(/\+/g, " "));
+        keys.push(decoded);
+      }
+    }
+
+    if (!keys.length) {
+      return res.json({ ok: true, deleted: 0, note: "No matching delete keys found" });
+    }
+
+    // Delete any DB rows whose data points to any of these keys
+    // (handles key stored under data.key or legacy s3_key/s3Key)
+    const out = await db.query(
+      `
+      DELETE FROM student_academic_reports
+      WHERE
+        COALESCE(data->>'key', data->>'s3_key', data->>'s3Key', '') = ANY($1::text[])
+      RETURNING report_id, tenant_id, student_id, academic_year, term
+      `,
+      [keys]
+    );
+
+    return res.json({
+      ok: true,
+      deleted: out?.rows?.length || 0,
+      keys,
+      rows: (out?.rows || []).slice(0, 50), // keep response bounded
+    });
+  } catch (e) {
+    console.error("[schooladminreport] s3-events error:", e);
+    return res.status(500).json({ error: "Failed to process s3 event", detail: e?.message });
+  }
+});
+
+/* ---------------- Manual cleanup helper ----------------
+   When you bulk-delete a prefix in S3, use this to delete DB rows quickly.
+   POST /schooladminreport/reconcile-prefix
+   Body: { prefix: "reports/<tenantId>/2026/term_1/MIDTERM/" }
+*/
+router.post("/reconcile-prefix", requireSchoolAdmin, async (req, res) => {
+  const db = req.db;
+  try {
+    const tenantId = requireTenant(req);
+    const prefix = String(req.body?.prefix || "").trim();
+
+    if (!prefix) return res.status(400).json({ error: "prefix is required" });
+
+    // Safety: only allow deleting under "reports/"
+    if (!prefix.startsWith("reports/")) {
+      return res.status(400).json({ error: "prefix must start with 'reports/'" });
+    }
+
+    // Optional tenant safety: ensure prefix contains tenant
+    if (!prefix.includes(String(tenantId))) {
+      console.warn("[schooladminreport] reconcile-prefix: prefix missing tenantId", { tenantId, prefix });
+    }
+
+    const out = await db.query(
+      `
+      DELETE FROM student_academic_reports
+      WHERE tenant_id = $1::uuid
+        AND COALESCE(data->>'key', data->>'s3_key', data->>'s3Key', '') LIKE ($2::text || '%')
+      RETURNING report_id
+      `,
+      [tenantId, prefix]
+    );
+
+    return res.json({ ok: true, deleted: out?.rows?.length || 0 });
+  } catch (e) {
+    console.error("[schooladminreport] reconcile-prefix error:", e);
+    return res.status(500).json({ error: "Failed to reconcile prefix", detail: e?.message });
+  }
+});
+
+
+
+/* ---------------- S3 Event Listener (optional) ----------------
+   To keep DB in sync when PDFs are deleted directly from S3, configure an
+   S3 Event Notification to POST to:
+     POST /schooladmin/reports/s3-events
+
+   Security:
+   - Set REPORT_S3_EVENT_SECRET and send it as header: x-s3-event-secret
+   - Or set ENABLE_S3_REPORT_EVENTS=1 to accept without secret (not recommended)
+*/
+
+function parseStudentReportKey(s3Key) {
+  // Expected:
+  // reports/{tenantId}/{academicYear}/term_{termNumber}/{reportType}/{studentId}.pdf
+  const parts = String(s3Key || "").split("/").filter(Boolean);
+  if (parts.length < 6) return null;
+  if (parts[0] !== "reports") return null;
+
+  const tenantId = parts[1];
+  const academicYear = parts[2];
+
+  const termPart = parts[3]; // term_1
+  const reportType = parts[4]; // MIDTERM | TERM
+  const file = parts[5]; // {studentId}.pdf
+
+  if (!tenantId || !academicYear || !termPart || !reportType || !file) return null;
+  if (!termPart.toLowerCase().startsWith("term_")) return null;
+
+  const termNumber = Number(termPart.split("_")[1]);
+  if (!Number.isFinite(termNumber)) return null;
+
+  const studentId = file.toLowerCase().endsWith(".pdf") ? file.slice(0, -4) : file;
+  if (!studentId) return null;
+
+  const normalizedReportType = normalizeReportType(reportType);
+
+  return { tenantId, academicYear, termNumber, reportType: normalizedReportType, studentId };
+}
+
+function decodeS3Key(k) {
+  // S3 sends URL-encoded keys, plus spaces as '+'
+  return decodeURIComponent(String(k || "").replace(/\+/g, " "));
+}
+
+function s3EventAuthorized(req) {
+  const allowInsecure =
+    process.env.ENABLE_S3_REPORT_EVENTS === "1" || process.env.ENABLE_S3_REPORT_EVENTS === "true";
+
+  const secret = process.env.REPORT_S3_EVENT_SECRET || "";
+  if (!secret) return allowInsecure;
+
+  const header = req.get("x-s3-event-secret") || "";
+  return header && header === secret;
+}
+
+/**
+ * Handles S3 event notifications.
+ * - ObjectRemoved => delete matching DB record (if any)
+ * - ObjectCreated => update existing DB record's data.key (never inserts)
+ */
+router.post("/s3-events", express.json({ limit: "2mb" }), async (req, res) => {
+  const db = req.db;
+
+  try {
+    if (!s3EventAuthorized(req)) {
+      return res.status(401).json({ ok: false, error: "Unauthorized S3 event" });
+    }
+
+    const records = Array.isArray(req.body?.Records) ? req.body.Records : [];
+    if (!records.length) return res.json({ ok: true, handled: 0 });
+
+    let handled = 0;
+
+    for (const r of records) {
+      const eventName = String(r?.eventName || "");
+      const rawKey = r?.s3?.object?.key;
+      if (!rawKey) continue;
+
+      const key = decodeS3Key(rawKey);
+      const parsed = parseStudentReportKey(key);
+      if (!parsed) continue;
+
+      const tKey = termKey({ termNumber: parsed.termNumber, reportType: parsed.reportType });
+
+      if (eventName.startsWith("ObjectRemoved:")) {
+        // Delete the DB record that points to this S3 key (best-effort).
+        await db.query(
+          `
+          DELETE FROM student_academic_reports
+          WHERE tenant_id=$1::uuid
+            AND student_id=$2::uuid
+            AND academic_year=$3::text
+            AND term=$4::text
+            AND (
+              data->>'key' = $5::text
+              OR data->>'s3_key' = $5::text
+              OR data->>'s3Key' = $5::text
+            )
+          `,
+          [parsed.tenantId, parsed.studentId, String(parsed.academicYear), String(tKey), String(key)]
+        );
+        handled += 1;
+        continue;
+      }
+
+      if (eventName.startsWith("ObjectCreated:")) {
+        // Update only (never insert) so we don't create phantom rows.
+        await db.query(
+          `
+          UPDATE student_academic_reports
+          SET data = jsonb_set(
+            COALESCE(data, '{}'::jsonb),
+            '{key}',
+            to_jsonb($5::text),
+            true
+          ),
+          generated_at = now()
+          WHERE tenant_id=$1::uuid
+            AND student_id=$2::uuid
+            AND academic_year=$3::text
+            AND term=$4::text
+          `,
+          [parsed.tenantId, parsed.studentId, String(parsed.academicYear), String(tKey), String(key)]
+        );
+        handled += 1;
+        continue;
+      }
+    }
+
+    return res.json({ ok: true, handled });
+  } catch (err) {
+    console.error("[schooladminreport] s3-events error:", err);
+    return res.status(500).json({ ok: false, error: "Failed to process S3 event", detail: err.message });
+  }
+});
+
+
+
 
 export default router;

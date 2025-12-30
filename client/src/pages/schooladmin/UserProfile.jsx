@@ -45,6 +45,8 @@ import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import LocalHospitalIcon from "@mui/icons-material/LocalHospital";
 import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import DescriptionIcon from "@mui/icons-material/Description";
+import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
 import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
 import EditIcon from "@mui/icons-material/Edit";
 import DeleteIcon from "@mui/icons-material/Delete";
@@ -61,6 +63,9 @@ import SchoolAdminSidebar from "../../components/SchoolAdminSidebar";
 import SchoolAdminTopBar from "../../components/SchoolAdminTopBar";
 
 const API_BASE = process.env.REACT_APP_API_URL || "http://localhost:3001";
+
+// Backend reports router is mounted at: /schooladmin/reports
+const REPORTS_BASE = `${API_BASE}/schooladmin/reports`;
 
 const ATTENDANCE_COLORS = {
   Present: "#4caf50",
@@ -673,7 +678,7 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
     guardians = [],
     enrollments = [],
     attendance = [],
-    grades = [],
+    //grades = [],
     health_profile,
     healthProfile: healthProfileAlt,
     incident_reports = [],
@@ -743,6 +748,12 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
   const [timetableError, setTimetableError] = useState("");
   const [timetableOpen, setTimetableOpen] = useState(false);
 
+  // Academic reports (term & mid-term PDFs)
+  const [academicReports, setAcademicReports] = useState([]);
+  const [reportsLoading, setReportsLoading] = useState(false);
+  const [reportsError, setReportsError] = useState("");
+  const [openingReportId, setOpeningReportId] = useState(null);
+
   // Load timetable
   useEffect(() => {
     if (
@@ -776,6 +787,52 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
     }
 
     loadTimetable();
+  }, [auth.isAuthenticated, auth.user, student]);
+
+  // Load academic reports (term & mid-term PDFs)
+  useEffect(() => {
+    if (!auth.isAuthenticated || !auth.user || !student || !student.student_id) {
+      return;
+    }
+
+    let cancelled = false;
+
+    async function loadAcademicReports() {
+      setReportsLoading(true);
+      setReportsError("");
+
+      try {
+        const token = auth.user.id_token;
+        const res = await fetch(
+          `${REPORTS_BASE}/student/${student.student_id}`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+          }
+        );
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "Failed to load reports");
+
+        if (!cancelled) {
+          const list = Array.isArray(data.reports) ? data.reports : [];
+          setAcademicReports(list);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          console.error("Academic reports load error:", err);
+          setReportsError(err.message || "Failed to load reports");
+          setAcademicReports([]);
+        }
+      } finally {
+        if (!cancelled) setReportsLoading(false);
+      }
+    }
+
+    loadAcademicReports();
+
+    return () => {
+      cancelled = true;
+    };
   }, [auth.isAuthenticated, auth.user, student]);
 
   // Load incidents list from backend endpoint
@@ -828,6 +885,38 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
   const goToUserProfile = (id) => {
     const from = `${location.pathname}${location.search}`;
     navigate(`/schooladmin/users/${id}/profile?from=${encodeURIComponent(from)}`);
+  };
+
+  const termKeyToLabel = (termKey) => {
+    const raw = String(termKey || "").toUpperCase();
+    const m = raw.match(/^TERM_(\d+)_(MIDTERM|TERM)$/);
+    if (!m) return raw || "-";
+    const termNo = m[1];
+    const type = m[2] === "MIDTERM" ? "Mid-Term" : "Term";
+    return `Term ${termNo} • ${type}`;
+  };
+
+  const handleOpenReportPdf = async (report) => {
+    if (!auth.user || !report?.report_id) return;
+    try {
+      setOpeningReportId(report.report_id);
+      const token = auth.user.id_token;
+
+      const res = await fetch(`${REPORTS_BASE}/${report.report_id}/signed-url`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to open report");
+      if (data?.url) {
+        window.open(data.url, "_blank", "noopener,noreferrer");
+      }
+    } catch (err) {
+      console.error("Open report PDF error:", err);
+      setReportsError(err?.message || "Failed to open report");
+    } finally {
+      setOpeningReportId(null);
+    }
   };
 
   // ------- Health profile handlers -------
@@ -1337,40 +1426,55 @@ function StudentProfileSection({ profile, navigate, blockTimes }) {
           )}
         </Paper>
 
-        {/* GRADES */}
+        {/* ACADEMIC REPORTS (PDFs) */}
         <Paper elevation={2} sx={{ p: 2.5, flex: 1, borderRadius: 3 }}>
-          <Typography variant="h6" sx={{ mb: 1 }}>
-            Recent Grades
-          </Typography>
+          <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+            <DescriptionIcon fontSize="small" />
+            <Typography variant="h6">Academic Reports</Typography>
+          </Stack>
           <Divider sx={{ mb: 2 }} />
-          {grades.length === 0 ? (
+
+          {reportsError && (
+            <Alert severity="error" sx={{ mb: 2 }} onClose={() => setReportsError("")}> 
+              {reportsError}
+            </Alert>
+          )}
+
+          {reportsLoading ? (
+            <Stack direction="row" spacing={1} alignItems="center">
+              <CircularProgress size={20} />
+              <Typography variant="body2">Loading reports...</Typography>
+            </Stack>
+          ) : academicReports.length === 0 ? (
             <Typography variant="body2" sx={{ opacity: 0.8 }}>
-              No grades recorded.
+              No academic reports generated yet for this student.
             </Typography>
           ) : (
             <Table size="small">
               <TableHead>
                 <TableRow>
-                  <TableCell>Task</TableCell>
-                  <TableCell>Subject</TableCell>
-                  <TableCell>Section</TableCell>
-                  <TableCell>Score</TableCell>
-                  <TableCell>Graded At</TableCell>
+                  <TableCell>Academic Year</TableCell>
+                  <TableCell>Term</TableCell>
+                  <TableCell>Generated</TableCell>
+                  <TableCell align="right">PDF</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
-                {grades.slice(0, 10).map((g) => (
-                  <TableRow key={g.grade_id}>
-                    <TableCell>{g.task_title}</TableCell>
-                    <TableCell>{g.subject_name || "-"}</TableCell>
-                    <TableCell>{g.section_code}</TableCell>
-                    <TableCell>
-                      {g.score_raw != null ? g.score_raw : "-"}
-                    </TableCell>
-                    <TableCell>
-                      {g.graded_at
-                        ? new Date(g.graded_at).toLocaleString()
-                        : "-"}
+                {academicReports.map((r) => (
+                  <TableRow key={r.report_id}>
+                    <TableCell>{r.academic_year || "-"}</TableCell>
+                    <TableCell>{termKeyToLabel(r.term)}</TableCell>
+                    <TableCell>{formatDateTime(r.generated_at)}</TableCell>
+                    <TableCell align="right">
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        startIcon={<PictureAsPdfIcon />}
+                        onClick={() => handleOpenReportPdf(r)}
+                        disabled={openingReportId === r.report_id}
+                      >
+                        Open
+                      </Button>
                     </TableCell>
                   </TableRow>
                 ))}

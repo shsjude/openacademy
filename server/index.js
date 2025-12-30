@@ -23,6 +23,11 @@ import studentTimetableRouter from "./routes/studentTimetable.js";
 import teacherGradesRouter from "./routes/teacherGrades.js";
 import schooladminTaskSubmissions from "./routes/schooladminTaskSubmissions.js";
 
+import studentReportRouter from "./routes/studentreport.js";
+
+
+
+
 // ✅ FIX: import name matches what we use below (case-sensitive)
 import schoolAdminReportRouter from "./routes/schooladminreport.js";
 
@@ -159,6 +164,8 @@ app.use("/schooladmin", schooladminTaskSubmissions);
 
 app.use("/student", studentRouter);
 app.use("/student", studentTimetableRouter); // ✅ NEW (same prefix, new endpoints)
+app.use("/student/reports", studentReportRouter);
+
 
 /* Legacy alias */
 app.use("/api/teacher", teacherUnitPlanning);

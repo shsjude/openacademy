@@ -5,6 +5,9 @@ import PDFDocument from "pdfkit";
 import { ChartJSNodeCanvas } from "chartjs-node-canvas";
 import "chart.js/auto";
 
+import { S3Client, GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+
 
 const router = express.Router();
 
@@ -71,6 +74,103 @@ function clampScore0to100(n) {
   if (x > 100) return 100;
   return x;
 }
+
+/* =========================================================
+   SchoolAdmin-generated report PDFs (S3)
+   - Teachers need to view/download these reports on student profile.
+   - Uses same bucket/region envs as schooladminreport.js
+   ========================================================= */
+
+const AWS_REGION =
+  process.env.UNIT_PDF_REGION ||
+  process.env.REPORT_PDF_REGION ||
+  process.env.AWS_AVATAR_REGION ||
+  process.env.AWS_REGION ||
+  process.env.AWS_S3_REGION ||
+  process.env.AWS_DEFAULT_REGION ||
+  "af-south-1";
+
+const AWS_ACCESS_KEY_ID =
+  process.env.AWS_ACCESS_KEY_ID || process.env.AWS_ACCESS_KEY || "";
+const AWS_SECRET_ACCESS_KEY =
+  process.env.AWS_SECRET_ACCESS_KEY || process.env.AWS_SECRET_KEY || "";
+
+// Same bucket used elsewhere in app (schooladminreport.js)
+const REPORT_PDF_BUCKET = process.env.AWS_AVATAR_BUCKET || "";
+
+const s3 =
+  REPORT_PDF_BUCKET && AWS_ACCESS_KEY_ID && AWS_SECRET_ACCESS_KEY
+    ? new S3Client({
+        region: AWS_REGION,
+        credentials: {
+          accessKeyId: AWS_ACCESS_KEY_ID,
+          secretAccessKey: AWS_SECRET_ACCESS_KEY,
+        },
+      })
+    : null;
+
+function assertS3Configured() {
+  if (!REPORT_PDF_BUCKET)
+    throw httpError(500, "REPORT bucket not configured. Missing AWS_AVATAR_BUCKET.");
+  if (!AWS_ACCESS_KEY_ID || !AWS_SECRET_ACCESS_KEY) {
+    throw httpError(
+      500,
+      "AWS credentials missing. Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY."
+    );
+  }
+  if (!s3) throw httpError(500, "S3 client not initialized.");
+}
+
+async function s3ObjectExists(key) {
+  try {
+    assertS3Configured();
+    await s3.send(new HeadObjectCommand({ Bucket: REPORT_PDF_BUCKET, Key: key }));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+async function presignPdf({ key, expiresInSeconds = 60 * 30, downloadFilename }) {
+  assertS3Configured();
+  const cmd = new GetObjectCommand({
+    Bucket: REPORT_PDF_BUCKET,
+    Key: key,
+    ...(downloadFilename
+      ? {
+          ResponseContentDisposition: `inline; filename*=UTF-8''${encodeURIComponent(
+            downloadFilename
+          )}`,
+        }
+      : {}),
+  });
+  return getSignedUrl(s3, cmd, { expiresIn: expiresInSeconds });
+}
+
+async function ensureTeacherCanViewStudent(db, tenantId, teacherUserId, studentId, req) {
+  // School admins can view any student in tenant.
+  // Teachers can only view students enrolled in at least one of their active sections.
+  if (isAdminRole(req)) return true;
+
+  const r = await db.query(
+    `
+    SELECT 1
+    FROM enrollments e
+    JOIN sections s ON s.tenant_id=e.tenant_id AND s.section_id=e.section_id
+    WHERE e.tenant_id=$1::uuid
+      AND e.student_id=$2::uuid
+      AND COALESCE(e.status,'ACTIVE')='ACTIVE'
+      AND s.is_archived=false
+      AND s.teacher_user_id=$3::uuid
+    LIMIT 1
+    `,
+    [tenantId, studentId, teacherUserId]
+  );
+
+  if (!r.rowCount) throw httpError(404, "Student not found (or you do not have access).");
+  return true;
+}
+
 
 /**
  * Your grading rule:
@@ -1310,6 +1410,9 @@ router.put(
       import { ChartJSNodeCanvas } from "chartjs-node-canvas";
       import "chart.js/auto";
 
+import { S3Client, GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+
    ✅ Assumes your file ALREADY has these helpers:
       withTx, httpError, setRlsTenantLocal, getTenantId, getCurrentUserId, ensureTeacherOwnsSection
       clampScore0to100
@@ -1511,28 +1614,37 @@ async function fetchDistinctTermsForSectionYear(db, { tenantId, sectionId, acade
 }
 
 /* =========================
-   PDF B/W THEME (ONLY chart is colored)
+   PDF THEME (MATCH SchoolAdmin Term Report STYLE)
    ========================= */
 
-const PDF_UI = {
-  ink: "#0B0F19",
+const BRAND = {
+  blue: "#0B63B6",
+  blue2: "#1E88E5",
+  text: "#111827",
   muted: "#4B5563",
-  subtle: "#6B7280",
-  line: "#E5E7EB",
+  light: "#E5E7EB",
+  veryLight: "#F3F4F6",
+};
+
+const PDF_UI = {
+  ink: BRAND.text,
+  muted: BRAND.muted,
+  subtle: BRAND.muted,
+  line: BRAND.light,
   panel: "#FFFFFF",
-  panelAlt: "#F8FAFC",
-  accent: "#111827", // black strip
+  panelAlt: BRAND.veryLight,
+  accent: BRAND.blue,
 };
 
 /* =========================
-   Chart rendering (ONLY COLORED AREA)
+   Chart rendering (professional, brand-aligned)
    ========================= */
 
 const CHART_COLORS = {
-  earned: "#ED6C02", // orange
-  remaining: "#E5E7EB", // light gray
-  trend: "#0288D1", // blue
-  grid: "rgba(0,0,0,0.10)",
+  earned: BRAND.blue2,          // brand blue
+  remaining: "#E5E7EB",         // light gray
+  trend: BRAND.blue,            // darker brand blue
+  grid: "rgba(17,24,39,0.12)",
   tick: "#475569",
   legend: "#334155",
 };
@@ -1676,8 +1788,72 @@ async function renderPerformanceChartPng({ tasks, gradeByTaskId }) {
 }
 
 /* =========================
-   Drawing primitives
+   Drawing primitives + header (match SchoolAdmin report)
    ========================= */
+
+function setFont(doc, { bold = false } = {}) {
+  doc.font(bold ? "Helvetica-Bold" : "Helvetica");
+}
+
+function drawSchoolIcon(doc, x, y, size) {
+  const w = size;
+  const h = size;
+  const capY = y + h * 0.3;
+
+  doc.save();
+  doc.fillColor(BRAND.blue);
+
+  doc
+    .moveTo(x + w * 0.5, capY)
+    .lineTo(x + w * 0.95, capY + h * 0.18)
+    .lineTo(x + w * 0.5, capY + h * 0.36)
+    .lineTo(x + w * 0.05, capY + h * 0.18)
+    .closePath()
+    .fill();
+
+  doc.fillColor(BRAND.blue2);
+  doc.roundedRect(x + w * 0.25, capY + h * 0.38, w * 0.5, h * 0.12, 2).fill();
+
+  doc.lineWidth(1);
+  doc.strokeColor(BRAND.blue2);
+  doc.moveTo(x + w * 0.72, capY + h * 0.21).lineTo(x + w * 0.86, capY + h * 0.5).stroke();
+  doc.circle(x + w * 0.86, capY + h * 0.52, w * 0.03).fill(BRAND.blue2);
+
+  doc.restore();
+}
+
+function drawTopHeaderBar(doc, { schoolName, title, subtitle }) {
+  const { left, right } = doc.page.margins;
+  const pageW = doc.page.width;
+  const x0 = left;
+  const x1 = pageW - right;
+  const y = 34;
+  const h = 54;
+
+  doc.save();
+  doc.rect(0, 0, pageW, 96).fill(BRAND.veryLight);
+  doc.rect(0, 96, pageW, 1).fill(BRAND.light);
+
+  const iconSize = 28;
+  const ix = x0;
+  const iy = y + (h - iconSize) / 2;
+  drawSchoolIcon(doc, ix, iy, iconSize);
+
+  const tx = ix + iconSize + 10;
+  const ty = y + 8;
+
+  setFont(doc, { bold: true });
+  doc.fillColor(BRAND.text).fontSize(14).text(schoolName || "School", tx, ty, { width: x1 - tx, align: "left" });
+
+  setFont(doc, { bold: false });
+  doc.fillColor(BRAND.muted).fontSize(9.5).text(title || "", tx, ty + 18, { width: x1 - tx, align: "left" });
+
+  if (subtitle) {
+    doc.fillColor(BRAND.muted).fontSize(9).text(subtitle, tx, ty + 34, { width: x1 - tx, align: "left" });
+  }
+
+  doc.restore();
+}
 
 function roundRect(doc, x, y, w, h, r, fill, stroke) {
   doc.save();
@@ -1693,103 +1869,73 @@ function strokeLine(doc, x1, y1, x2, y2, color = PDF_UI.line) {
   doc.restore();
 }
 
-function tryLoadSkoolHarborLogoPng() {
-  try {
-    const logoPath = path.join(process.cwd(), "assets", "skoolharbor-logo.png");
-    if (!fs.existsSync(logoPath)) return null;
-    return fs.readFileSync(logoPath);
-  } catch (_) {
-    return null;
-  }
-}
-
 /* =========================
-   COVER (BLACK & WHITE)
+   COVER (match SchoolAdmin report)
    ========================= */
 function drawSkoolHarborCover(doc, { schoolName, academicYear, className, sectionCode, subjectName, teacherName, termLabel }) {
-  const Wp = doc.page.width;
-  const Hp = doc.page.height;
+  // Use the same header bar style
+  drawTopHeaderBar(doc, {
+    schoolName,
+    title: `Class Term Report • ${termLabel}`,
+    subtitle: `Academic Year: ${academicYear}`,
+  });
 
-  // White background
+  const { left, right } = doc.page.margins;
+  const cardX = left;
+  const cardW = doc.page.width - left - right;
+
+  doc.y = 120;
+  doc.moveDown(0.8);
+
+  setFont(doc, { bold: true });
+  doc.fillColor(BRAND.text).fontSize(20).text("Section Term Report", { align: "center" });
+
+  doc.moveDown(0.4);
+  setFont(doc, { bold: false });
+  doc.fillColor(BRAND.muted).fontSize(10).text(
+    "A term summary for this class, subject, and enrolled students.",
+    { align: "center" }
+  );
+
+  doc.moveDown(1.3);
+
+  const y0 = doc.y;
+  const cardH = 150;
+
   doc.save();
-  doc.rect(0, 0, Wp, Hp).fill("#FFFFFF");
+  doc.roundedRect(cardX, y0, cardW, cardH, 10).stroke(BRAND.light);
   doc.restore();
 
-  // Subtle grayscale accents (NO color)
-  doc.save();
-  doc.fill("#111827");
-  doc.polygon([0, 0], [170, 0], [0, 170]).fill();
+  const padX = cardX + 18;
+  const rowW = cardW - 36;
 
-  doc.fill("#F3F4F6");
-  doc.polygon([70, 0], [320, 0], [0, 320]).fillOpacity(1).fill();
-
-  doc.fill("#111827");
-  doc.polygon([Wp, Hp], [Wp - 220, Hp], [Wp, Hp - 220]).fill();
-
-  doc.fill("#E5E7EB");
-  doc.polygon([Wp - 130, Hp], [Wp, Hp - 130], [Wp, Hp]).fill();
-  doc.restore();
-
-  const M = 48;
-  const contentW = Wp - M * 2;
-
-  // Center mark
-  const logoBuf = tryLoadSkoolHarborLogoPng();
-  const centerY = 240;
-
-  if (logoBuf) {
-    doc.image(logoBuf, M + (contentW - 96) / 2, centerY - 92, { fit: [96, 96] });
-  } else {
+  // helper row
+  const drawRow = (label, value, y) => {
     doc.save();
-    doc.circle(M + contentW / 2, centerY - 40, 40).fill("#E5E7EB");
-    doc.circle(M + contentW / 2, centerY - 40, 30).fill("#D1D5DB");
+    setFont(doc, { bold: false });
+    doc.fillColor(BRAND.muted).fontSize(9.5).text(label, padX, y, { width: 110 });
+    setFont(doc, { bold: true });
+    doc.fillColor(BRAND.text).fontSize(10).text(value || "—", padX + 110, y, { width: rowW - 110 });
     doc.restore();
-  }
 
-  doc.save();
-  doc.font("Helvetica-Bold").fontSize(30).fillColor(PDF_UI.ink);
-  doc.text("SkoolHarbor", M, centerY + 10, { width: contentW, align: "center" });
-
-  doc.font("Helvetica").fontSize(11).fillColor(PDF_UI.muted);
-  doc.text("Section Term Report", M, centerY + 44, { width: contentW, align: "center" });
-
-  doc.font("Helvetica-Bold").fontSize(18).fillColor(PDF_UI.ink);
-  doc.text(schoolName || "School", M, centerY + 80, { width: contentW, align: "center" });
-
-  doc.font("Helvetica").fontSize(12).fillColor(PDF_UI.subtle);
-  doc.text(`${termLabel} • Academic Year ${academicYear}`, M, centerY + 106, { width: contentW, align: "center" });
-  doc.restore();
-
-  // Info card
-  const cardW = Math.min(440, contentW);
-  const cardX = M + (contentW - cardW) / 2;
-  const cardY = centerY + 150;
-
-  roundRect(doc, cardX, cardY, cardW, 160, 18, PDF_UI.panel, PDF_UI.line);
-  doc.save();
-  doc.rect(cardX, cardY, 10, 160).fill(PDF_UI.accent);
-  doc.restore();
-
-  const lines = [
-    { k: "Class", v: `${className}${sectionCode ? ` (${sectionCode})` : ""}` },
-    { k: "Subject", v: subjectName || "N/A" },
-    { k: "Teacher", v: teacherName || "—" },
-  ];
-
-  let yy = cardY + 22;
-  for (const it of lines) {
     doc.save();
-    doc.font("Helvetica-Bold").fontSize(10).fillColor(PDF_UI.muted);
-    doc.text(it.k, cardX + 22, yy, { width: cardW - 44 });
-    doc.font("Helvetica").fontSize(12).fillColor(PDF_UI.ink);
-    doc.text(it.v, cardX + 22, yy + 14, { width: cardW - 44 });
+    doc.strokeColor(BRAND.light).lineWidth(1).moveTo(padX, y + 16).lineTo(padX + rowW, y + 16).stroke();
     doc.restore();
-    yy += 46;
-  }
+  };
+
+  drawRow("Class:", `${className || "Class"}${sectionCode ? ` (${sectionCode})` : ""}`, y0 + 24);
+  drawRow("Subject:", subjectName || "N/A", y0 + 52);
+  drawRow("Teacher:", teacherName || "—", y0 + 80);
+  drawRow("Prepared:", new Date().toLocaleDateString(), y0 + 108);
+
+  doc.y = y0 + cardH + 22;
 
   doc.save();
-  doc.font("Helvetica").fontSize(9).fillColor("#9CA3AF");
-  doc.text("Powered by SkoolHarbor", 0, Hp - 48, { width: Wp, align: "center" });
+  setFont(doc, { bold: false });
+  doc.fillColor("#9CA3AF").fontSize(9).text("Powered by SkoolHarbor", 0, doc.page.height - 48, {
+    width: doc.page.width,
+    align: "center",
+  });
   doc.restore();
 }
 
@@ -1797,55 +1943,19 @@ function drawSkoolHarborCover(doc, { schoolName, academicYear, className, sectio
    STUDENT PAGE (ONE PAGE, CLEAN)
    ========================= */
 function drawStudentPageFrame(doc, { schoolName, rightMeta, title }) {
-  const margin = 28;
-  const Wp = doc.page.width;
-  const Hp = doc.page.height;
-  const M = margin;
-  const W = Wp - margin * 2;
-
-  // background
-  doc.save();
-  doc.rect(0, 0, Wp, Hp).fill("#FFFFFF");
-  doc.restore();
-
-  // top bar
-  roundRect(doc, M, 18, W, 42, 14, "#F8FAFC", "#E5E7EB");
-
-  const leftPad = 14;
-  const rightPad = 14;
-  const topY = 18;
-  const barH = 42;
-
-  // split into two fixed regions (prevents overlay)
-  const rightW = 230; // fixed right meta column
-  const leftW = W - rightW - 10;
-
-  // LEFT: School name (bold) on first line, title (smaller) on second line
-  doc.save();
-  doc.font("Helvetica-Bold").fontSize(10.5).fillColor("#0F172A");
-  doc.text(schoolName || "School", M + leftPad, topY + 10, {
-    width: leftW,
-    align: "left",
-    ellipsis: true,
+  // Match the SchoolAdmin report header bar and keep a clean content area below.
+  drawTopHeaderBar(doc, {
+    schoolName,
+    title: title || "Student Term Report",
+    subtitle: rightMeta || "",
   });
 
-  doc.font("Helvetica").fontSize(9.2).fillColor("#475569");
-  doc.text(title || "Student Term Report", M + leftPad, topY + 24, {
-    width: leftW,
-    align: "left",
-    ellipsis: true,
-  });
-  doc.restore();
+  // Content margins consistent with the rest of this PDF (doc.margin = 28 in route)
+  const M = doc.page.margins.left;
+  const W = doc.page.width - doc.page.margins.left - doc.page.margins.right;
 
-  // RIGHT: Meta (right aligned, vertically centered-ish)
-  doc.save();
-  doc.font("Helvetica").fontSize(9.2).fillColor("#475569");
-  doc.text(rightMeta || "", M + W - rightW - rightPad, topY + 16, {
-    width: rightW,
-    align: "right",
-    ellipsis: true,
-  });
-  doc.restore();
+  // Start content below the header bar
+  doc.y = 120;
 
   return { M, W };
 }
@@ -1853,73 +1963,83 @@ function drawStudentPageFrame(doc, { schoolName, rightMeta, title }) {
 
 
 function drawStudentHeader(doc, { M, W, studentName, studentNo, sectionCode, termLabel }) {
-  const y = 64;
-  roundRect(doc, M, y, W, 66, 18, PDF_UI.panel, PDF_UI.line);
+  const cardY = doc.y;
+  const cardH = 96;
+
   doc.save();
-  doc.roundedRect(M, y, 10, 66, 8).fill(PDF_UI.accent);
+  doc.roundedRect(M, cardY, W, cardH, 10).stroke(BRAND.light);
   doc.restore();
 
-  doc.save();
-  doc.font("Helvetica-Bold").fontSize(15).fillColor(PDF_UI.ink);
-  doc.text(studentName || "Student", M + 20, y + 16, { width: W - 40 });
+  // Student name
+  setFont(doc, { bold: true });
+  doc.fillColor(BRAND.blue).fontSize(14).text(String(studentName || "Student"), M + 18, cardY + 16, {
+    width: W - 36,
+    align: "left",
+  });
 
-  doc.font("Helvetica").fontSize(9.8).fillColor(PDF_UI.muted);
-  doc.text(
-    `Student No: ${studentNo || "—"} • Section: ${sectionCode || "—"} • ${termLabel}`,
-    M + 20,
-    y + 40,
-    { width: W - 40 }
+  // Info line (keep compact to preserve 1-page/student)
+  setFont(doc, { bold: false });
+  doc.fillColor(BRAND.muted).fontSize(9.5).text(
+    `Student No: ${studentNo || "—"}   •   Section: ${sectionCode || "—"}   •   ${termLabel || ""}`,
+    M + 18,
+    cardY + 40,
+    { width: W - 36, align: "left" }
   );
-  doc.restore();
 
-  return y + 66;
+  // Note line
+  doc.fillColor(BRAND.muted).fontSize(9).text(
+    "Overall grade is computed from weighted assessments in this section.",
+    M + 18,
+    cardY + 62,
+    { width: W - 36, align: "left" }
+  );
+
+  doc.y = cardY + cardH;
+  return doc.y;
 }
 
-/* =========================
-   Grade strip (NO override)
-   ========================= */
+ 
 function drawGradeStrip(doc, { M, W, y, overallPct, tasksCount }) {
   const boxH = 64;
   const gap = 12;
   const colW = Math.floor((W - gap) / 2);
 
-  // ===== Box 1: Overall Grade
-  roundRect(doc, M, y + 12, colW, boxH, 16, "#FFFFFF", "#E5E7EB");
+  const boxY = y + 14;
 
+  // Box 1: Overall Grade
+  roundRect(doc, M, boxY, colW, boxH, 12, "#FFFFFF", BRAND.light);
   doc.save();
-  // left accent (black)
-  doc.rect(M, y + 12, 8, boxH).fill("#0F172A");
+  doc.rect(M, boxY, 8, boxH).fill(BRAND.blue);
 
-  doc.font("Helvetica").fontSize(10.5).fillColor("#475569");
-  doc.text("Overall Grade", M + 16, y + 22);
+  setFont(doc, { bold: false });
+  doc.fillColor(BRAND.muted).fontSize(10).text("Overall Grade", M + 16, boxY + 14);
 
-  doc.font("Helvetica-Bold").fontSize(20).fillColor("#0F172A");
-  doc.text(pctFmt(overallPct), M + 16, y + 40);
+  setFont(doc, { bold: true });
+  doc.fillColor(BRAND.text).fontSize(22).text(pctFmt(overallPct), M + 16, boxY + 34);
   doc.restore();
 
-  // ===== Box 2: Assessments
+  // Box 2: Assessments
   const x2 = M + colW + gap;
-  roundRect(doc, x2, y + 12, colW, boxH, 16, "#FFFFFF", "#E5E7EB");
+  roundRect(doc, x2, boxY, colW, boxH, 12, "#FFFFFF", BRAND.light);
 
   doc.save();
-  // left accent (black)
-  doc.rect(x2, y + 12, 8, boxH).fill("#0F172A");
+  doc.rect(x2, boxY, 8, boxH).fill(BRAND.blue2);
 
-  // 👇 bigger label for readability
-  doc.font("Helvetica").fontSize(11).fillColor("#475569");
-  doc.text("Assessments", x2 + 16, y + 22);
+  setFont(doc, { bold: false });
+  doc.fillColor(BRAND.muted).fontSize(10).text("Assessments", x2 + 16, boxY + 14);
 
-  doc.font("Helvetica-Bold").fontSize(20).fillColor("#0F172A");
-  doc.text(String(tasksCount ?? 0), x2 + 16, y + 40);
+  setFont(doc, { bold: true });
+  doc.fillColor(BRAND.text).fontSize(22).text(String(tasksCount ?? 0), x2 + 16, boxY + 34);
   doc.restore();
 
-  return y + 12 + boxH;
+  doc.y = boxY + boxH;
+  return doc.y;
 }
-
 
 /* =========================
    FULL-WIDTH CHART (nothing beside it)
-   ========================= */
+   ========================= */ 
+   
 function drawChartFullWidth(doc, { M, W, y, chartPng }) {
   const top = y + 18;
 
@@ -1930,8 +2050,11 @@ function drawChartFullWidth(doc, { M, W, y, chartPng }) {
   doc.text("Earned vs Remaining • Trend", M, top + 13, { width: W });
   doc.restore();
 
+  // IMPORTANT: keep the chart compact so the Teacher Comment + Assessments
+  // table can fit on the SAME page (1 page per student).
+  // Tuned for A4 with margin=28.
   const boxY = top + 26;
-  const boxH = 260;
+  const boxH = 180;
   roundRect(doc, M, boxY, W, boxH, 18, PDF_UI.panel, PDF_UI.line);
 
   if (chartPng) {
@@ -1963,7 +2086,8 @@ function drawCommentParagraph(doc, { M, W, y, teacherComment }) {
   doc.restore();
 
   const boxY = top + 16;
-  const boxH = 110;
+  // Keep compact to preserve 1-page/student layout
+  const boxH = 84;
   roundRect(doc, M, boxY, W, boxH, 18, PDF_UI.panel, PDF_UI.line);
 
   const pad = 14;
@@ -1975,12 +2099,12 @@ function drawCommentParagraph(doc, { M, W, y, teacherComment }) {
     width: innerW,
     height: innerH,
     font: "Helvetica",
-    fontSize: 10.5,
+    fontSize: 10,
     lineGap: 2,
   });
 
   doc.save();
-  doc.font("Helvetica").fontSize(10.5).fillColor(PDF_UI.ink);
+  doc.font("Helvetica").fontSize(10).fillColor(PDF_UI.ink);
   doc.text(fitted, M + pad, boxY + pad, { width: innerW, lineGap: 2 });
   doc.restore();
 
@@ -1999,11 +2123,11 @@ function drawAssessmentsTable(doc, { M, W, y, rows }) {
 
   const tableY = titleY + 14;
 
-  // fixed table height (one-page constraint)
-  const tableH = 210;
+  // Fixed table height, tuned so it ALWAYS fits below the chart+comment on A4.
+  const tableH = 145;
   roundRect(doc, M, tableY, W, tableH, 18, PDF_UI.panel, PDF_UI.line);
 
-  const headerH = 28;
+  const headerH = 26;
   doc.save();
   doc.roundedRect(M, tableY, W, headerH, 18).fill(PDF_UI.panelAlt);
   doc.strokeColor(PDF_UI.line).roundedRect(M, tableY, W, headerH, 18).stroke();
@@ -2027,7 +2151,7 @@ function drawAssessmentsTable(doc, { M, W, y, rows }) {
 
   // header text
   doc.save();
-  doc.font("Helvetica-Bold").fontSize(9.2).fillColor(PDF_UI.ink);
+  doc.font("Helvetica-Bold").fontSize(8.8).fillColor(PDF_UI.ink);
   for (let i = 0; i < cols.length; i++) {
     doc.text(cols[i].title, colXs[i] + 10, tableY + 9, {
       width: colWidths[i] - 20,
@@ -2038,7 +2162,8 @@ function drawAssessmentsTable(doc, { M, W, y, rows }) {
   doc.restore();
 
   // rows (hard limit)
-  const maxRows = 8;
+  // Keep rows readable while fitting the page.
+  const maxRows = 6;
   const data = (rows || []).slice(0, maxRows);
 
   let yy = tableY + headerH;
@@ -2056,7 +2181,7 @@ function drawAssessmentsTable(doc, { M, W, y, rows }) {
 
     if (row) {
       doc.save();
-      doc.font("Helvetica").fontSize(9).fillColor(PDF_UI.ink);
+      doc.font("Helvetica").fontSize(8.6).fillColor(PDF_UI.ink);
 
       for (let i = 0; i < cols.length; i++) {
         const c = cols[i];
@@ -2064,15 +2189,16 @@ function drawAssessmentsTable(doc, { M, W, y, rows }) {
         const cw = colWidths[i];
         const raw = String(row[c.key] ?? "");
 
-        const cell = fitTextToBox(doc, raw, {
-          width: cw - 20,
-          height: rowH - 10,
-          font: "Helvetica",
-          fontSize: 9,
-          lineGap: 1.5,
-        });
+        // One-line cell: avoid height-based truncation (which can collapse to just "…")
+        const maxChars = c.key === "title" ? 60 : 24;
+        const cell = raw.length > maxChars ? `${raw.slice(0, maxChars - 1)}…` : raw;
 
-        doc.text(cell, cx + 10, yy + 8, { width: cw - 20, align: c.align, lineGap: 1.5 });
+        doc.text(cell, cx + 10, yy + 6, {
+          width: cw - 20,
+          align: c.align,
+          ellipsis: true,
+          lineBreak: false,
+        });
       }
 
       doc.restore();
@@ -2511,5 +2637,135 @@ router.get("/sections/:sectionId/reports/term-report.pdf", requireTeacherOrSchoo
     } catch (_) {}
   }
 });
+
+
+/* =========================================================
+   SchoolAdmin-generated term reports (stored in S3)
+   - Teachers view/download these PDFs on the student profile.
+   - These are NOT teacher-generated term reports.
+   Endpoints:
+   - GET /teacher/grades/students/:studentId/admin-reports
+   - GET /teacher/grades/admin-reports/:reportId/signed-url
+   ========================================================= */
+
+router.get(
+  "/students/:studentId/admin-reports",
+  requireTeacherOrSchoolAdmin,
+  async (req, res) => {
+    const db = req.db;
+    if (!db?.query) return res.status(500).json({ error: "DB not available on req.db" });
+
+    try {
+      const tenantId = getTenantId(req);
+      const teacherUserId = getCurrentUserId(req);
+      const { studentId } = req.params;
+
+      await setRlsTenantLocal(db, tenantId);
+      await ensureTeacherCanViewStudent(db, tenantId, teacherUserId, studentId, req);
+
+      const { rows } = await db.query(
+        `
+        SELECT
+          report_id,
+          academic_year,
+          term,
+          generated_at,
+          overall_grade,
+          principal_comment,
+          data,
+          COALESCE(data->>'reportType', data->>'report_type', 'TERM') AS report_type
+        FROM student_academic_reports
+        WHERE tenant_id=$1::uuid AND student_id=$2::uuid
+        ORDER BY generated_at DESC
+        `,
+        [tenantId, studentId]
+      );
+
+      return res.json({ ok: true, reports: rows });
+    } catch (err) {
+      console.error("[teacherGrades] list admin-reports error:", err);
+      return res
+        .status(err.statusCode || 500)
+        .json({ error: err.message || "Failed to list reports" });
+    }
+  }
+);
+
+router.get(
+  "/admin-reports/:reportId/signed-url",
+  requireTeacherOrSchoolAdmin,
+  async (req, res) => {
+    const db = req.db;
+    if (!db?.query) return res.status(500).json({ error: "DB not available on req.db" });
+
+    try {
+      const tenantId = getTenantId(req);
+      const teacherUserId = getCurrentUserId(req);
+      const { reportId } = req.params;
+
+      await setRlsTenantLocal(db, tenantId);
+
+      const { rows } = await db.query(
+        `
+        SELECT
+          r.student_id,
+          r.report_id,
+          r.academic_year,
+          r.term,
+          r.data,
+          COALESCE(u.full_name, CONCAT('Student ', COALESCE(st.student_no,'—'))) AS student_name
+        FROM student_academic_reports r
+        JOIN students st ON st.tenant_id=r.tenant_id AND st.student_id=r.student_id
+        LEFT JOIN users u ON u.tenant_id=st.tenant_id AND u.user_id=st.user_id
+        WHERE r.tenant_id=$1::uuid AND r.report_id=$2::uuid
+        LIMIT 1
+        `,
+        [tenantId, reportId]
+      );
+
+      if (!rows.length) return res.status(404).json({ error: "Report not found" });
+
+      const row = rows[0];
+      await ensureTeacherCanViewStudent(db, tenantId, teacherUserId, row.student_id, req);
+
+      const data = row.data || {};
+      const key = data.key || data.s3_key || data.s3Key;
+      if (!key) {
+        return res.status(400).json({ error: "Report record missing S3 key" });
+      }
+
+      const exists = await s3ObjectExists(key);
+      if (!exists) {
+        return res.status(404).json({
+          error: "Report PDF not found in storage (S3)",
+          detail:
+            "The database still has a record, but the PDF object key no longer exists.",
+          key,
+        });
+      }
+
+      const safeName = String(row.student_name || "student")
+        .replace(/[^a-z0-9\-\s_]/gi, "")
+        .trim()
+        .replace(/\s+/g, "_")
+        .slice(0, 80);
+
+      const filename = `${safeName}_AY${row.academic_year}_T${row.term}.pdf`;
+
+      const url = await presignPdf({
+        key,
+        expiresInSeconds: 60 * 30,
+        downloadFilename: filename,
+      });
+
+      return res.json({ ok: true, url });
+    } catch (err) {
+      console.error("[teacherGrades] admin-reports signed-url error:", err);
+      return res
+        .status(err.statusCode || 500)
+        .json({ error: err.message || "Failed to create signed url" });
+    }
+  }
+);
 
 export default router;

@@ -545,14 +545,17 @@ function formatNiceNumber(n, maxDp = 2) {
  * - Handles string decimals from Postgres (e.g. "80.00")
  */
 function formatScoreOutOf100({ scoreRaw, scoreScaled }) {
-  const scaled100 = normalizeScoreToHundred(scoreScaled);
+  // Student view should show the *raw* score (out of 100).
+  // Some backends may also send `score_scaled` which can represent a weighted/derived value.
+  // We only fall back to scaled when raw is missing.
   const raw100 = normalizeScoreToHundred(scoreRaw);
+  const scaled100 = normalizeScoreToHundred(scoreScaled);
 
   const pick =
-    scaled100 !== null && Number.isFinite(scaled100)
-      ? scaled100
-      : raw100 !== null && Number.isFinite(raw100)
+    raw100 !== null && Number.isFinite(raw100)
       ? raw100
+      : scaled100 !== null && Number.isFinite(scaled100)
+      ? scaled100
       : null;
 
   if (pick === null) return null;
@@ -562,6 +565,7 @@ function formatScoreOutOf100({ scoreRaw, scoreScaled }) {
   const nice = formatNiceNumber(rounded, 1);
   return `${nice}/100`;
 }
+
 
 const VISUALLY_HIDDEN_INPUT = {
   border: 0,

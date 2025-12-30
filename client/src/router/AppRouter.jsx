@@ -24,6 +24,9 @@ import StudentDashboard from "../pages/student/StudentDashboard";
 // ✅ ADD: STUDENT TASK READ PAGE
 import StudentTaskReadPage from "../pages/student/StudentTaskReadPage.jsx";
 
+// ✅ ADD: STUDENT REPORTS PAGE
+import StudentReportsPage from "../pages/student/StudentReportsPage.jsx";
+
 // TEACHER Unit Planning page
 import TeacherUnitPlanPage from "../pages/teacher/TeacherUnitPlanPage";
 
@@ -279,6 +282,16 @@ export default function AppRouter() {
           }
         />
 
+        {/* ✅ STUDENT REPORTS ROUTE */}
+        <Route
+          path="/student/reports"
+          element={
+            <RequireAppUser allowedRoles={["STUDENT"]}>
+              <StudentReportsPage />
+            </RequireAppUser>
+          }
+        />
+
         {/* fallback */}
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
@@ -319,7 +332,7 @@ function SchoolAdminRoutes() {
         element={<SchoolAdminGradebookTermView />}
       />
 
-       <Route path="reports" element={<SchoolAdminReportsPage />} />
+      <Route path="reports" element={<SchoolAdminReportsPage />} />
 
       {/* ✅ FIXED: editor route */}
       <Route path="units/:unitId" element={<SchoolAdminUnitPlanPage />} />

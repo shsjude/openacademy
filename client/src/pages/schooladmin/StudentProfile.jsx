@@ -40,11 +40,12 @@ import {
 
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import ClassIcon from "@mui/icons-material/Class";
-import GradeIcon from "@mui/icons-material/Grade";
 import EventAvailableIcon from "@mui/icons-material/EventAvailable";
 import LocalHospitalIcon from "@mui/icons-material/LocalHospital";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
+import DescriptionIcon from "@mui/icons-material/Description";
+import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
 import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
 import EditIcon from "@mui/icons-material/Edit";
 import DeleteIcon from "@mui/icons-material/Delete";
@@ -62,6 +63,9 @@ import {
 } from "recharts";
 
 const API_BASE = process.env.REACT_APP_API_URL || "http://localhost:3001";
+
+// ✅ Backend-ready reports router is mounted at: /schooladmin/reports
+const REPORTS_BASE = `${API_BASE}/schooladmin/reports`;
 
 // Colors for attendance statuses
 const ATTENDANCE_COLORS = {
@@ -321,20 +325,20 @@ function PageShell({
       }}
     >
       <SchoolAdminTopBar
-  isMdUp={isMdUp}
-  onOpenMobileNav={() => setSidebarOpen(true)}
-  fullName={fullNameCurrent}
-  school={school}
-  avatarUrl={avatarUrlCurrent}
-  uploadingAvatar={false}
-  fileInputRef={fileInputRef}
-  onAvatarSelected={handleAvatarSelected}
-  onAvatarClick={handleAvatarClick}
-  onLogout={onLogout}
-/>
+        isMdUp={isMdUp}
+        onOpenMobileNav={() => setSidebarOpen(true)}
+        fullName={fullNameCurrent}
+        school={school}
+        avatarUrl={avatarUrlCurrent}
+        uploadingAvatar={false}
+        fileInputRef={fileInputRef}
+        onAvatarSelected={handleAvatarSelected}
+        onAvatarClick={handleAvatarClick}
+        onLogout={onLogout}
+      />
 
-{/* Offset fixed AppBar */}
-<Toolbar />
+      {/* Offset fixed AppBar */}
+      <Toolbar />
 
       <Box sx={{ flexGrow: 1, display: "flex" }}>
         <SchoolAdminSidebar
@@ -438,6 +442,12 @@ export default function StudentProfile() {
   const [incidentDialogOpen, setIncidentDialogOpen] = useState(false);
   const [incidentSaving, setIncidentSaving] = useState(false);
   const [editingIncident, setEditingIncident] = useState(null);
+
+  // ---------- ACADEMIC REPORTS ----------
+  const [academicReports, setAcademicReports] = useState([]);
+  const [reportsLoading, setReportsLoading] = useState(false);
+  const [reportsError, setReportsError] = useState("");
+  const [openingReportId, setOpeningReportId] = useState(null);
 
   const emptyIncident = {
     incident_date: "",
@@ -699,6 +709,49 @@ export default function StudentProfile() {
     };
   }, [auth.isAuthenticated, auth.user, studentId]);
 
+  // -------- LOAD ACADEMIC REPORTS (term & mid-term PDFs) ----------
+  useEffect(() => {
+    if (!auth.isAuthenticated || !auth.user || !studentId) return;
+
+    let cancelled = false;
+
+    async function loadAcademicReports() {
+      setReportsLoading(true);
+      setReportsError("");
+
+      try {
+        const token = auth.user.id_token;
+
+        // ✅ FIX: use backend mounted route (/schooladmin/reports)
+        const res = await fetch(`${REPORTS_BASE}/student/${studentId}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "Failed to load reports");
+
+        if (!cancelled) {
+          const list = Array.isArray(data.reports) ? data.reports : [];
+          setAcademicReports(list);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          // eslint-disable-next-line no-console
+          console.error("Academic reports load error:", err);
+          setReportsError(err?.message || "Failed to load reports");
+          setAcademicReports([]);
+        }
+      } finally {
+        if (!cancelled) setReportsLoading(false);
+      }
+    }
+
+    loadAcademicReports();
+    return () => {
+      cancelled = true;
+    };
+  }, [auth.isAuthenticated, auth.user, studentId]);
+
   // ---------- HEALTH PROFILE HANDLERS ----------
   const handleStartHealthEdit = () => {
     setHealthError("");
@@ -954,6 +1007,43 @@ export default function StudentProfile() {
     return d.toLocaleDateString();
   };
 
+  const termKeyToLabel = (termKey) => {
+    const raw = String(termKey || "").toUpperCase();
+    const m = raw.match(/^TERM_(\d+)_(MIDTERM|TERM)$/);
+    if (!m) return raw || "-";
+    const termNo = m[1];
+    const type = m[2] === "MIDTERM" ? "Mid-Term" : "Term";
+    return `Term ${termNo} • ${type}`;
+  };
+
+  const handleOpenReportPdf = async (report) => {
+    if (!auth.user || !report?.report_id) return;
+    try {
+      setOpeningReportId(report.report_id);
+      const token = auth.user.id_token;
+
+      // ✅ FIX: use backend mounted route (/schooladmin/reports)
+      const res = await fetch(
+        `${REPORTS_BASE}/${report.report_id}/signed-url`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to open report");
+      if (data?.url) {
+        window.open(data.url, "_blank", "noopener,noreferrer");
+      }
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error("Open report PDF error:", err);
+      setReportsError(err?.message || "Failed to open report");
+    } finally {
+      setOpeningReportId(null);
+    }
+  };
+
   // ---------- LOADING / ERROR UI ----------
   if (loading) {
     return (
@@ -961,9 +1051,11 @@ export default function StudentProfile() {
         isMdUp={isMdUp}
         sidebarOpen={sidebarOpen}
         setSidebarOpen={setSidebarOpen}
-        onSidebarViewChange={handleSidebarViewChange}        school={school}
+        onSidebarViewChange={handleSidebarViewChange}
+        school={school}
         fullNameCurrent={fullNameCurrent}
-        avatarUrlCurrent={avatarUrlCurrent}        onLogout={handleLogout}
+        avatarUrlCurrent={avatarUrlCurrent}
+        onLogout={handleLogout}
       >
         <Box
           sx={{
@@ -986,9 +1078,11 @@ export default function StudentProfile() {
         isMdUp={isMdUp}
         sidebarOpen={sidebarOpen}
         setSidebarOpen={setSidebarOpen}
-        onSidebarViewChange={handleSidebarViewChange}        school={school}
+        onSidebarViewChange={handleSidebarViewChange}
+        school={school}
         fullNameCurrent={fullNameCurrent}
-        avatarUrlCurrent={avatarUrlCurrent}        onLogout={handleLogout}
+        avatarUrlCurrent={avatarUrlCurrent}
+        onLogout={handleLogout}
       >
         <Box sx={{ flexGrow: 1, p: { xs: 3, md: 4 } }}>
           <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>
@@ -1005,7 +1099,6 @@ export default function StudentProfile() {
     guardians: rawGuardians = [],
     enrollments: rawEnrollments = [],
     attendance: rawAttendance = [],
-    grades: rawGrades = [],
   } = profile;
 
   const guardians = Array.isArray(rawGuardians) ? rawGuardians : [];
@@ -1013,7 +1106,6 @@ export default function StudentProfile() {
     ? enrollmentsState
     : rawEnrollments;
   const attendance = Array.isArray(rawAttendance) ? rawAttendance : [];
-  const grades = Array.isArray(rawGrades) ? rawGrades : [];
 
   const studentName = student?.full_name || "Student";
   const studentAvatar = student?.avatar_url || null;
@@ -1037,34 +1129,31 @@ export default function StudentProfile() {
       isMdUp={isMdUp}
       sidebarOpen={sidebarOpen}
       setSidebarOpen={setSidebarOpen}
-      onSidebarViewChange={handleSidebarViewChange}      school={school}
+      onSidebarViewChange={handleSidebarViewChange}
+      school={school}
       fullNameCurrent={fullNameCurrent}
-      avatarUrlCurrent={avatarUrlCurrent}      onLogout={handleLogout}
+      avatarUrlCurrent={avatarUrlCurrent}
+      onLogout={handleLogout}
     >
       <Box sx={{ flexGrow: 1, p: { xs: 3, md: 4 } }}>
-<Stack
-  direction="row"
-  spacing={1}
-  alignItems="center"
-  sx={{ mb: 2 }}
->
-  <Button
-    size="small"
-    startIcon={<ArrowBackIcon />}
-    variant="outlined"
-    onClick={handleBack}
-  >
-    Back
-  </Button>
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 2 }}>
+          <Button
+            size="small"
+            startIcon={<ArrowBackIcon />}
+            variant="outlined"
+            onClick={handleBack}
+          >
+            Back
+          </Button>
 
-  <Button
-    size="small"
-    variant="outlined"
-    onClick={() => navigate("/schooladmin/dashboard")}
-  >
-    Dashboard
-  </Button>
-</Stack>
+          <Button
+            size="small"
+            variant="outlined"
+            onClick={() => navigate("/schooladmin/dashboard")}
+          >
+            Dashboard
+          </Button>
+        </Stack>
 
         {/* HEADER CARD */}
         <Paper
@@ -1098,12 +1187,7 @@ export default function StudentProfile() {
                   {studentEmail}
                 </Typography>
 
-                <Stack
-                  direction="row"
-                  spacing={1}
-                  sx={{ mt: 1 }}
-                  flexWrap="wrap"
-                >
+                <Stack direction="row" spacing={1} sx={{ mt: 1 }} flexWrap="wrap">
                   <Chip
                     size="small"
                     label={`Student No: ${studentNo}`}
@@ -1179,12 +1263,7 @@ export default function StudentProfile() {
 
           {/* SECTIONS / CLASSES WITH REMOVE ACTION */}
           <Paper elevation={2} sx={{ p: 2.5, borderRadius: 3 }}>
-            <Stack
-              direction="row"
-              spacing={1}
-              alignItems="center"
-              sx={{ mb: 1 }}
-            >
+            <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
               <ClassIcon fontSize="small" />
               <Typography variant="h6">Sections &amp; Classes</Typography>
             </Stack>
@@ -1278,16 +1357,9 @@ export default function StudentProfile() {
 
               <AccordionDetails sx={{ p: 2.5 }}>
                 {timetableLoading ? (
-                  <Stack
-                    direction="row"
-                    spacing={1}
-                    alignItems="center"
-                    sx={{ mb: 1 }}
-                  >
+                  <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
                     <CircularProgress size={20} />
-                    <Typography variant="body2">
-                      Loading timetable...
-                    </Typography>
+                    <Typography variant="body2">Loading timetable...</Typography>
                   </Stack>
                 ) : timetableError ? (
                   <Alert
@@ -1302,65 +1374,68 @@ export default function StudentProfile() {
                     No timetable blocks assigned for this student.
                   </Typography>
                 ) : (
-                  <TimetableGrid
-                    items={timetableItems}
-                    blockTimes={blockTimes}
-                  />
+                  <TimetableGrid items={timetableItems} blockTimes={blockTimes} />
                 )}
               </AccordionDetails>
             </Accordion>
           </Paper>
 
-          {/* GRADES */}
+          {/* ACADEMIC REPORTS (PDFs) */}
           <Paper elevation={2} sx={{ p: 2.5, borderRadius: 3 }}>
-            <Stack
-              direction="row"
-              spacing={1}
-              alignItems="center"
-              sx={{ mb: 1 }}
-            >
-              <GradeIcon fontSize="small" />
-              <Typography variant="h6">Grades &amp; Tasks</Typography>
+            <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+              <DescriptionIcon fontSize="small" />
+              <Typography variant="h6">Academic Reports</Typography>
             </Stack>
             <Divider sx={{ mb: 2 }} />
 
-            {grades.length === 0 ? (
+            {reportsError && (
+              <Alert
+                severity="error"
+                sx={{ mb: 2 }}
+                onClose={() => setReportsError("")}
+              >
+                {reportsError}
+              </Alert>
+            )}
+
+            {reportsLoading ? (
+              <Stack direction="row" spacing={1} alignItems="center">
+                <CircularProgress size={20} />
+                <Typography variant="body2">Loading reports...</Typography>
+              </Stack>
+            ) : academicReports.length === 0 ? (
               <Typography variant="body2" sx={{ opacity: 0.7 }}>
-                No grades recorded yet for this student.
+                No academic reports generated yet for this student.
               </Typography>
             ) : (
               <TableContainer>
                 <Table size="small">
                   <TableHead>
                     <TableRow>
-                      <TableCell>Task</TableCell>
-                      <TableCell>Subject</TableCell>
-                      <TableCell>Section</TableCell>
-                      <TableCell>Score</TableCell>
-                      <TableCell>Scaled</TableCell>
-                      <TableCell>Teacher</TableCell>
-                      <TableCell>Graded At</TableCell>
+                      <TableCell>Academic Year</TableCell>
+                      <TableCell>Term</TableCell>
+                      {/* ✅ removed overall grade column */}
+                      <TableCell>Generated</TableCell>
+                      <TableCell align="right">PDF</TableCell>
                     </TableRow>
                   </TableHead>
-
                   <TableBody>
-                    {grades.map((g) => (
-                      <TableRow key={g.grade_id}>
-                        <TableCell>{g.task_title}</TableCell>
-                        <TableCell>{g.subject_name || "-"}</TableCell>
-                        <TableCell>{g.section_code}</TableCell>
-                        <TableCell>
-                          {g.score_raw !== null && g.score_raw !== undefined
-                            ? g.score_raw
-                            : "-"}
+                    {academicReports.map((r) => (
+                      <TableRow key={r.report_id}>
+                        <TableCell>{r.academic_year || "-"}</TableCell>
+                        <TableCell>{termKeyToLabel(r.term)}</TableCell>
+                        <TableCell>{formatDateTime(r.generated_at)}</TableCell>
+                        <TableCell align="right">
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            startIcon={<PictureAsPdfIcon />}
+                            onClick={() => handleOpenReportPdf(r)}
+                            disabled={openingReportId === r.report_id}
+                          >
+                            Open
+                          </Button>
                         </TableCell>
-                        <TableCell>{g.score_scaled || "-"}</TableCell>
-                        <TableCell>
-                          {g.teacher_name
-                            ? `${g.teacher_name} (${g.teacher_email})`
-                            : "-"}
-                        </TableCell>
-                        <TableCell>{formatDateTime(g.graded_at)}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -1371,12 +1446,7 @@ export default function StudentProfile() {
 
           {/* ATTENDANCE - PIE CHART + SUMMARY */}
           <Paper elevation={2} sx={{ p: 2.5, borderRadius: 3 }}>
-            <Stack
-              direction="row"
-              spacing={1}
-              alignItems="center"
-              sx={{ mb: 1 }}
-            >
+            <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
               <EventAvailableIcon fontSize="small" />
               <Typography variant="h6">Attendance</Typography>
             </Stack>
@@ -1478,11 +1548,7 @@ export default function StudentProfile() {
                         return (
                           <TableRow key={item.name}>
                             <TableCell>
-                              <Stack
-                                direction="row"
-                                spacing={1}
-                                alignItems="center"
-                              >
+                              <Stack direction="row" spacing={1} alignItems="center">
                                 <Box
                                   sx={{
                                     width: 10,
@@ -1493,9 +1559,7 @@ export default function StudentProfile() {
                                       "grey.500",
                                   }}
                                 />
-                                <Typography variant="body2">
-                                  {item.name}
-                                </Typography>
+                                <Typography variant="body2">{item.name}</Typography>
                               </Stack>
                             </TableCell>
                             <TableCell align="right">{item.value}</TableCell>
@@ -1796,9 +1860,7 @@ export default function StudentProfile() {
                       <TableBody>
                         {incidents.map((h) => (
                           <TableRow key={h.incident_id}>
-                            <TableCell>
-                              {formatDateOnly(h.incident_date)}
-                            </TableCell>
+                            <TableCell>{formatDateOnly(h.incident_date)}</TableCell>
                             <TableCell>{h.title || "-"}</TableCell>
                             <TableCell>{h.incident_type || "-"}</TableCell>
                             <TableCell>{h.severity || "-"}</TableCell>
@@ -1813,9 +1875,7 @@ export default function StudentProfile() {
                                   }`
                                 : "-"}
                             </TableCell>
-                            <TableCell>
-                              {formatDateTime(h.created_at)}
-                            </TableCell>
+                            <TableCell>{formatDateTime(h.created_at)}</TableCell>
                             <TableCell align="right">
                               <IconButton
                                 size="small"
@@ -1899,10 +1959,7 @@ export default function StudentProfile() {
                           label="Severity"
                           value={incidentForm.severity}
                           onChange={(e) =>
-                            handleIncidentFieldChange(
-                              "severity",
-                              e.target.value
-                            )
+                            handleIncidentFieldChange("severity", e.target.value)
                           }
                         >
                           <MenuItem value="LOW">Low</MenuItem>
@@ -1955,7 +2012,10 @@ export default function StudentProfile() {
                         label="Follow Up"
                         value={incidentForm.follow_up}
                         onChange={(e) =>
-                          handleIncidentFieldChange("follow_up", e.target.value)
+                          handleIncidentFieldChange(
+                            "follow_up",
+                            e.target.value
+                          )
                         }
                         fullWidth
                         size="small"

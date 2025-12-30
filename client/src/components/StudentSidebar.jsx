@@ -19,6 +19,7 @@ import {
 } from "@mui/material";
 
 import SpaceDashboardIcon from "@mui/icons-material/SpaceDashboard";
+import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
 import ClassIcon from "@mui/icons-material/Class";
 import EventNoteIcon from "@mui/icons-material/EventNote";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
@@ -59,6 +60,14 @@ function StudentSidebar({
     // - /student/dashboard
     // - /student/dashboard/anything (if you ever add nested routes)
     return p === "/student/dashboard" || p.startsWith("/student/dashboard/");
+  }, [location?.pathname]);
+
+  const isOnStudentReports = React.useMemo(() => {
+    const p = String(location?.pathname || "");
+    // covers:
+    // - /student/reports
+    // - /student/reports/anything (if you ever add nested routes)
+    return p === "/student/reports" || p.startsWith("/student/reports/");
   }, [location?.pathname]);
 
   const closeMobileIfNeeded = React.useCallback(() => {
@@ -232,6 +241,34 @@ function StudentSidebar({
                 <ListItemText
                   primary="My Timetable"
                   secondary="Weekly schedule"
+                  primaryTypographyProps={{ fontSize: 14, fontWeight: 600 }}
+                  secondaryTypographyProps={{ fontSize: 11 }}
+                />
+              )}
+            </ListItemButton>
+          </Tooltip>
+
+          {/* Reports */}
+          <Tooltip
+            title={collapsed ? "Reports" : ""}
+            placement="right"
+            disableHoverListener={!collapsed}
+          >
+            <ListItemButton
+              selected={isOnStudentReports}
+              onClick={() => {
+                navigate("/student/reports");
+                closeMobileIfNeeded();
+              }}
+              sx={{ borderRadius: 2, mb: 0.5, px: collapsed ? 1.2 : 1.6 }}
+            >
+              <ListItemIcon sx={{ minWidth: 32, mr: collapsed ? 0 : 1 }}>
+                <DescriptionOutlinedIcon fontSize="small" />
+              </ListItemIcon>
+              {!collapsed && (
+                <ListItemText
+                  primary="Reports"
+                  secondary="Term results PDFs"
                   primaryTypographyProps={{ fontSize: 14, fontWeight: 600 }}
                   secondaryTypographyProps={{ fontSize: 11 }}
                 />

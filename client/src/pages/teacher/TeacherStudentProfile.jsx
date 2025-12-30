@@ -54,6 +54,8 @@ import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
 import EditIcon from "@mui/icons-material/Edit";
 import DeleteIcon from "@mui/icons-material/Delete";
 import LogoutIcon from "@mui/icons-material/Logout";
+import DescriptionIcon from "@mui/icons-material/Description";
+import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
 
 import {
   PieChart,
@@ -462,6 +464,11 @@ export default function TeacherStudentProfile() {
   const [timetableError, setTimetableError] = useState("");
   const [timetableOpen, setTimetableOpen] = useState(true);
 
+  // Schooladmin-generated term reports (PDFs in S3)
+  const [adminReports, setAdminReports] = useState([]);
+  const [adminReportsLoading, setAdminReportsLoading] = useState(false);
+  const [adminReportsError, setAdminReportsError] = useState("");
+
   // Block times (same logic as schooladmin)
   const [blockTimes] = useState(() => {
     try {
@@ -564,6 +571,33 @@ export default function TeacherStudentProfile() {
     }
 
     loadTimetable();
+  }, [authHeaders, studentId]);
+
+  // -------- LOAD SCHOOLADMIN REPORT PDFs (TEACHER ENDPOINT) ----------
+  useEffect(() => {
+    async function loadAdminReports() {
+      if (!authHeaders || !studentId) return;
+
+      setAdminReportsLoading(true);
+      setAdminReportsError("");
+
+      try {
+        // These are the schooladmin-generated reports stored in the bucket
+        const data = await apiJson(
+          `/teacher/grades/students/${encodeURIComponent(studentId)}/admin-reports`,
+          { headers: authHeaders }
+        );
+        setAdminReports(Array.isArray(data?.reports) ? data.reports : []);
+      } catch (err) {
+        console.error("TeacherStudentProfile loadAdminReports error:", err);
+        setAdminReportsError(err?.message || "Failed to load reports");
+        setAdminReports([]);
+      } finally {
+        setAdminReportsLoading(false);
+      }
+    }
+
+    loadAdminReports();
   }, [authHeaders, studentId]);
 
   // ---------- HEALTH PROFILE (EDIT STATE) ----------
@@ -1315,6 +1349,118 @@ export default function TeacherStudentProfile() {
     );
   };
 
+  // -------- SCHOOLADMIN REPORTS (PDF links) ----------
+  const handleOpenAdminReportPdf = async (report) => {
+    if (!authHeaders || !report?.report_id) return;
+
+    setAdminReportsError("");
+    try {
+      const data = await apiJson(
+        `/teacher/grades/admin-reports/${encodeURIComponent(report.report_id)}/signed-url`,
+        { headers: authHeaders }
+      );
+      const url = data?.url;
+      if (!url) throw new Error("Missing signed URL");
+      window.open(url, "_blank", "noopener,noreferrer");
+    } catch (err) {
+      console.error("TeacherStudentProfile openAdminReportPdf error:", err);
+      setAdminReportsError(err?.message || "Failed to open report PDF");
+    }
+  };
+
+  const renderAdminReports = () => {
+    if (adminReportsLoading) {
+      return (
+        <Box sx={{ textAlign: "center", py: 2 }}>
+          <CircularProgress size={24} />
+        </Box>
+      );
+    }
+
+    if (adminReports.length === 0) {
+      return (
+        <Typography variant="body2" sx={{ opacity: 0.7 }}>
+          No schooladmin-generated reports found for this student.
+        </Typography>
+      );
+    }
+
+    if (!isSmDown) {
+      return (
+        <TableContainer sx={{ overflowX: "auto" }}>
+          <Table size="small" sx={{ minWidth: 920 }}>
+            <TableHead>
+              <TableRow>
+                <TableCell>Academic Year</TableCell>
+                <TableCell>Term</TableCell>
+                <TableCell>Type</TableCell>
+                <TableCell>Overall Grade</TableCell>
+                <TableCell>Generated</TableCell>
+                <TableCell align="right">PDF</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {adminReports.map((r) => (
+                <TableRow key={r.report_id}>
+                  <TableCell>{r.academic_year || "-"}</TableCell>
+                  <TableCell>{r.term ?? "-"}</TableCell>
+                  <TableCell>{r.report_type || "TERM"}</TableCell>
+                  <TableCell>{r.overall_grade || "-"}</TableCell>
+                  <TableCell>{formatDateTime(r.generated_at)}</TableCell>
+                  <TableCell align="right">
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<PictureAsPdfIcon fontSize="small" />}
+                      onClick={() => handleOpenAdminReportPdf(r)}
+                    >
+                      View PDF
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      );
+    }
+
+    // mobile: cards
+    return (
+      <Stack spacing={1.25}>
+        {adminReports.map((r) => (
+          <Card key={r.report_id} variant="outlined" sx={{ borderRadius: 2 }}>
+            <CardContent sx={{ p: 1.5 }}>
+              <Stack direction="row" spacing={1} alignItems="flex-start" justifyContent="space-between">
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="body2" sx={{ fontWeight: 800 }} noWrap>
+                    AY {r.academic_year || "-"} • Term {r.term ?? "-"}
+                  </Typography>
+                  <Typography variant="caption" sx={{ opacity: 0.75 }} noWrap>
+                    {r.report_type || "TERM"} • Grade: {r.overall_grade || "-"}
+                  </Typography>
+                  <Typography variant="caption" sx={{ opacity: 0.7, display: "block", mt: 0.5 }} noWrap>
+                    Generated: {formatDateTime(r.generated_at)}
+                  </Typography>
+                </Box>
+
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<PictureAsPdfIcon fontSize="small" />}
+                  onClick={() => handleOpenAdminReportPdf(r)}
+                  sx={{ flexShrink: 0 }}
+                >
+                  PDF
+                </Button>
+              </Stack>
+            </CardContent>
+          </Card>
+        ))}
+      </Stack>
+    );
+  };
+
   const renderIncidents = () => {
     if (incidentsLoading) {
       return (
@@ -1749,6 +1895,27 @@ export default function TeacherStudentProfile() {
             </Stack>
             <Divider sx={{ mb: 2 }} />
             {renderGrades()}
+          </Paper>
+
+          {/* SCHOOLADMIN REPORT PDFs */}
+          <Paper elevation={2} sx={{ p: { xs: 2, md: 2.5 }, borderRadius: 3 }}>
+            <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+              <DescriptionIcon fontSize="small" />
+              <Typography variant="h6">Reports (PDF)</Typography>
+            </Stack>
+            <Divider sx={{ mb: 2 }} />
+
+            {adminReportsError ? (
+              <Alert
+                severity="error"
+                sx={{ mb: 2 }}
+                onClose={() => setAdminReportsError("")}
+              >
+                {adminReportsError}
+              </Alert>
+            ) : null}
+
+            {renderAdminReports()}
           </Paper>
 
           {/* ATTENDANCE */}

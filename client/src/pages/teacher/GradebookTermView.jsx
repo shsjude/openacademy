@@ -740,7 +740,8 @@ export function GradebookView({ selectedClassId, classDetail, loadingDetail, det
   }, [normalized.students, selectedStudentId]);
 
   const termOptions = React.useMemo(() => {
-    const set = new Set();
+    // Always include the 3 standard terms, even if no tasks exist yet for a term.
+    const set = new Set([1, 2, 3]);
     for (const t of normalized.tasks) {
       if (t.term_number !== null && t.term_number !== undefined) set.add(Number(t.term_number));
     }
