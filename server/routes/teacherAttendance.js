@@ -1014,7 +1014,6 @@ router.get("/students/:studentId/profile", requireTeacher, async (req, res) => {
 /* =========================================================
    ✅ NEW: TEACHER TIMETABLE FOR STUDENT
    ========================================================= */
-
 router.get(
   "/students/:studentId/timetable",
   requireTeacher,
@@ -1027,27 +1026,27 @@ router.get(
     try {
       await setCurrentTenant(db, tenantId);
 
-      await ensureTeacherCanAccessStudent(
-        db,
-        tenantId,
-        teacherUserId,
-        studentId
-      );
+      // ✅ keep access control: teacher must teach the student in at least one active section
+      await ensureTeacherCanAccessStudent(db, tenantId, teacherUserId, studentId);
 
+      // ✅ IMPORTANT CHANGE:
+      // - build sections from ALL the student's ACTIVE enrollments (no teacher filter)
+      // - then fetch timetable blocks for those sections
       const result = await db.query(
         `
-        WITH teacher_sections AS (
+        WITH student_sections AS (
           SELECT
             sec.section_id,
             sec.code AS section_code,
             c.name AS class_name,
             c.year_level,
-            subj.name AS subject_name
+            subj.name AS subject_name,
+            tu.full_name AS teacher_name,
+            tu.email AS teacher_email
           FROM enrollments e
           JOIN sections sec
             ON sec.section_id = e.section_id
            AND sec.tenant_id  = e.tenant_id
-           AND sec.teacher_user_id = $3::uuid
            AND sec.is_archived = false
           JOIN classes c
             ON c.class_id  = sec.class_id
@@ -1055,6 +1054,9 @@ router.get(
           LEFT JOIN subjects subj
             ON subj.subject_id = c.subject_id
            AND subj.tenant_id  = c.tenant_id
+          LEFT JOIN users tu
+            ON tu.user_id   = sec.teacher_user_id
+           AND tu.tenant_id = sec.tenant_id
           WHERE e.tenant_id = $1::uuid
             AND e.student_id = $2::uuid
             AND e.status = 'ACTIVE'
@@ -1065,8 +1067,8 @@ router.get(
             st.day_of_week,
             st.block_number
           FROM section_timetables st
-          JOIN teacher_sections ts
-            ON ts.section_id = st.section_id
+          JOIN student_sections ss
+            ON ss.section_id = st.section_id
           WHERE st.tenant_id = $1::uuid
 
           UNION ALL
@@ -1079,26 +1081,28 @@ router.get(
               ORDER BY sts.created_at NULLS LAST, sts.slot_id
             ) AS block_number
           FROM section_timetable_slots sts
-          JOIN teacher_sections ts
-            ON ts.section_id = sts.section_id
+          JOIN student_sections ss
+            ON ss.section_id = sts.section_id
           WHERE sts.tenant_id = $1::uuid
         )
         SELECT
           b.day_of_week,
           b.block_number,
-          ts.section_id,
-          ts.section_code,
-          ts.class_name,
-          ts.year_level,
-          ts.subject_name
+          ss.section_id,
+          ss.section_code,
+          ss.class_name,
+          ss.year_level,
+          ss.subject_name,
+          ss.teacher_name,
+          ss.teacher_email
         FROM blocks b
-        JOIN teacher_sections ts
-          ON ts.section_id = b.section_id
+        JOIN student_sections ss
+          ON ss.section_id = b.section_id
         WHERE b.day_of_week IS NOT NULL
           AND b.block_number IS NOT NULL
-        ORDER BY b.day_of_week, b.block_number, ts.section_code
+        ORDER BY b.day_of_week, b.block_number, ss.section_code
       `,
-        [tenantId, studentId, teacherUserId]
+        [tenantId, studentId]
       );
 
       return res.json({ items: result.rows });
@@ -1111,6 +1115,7 @@ router.get(
     }
   }
 );
+
 
 /* =========================================================
    ✅ NEW: TEACHER HEALTH PROFILE (PUT)

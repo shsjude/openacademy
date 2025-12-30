@@ -45,7 +45,7 @@ import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import SchoolIcon from "@mui/icons-material/School";
 import WorkspacePremiumIcon from "@mui/icons-material/WorkspacePremium";
 import ClassIcon from "@mui/icons-material/Class";
-import GradeIcon from "@mui/icons-material/Grade";
+//import GradeIcon from "@mui/icons-material/Grade";
 import EventAvailableIcon from "@mui/icons-material/EventAvailable";
 import LocalHospitalIcon from "@mui/icons-material/LocalHospital";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
@@ -1101,13 +1101,13 @@ export default function TeacherStudentProfile() {
     guardians: rawGuardians = [],
     enrollments: rawEnrollments = [],
     attendance: rawAttendance = [],
-    grades: rawGrades = [],
+   // grades: rawGrades = [],
   } = profile;
 
   const guardians = Array.isArray(rawGuardians) ? rawGuardians : [];
   const enrollments = Array.isArray(rawEnrollments) ? rawEnrollments : [];
   const attendance = Array.isArray(rawAttendance) ? rawAttendance : [];
-  const grades = Array.isArray(rawGrades) ? rawGrades : [];
+  //const grades = Array.isArray(rawGrades) ? rawGrades : [];
 
   const studentName = student?.full_name || "Student";
   const studentAvatar = student?.avatar_url || null;
@@ -1218,14 +1218,15 @@ export default function TeacherStudentProfile() {
     );
   };
 
+ /**
   const renderGrades = () => {
     if (grades.length === 0) {
       return (
         <Typography variant="body2" sx={{ opacity: 0.7 }}>
           No grades recorded yet for this student.
         </Typography>
-      );
-    }
+      ); 
+    } 
 
     if (!isSmDown) {
       return (
@@ -1347,7 +1348,8 @@ export default function TeacherStudentProfile() {
         ))}
       </Stack>
     );
-  };
+  }; 
+  **/
 
   // -------- SCHOOLADMIN REPORTS (PDF links) ----------
   const handleOpenAdminReportPdf = async (report) => {
@@ -1888,14 +1890,7 @@ export default function TeacherStudentProfile() {
           </Paper>
 
           {/* GRADES */}
-          <Paper elevation={2} sx={{ p: { xs: 2, md: 2.5 }, borderRadius: 3 }}>
-            <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
-              <GradeIcon fontSize="small" />
-              <Typography variant="h6">Grades &amp; Tasks</Typography>
-            </Stack>
-            <Divider sx={{ mb: 2 }} />
-            {renderGrades()}
-          </Paper>
+         
 
           {/* SCHOOLADMIN REPORT PDFs */}
           <Paper elevation={2} sx={{ p: { xs: 2, md: 2.5 }, borderRadius: 3 }}>

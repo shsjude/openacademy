@@ -542,6 +542,206 @@ function setFont(doc, { bold = false } = {}) {
   doc.font(bold ? "Helvetica-Bold" : "Helvetica");
 }
 
+function decodeHtmlEntities(s) {
+  return String(s || "")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'");
+}
+
+function tokenizeHtml(html) {
+  return String(html || "").split(/(<[^>]+>)/g).filter(Boolean);
+}
+
+function normalizeTagName(tag) {
+  return String(tag || "")
+    .replace(/^<\/?\s*/, "")
+    .replace(/\s.*$/, "")
+    .replace(/>/g, "")
+    .toLowerCase();
+}
+
+function isClosingTag(tag) {
+  return /^<\s*\//.test(tag);
+}
+
+function renderInlineSegments(doc, segments, { x, width, lineGap }) {
+  const base = { width, align: "left", lineGap };
+
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    const isLast = i === segments.length - 1;
+
+    if (seg.bold && seg.italic) doc.font("Helvetica-BoldOblique");
+    else if (seg.bold) doc.font("Helvetica-Bold");
+    else if (seg.italic) doc.font("Helvetica-Oblique");
+    else doc.font("Helvetica");
+
+    doc.text(seg.text, x, doc.y, {
+      ...base,
+      continued: !isLast,
+      underline: !!seg.underline,
+    });
+  }
+}
+
+function renderRichText(doc, html, { fontSize = 10.5, lineGap = 4 } = {}) {
+  // IMPORTANT: do NOT trim.
+  // Rich editors rely on exact HTML structure (<p>, <br>, etc.) for intentional
+  // line breaks (e.g. signature blocks). Trimming can collapse those breaks.
+  const raw = String(html || "");
+  if (!raw) {
+    doc.text(" ", { lineGap });
+    return;
+  }
+
+  const looksLikeHtml = /<\/?[a-z][\s\S]*>/i.test(raw);
+
+  if (!looksLikeHtml) {
+    doc.fontSize(fontSize).text(raw, { align: "left", lineGap });
+    return;
+  }
+
+  const tokens = tokenizeHtml(raw);
+
+  let bold = false;
+  let italic = false;
+  let underline = false;
+
+  let inUl = 0;
+  let inOl = 0;
+
+  let segments = [];
+
+  const { left, right } = doc.page.margins;
+  const baseX = left;
+  const baseW = doc.page.width - left - right;
+
+  const flushParagraph = (opts = {}) => {
+    const { bullet = false, heading = 0, spacing = null } = opts;
+
+    if (!segments.length) {
+      if (bullet) doc.moveDown(0.15);
+      return;
+    }
+
+    doc.fillColor(BRAND.text);
+
+    if (heading > 0) {
+      const sizeMap = { 1: 16, 2: 14, 3: 12.5, 4: 11.5, 5: 11, 6: 10.8 };
+      doc.fontSize(sizeMap[heading] || 12.5);
+      segments = segments.map((s) => ({ ...s, bold: true }));
+    } else {
+      doc.fontSize(fontSize);
+    }
+
+    const y0 = doc.y;
+
+    if (bullet) {
+      const level = Math.max(inUl, inOl);
+      const indent = 14 + (level > 0 ? (level - 1) * 12 : 0);
+
+      doc.font("Helvetica").fontSize(fontSize).text("•", baseX + indent - 12, y0, {
+        width: 12,
+        align: "left",
+        lineGap,
+      });
+
+      const textX = baseX + indent;
+      const textW = baseW - indent;
+      renderInlineSegments(doc, segments, { x: textX, width: textW, lineGap });
+    } else {
+      renderInlineSegments(doc, segments, { x: baseX, width: baseW, lineGap });
+    }
+
+    segments = [];
+
+    // Default paragraph spacing (matches prior look). Allow overrides for <br>.
+    if (spacing !== null) {
+      doc.moveDown(Number(spacing) || 0);
+    } else if (heading > 0) doc.moveDown(0.35);
+    else if (bullet) doc.moveDown(0.15);
+    else doc.moveDown(0.35);
+  };
+
+  const pushText = (text) => {
+    const t = decodeHtmlEntities(text);
+    if (!t) return;
+    segments.push({ text: t, bold, italic, underline });
+  };
+
+  for (const token of tokens) {
+    if (token.startsWith("<")) {
+      const tag = normalizeTagName(token);
+
+      if (tag === "br") {
+        // ✅ Quill often emits <br> inside a single <p> (e.g. "Kind regards,<br>Jon Jones").
+        // PDFKit + continued text can flatten "\n" when rendered as inline segments.
+        // So we flush the current line with ZERO extra paragraph spacing.
+        flushParagraph({ bullet: inUl > 0 || inOl > 0, spacing: 0 });
+        continue;
+      }
+
+      if (tag === "p" || tag === "div") {
+        if (isClosingTag(token)) flushParagraph({ bullet: false });
+        continue;
+      }
+
+      if (tag === "ul") {
+        flushParagraph({ bullet: false });
+        if (isClosingTag(token)) inUl = Math.max(0, inUl - 1);
+        else inUl += 1;
+        doc.moveDown(0.1);
+        continue;
+      }
+
+      if (tag === "ol") {
+        flushParagraph({ bullet: false });
+        if (isClosingTag(token)) inOl = Math.max(0, inOl - 1);
+        else inOl += 1;
+        doc.moveDown(0.1);
+        continue;
+      }
+
+      if (tag === "li") {
+        if (isClosingTag(token)) flushParagraph({ bullet: true });
+        else flushParagraph({ bullet: false });
+        continue;
+      }
+
+      if (/^h[1-6]$/.test(tag)) {
+        const n = Number(tag.slice(1));
+        if (isClosingTag(token)) flushParagraph({ heading: n });
+        else flushParagraph({ bullet: false });
+        continue;
+      }
+
+      if (tag === "strong" || tag === "b") {
+        bold = !isClosingTag(token);
+        continue;
+      }
+      if (tag === "em" || tag === "i") {
+        italic = !isClosingTag(token);
+        continue;
+      }
+      if (tag === "u") {
+        underline = !isClosingTag(token);
+        continue;
+      }
+
+      continue;
+    } else {
+      pushText(token);
+    }
+  }
+
+  flushParagraph({ bullet: inUl > 0 || inOl > 0 });
+}
+
+
 function drawSchoolIcon(doc, x, y, size) {
   const w = size;
   const h = size;
@@ -758,27 +958,23 @@ function generateStudentReportPdf({
     doc.fillColor(BRAND.text).fontSize(14).text("Principal’s Letter", { align: "left" });
 
     doc.moveDown(0.5);
+
     doc.save();
     setFont(doc, { bold: false });
-    doc.fillColor(BRAND.text).fontSize(10.5).text(principalComment || " ", { align: "left", lineGap: 4 });
+    doc.fillColor(BRAND.text);
+    renderRichText(doc, principalComment || " ", { fontSize: 10.5, lineGap: 4 });
     doc.restore();
 
     // Summary of Achievement
-    // ✅ IMPORTANT: do NOT force an extra page here.
-    // Only create a new page if there isn't enough room left to render the summary heading
-    // plus at least one subject block.
-    const startSummaryPage = () => {
-      doc.addPage();
-      drawTopHeaderBar(doc, {
-        tenantName,
-        title: `${reportTypeLabel(reportType)} • ${termLabel}`,
-        subtitle: `Academic Year: ${academicYear}`,
-      });
-      doc.moveDown(1.6);
-    };
-
-    ensureSpace(doc, 240, startSummaryPage);
-    doc.moveDown(1.2);
+    // ✅ FIX: Always start Summary of Achievement on a NEW page,
+    // regardless of how short the Principal’s Letter is.
+    doc.addPage();
+    drawTopHeaderBar(doc, {
+      tenantName,
+      title: `${reportTypeLabel(reportType)} • ${termLabel}`,
+      subtitle: `Academic Year: ${academicYear}`,
+    });
+    doc.moveDown(1.6);
 
     setFont(doc, { bold: true });
     doc.fillColor(BRAND.text).fontSize(14).text("Summary of Achievement", { align: "left" });

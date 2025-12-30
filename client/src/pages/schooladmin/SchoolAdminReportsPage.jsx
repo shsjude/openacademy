@@ -32,6 +32,8 @@ import CloseIcon from "@mui/icons-material/Close";
 import SchoolAdminSidebar from "../../components/SchoolAdminSidebar";
 import SchoolAdminTopBar from "../../components/SchoolAdminTopBar";
 
+import RichTextEditorLite from "../../components/RichTextEditorLite";
+
 // ✅ Keep consistent with the rest of the app
 const API_BASE = process.env.REACT_APP_API_URL || "http://localhost:3001";
 
@@ -151,7 +153,11 @@ export default function SchoolAdminReportsPage() {
   const [academicYear, setAcademicYear] = React.useState("");
   const [termNumber, setTermNumber] = React.useState(1);
   const [reportType, setReportType] = React.useState("FULLTERM");
-  const [principalComment, setPrincipalComment] = React.useState("");
+  const [principalCommentHtml, setPrincipalCommentHtml] = React.useState("");
+
+  // Convert the rich HTML from RichTextEditorLite to plain text that PDFKit can render.
+  // ✅ Keeps existing PDF styling the same (PDF still draws plain text), while allowing
+  // admins to author bullet points / headings in the editor.
 
   const [previewLoading, setPreviewLoading] = React.useState(false);
   const [previewError, setPreviewError] = React.useState("");
@@ -255,7 +261,8 @@ export default function SchoolAdminReportsPage() {
         academicYear,
         termNumber: Number(termNumber),
         reportType,
-        principalComment,
+        // Send the exact editor HTML to the backend.
+        principalComment: principalCommentHtml,
       };
 
       // 1) Try real PDF preview if backend supports it
@@ -323,7 +330,8 @@ export default function SchoolAdminReportsPage() {
       academicYear,
       termNumber: Number(termNumber),
       reportType,
-      principalComment,
+      principalCommentHtml: principalCommentHtml,
+      principalComment: principalCommentHtml,
       preview: false,
     };
 
@@ -515,15 +523,18 @@ export default function SchoolAdminReportsPage() {
               generating.
             </Alert>
 
-            <TextField
-              label="Principal newsletter"
-              placeholder="Write the principal's letter here..."
-              multiline
-              minRows={10}
-              value={principalComment}
-              onChange={(e) => setPrincipalComment(e.target.value)}
-              fullWidth
-            />
+            <Box>
+              <Typography variant="subtitle2" sx={{ mb: 1 }}>
+                Principal newsletter
+              </Typography>
+
+              <RichTextEditorLite
+                value={principalCommentHtml}
+                onChange={setPrincipalCommentHtml}
+                placeholder="Write the principal's letter here..."
+                minHeight={220}
+              />
+            </Box>
 
             <Typography variant="caption" color="text.secondary">
               Tip: keep it professional, supportive, and term-specific.
