@@ -26,7 +26,9 @@ import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
 import CloseIcon from "@mui/icons-material/Close";
 
 import { useAuth } from "react-oidc-context";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
+
+import TeacherMessagesView from "./TeacherMessagesView";
 
 import {
   DashboardGrid,
@@ -110,6 +112,7 @@ function fmtAudience(audienceType, yearLevels) {
 export default function TeacherDashboard({ initialView = "dashboard" }) {
   const auth = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const stored = localStorage.getItem("app_user");
   const appUser = stored ? JSON.parse(stored) : null;
@@ -133,6 +136,34 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
         : null,
     [token]
   );
+
+  const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
+
+useEffect(() => {
+  let cancelled = false;
+  const run = async () => {
+    try {
+      if (!authHeaders?.Authorization) return;
+      const res = await fetch("/api/teacher/messages/unread-count", {
+        headers: {
+          "Content-Type": "application/json",
+          ...authHeaders,
+        },
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!cancelled) setUnreadMessagesCount(Number(data?.count || 0));
+    } catch (e) {
+      // ignore (do not break dashboard)
+    }
+  };
+  run();
+  return () => {
+    cancelled = true;
+  };
+}, [authHeaders]);
+
+
 
   // LOGOUT
   const handleLogout = async () => {
@@ -311,6 +342,12 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
 
   // ===================== VIEW STATE =====================
   const [activeView, setActiveView] = useState(initialView || "dashboard");
+
+useEffect(() => {
+  const path = location?.pathname || "";
+  if (path.includes("/teacher/messages")) setActiveView("messages");
+}, [location]);
+
 
   // ===================== CLASSES DATA =====================
   const [classes, setClasses] = useState([]);
@@ -1126,6 +1163,8 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
         onAvatarSelected={handleAvatarSelected}
         onLogout={handleLogout}
         onCalendarClick={() => handleViewChange("calendar")}
+                onMessagesClick={() => handleViewChange("messages")}
+                unreadMessagesCount={unreadMessagesCount}
         sidebarMobileOpen={sidebarMobileOpen}
         onToggleSidebar={() => setSidebarMobileOpen((prev) => !prev)}
         searchValue={headerSearch}
@@ -1497,10 +1536,19 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
                 onGoToAttendance={() => handleViewChange("attendance")}
                 onGoToUnits={() => handleViewChange("units")}
                 authHeaders={authHeaders}
+                onStartMessage={(sectionId) => navigate(`/teacher/messages?compose=1&sectionId=${sectionId}`)}
                 onUnitsChanged={() =>
                   selectedClassId && fetchUnitsForClass(selectedClassId)
                 }
                 onStudentClick={(row) => goStudentProfile(row)}
+              />
+            )}
+
+            {activeView === "messages" && (
+              <TeacherMessagesView
+                authHeaders={authHeaders}
+                classes={classes}
+                onUnreadCountChange={(n) => setUnreadMessagesCount(Number(n || 0))}
               />
             )}
 
@@ -1524,6 +1572,7 @@ export default function TeacherDashboard({ initialView = "dashboard" }) {
                 onGoToAttendance={() => handleViewChange("attendance")}
                 onGoToUnits={() => handleViewChange("units")}
                 authHeaders={authHeaders}
+                onStartMessage={(sectionId) => navigate(`/teacher/messages?compose=1&sectionId=${sectionId}`)}
                 onUnitsChanged={() =>
                   selectedClassId && fetchUnitsForClass(selectedClassId)
                 }

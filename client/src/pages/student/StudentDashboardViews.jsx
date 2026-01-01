@@ -14,6 +14,7 @@ import {
   TableBody,
   Button,
   TableContainer,
+  IconButton,
 } from "@mui/material";
 import { alpha, useTheme } from "@mui/material/styles";
 
@@ -29,15 +30,53 @@ import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import StarIcon from "@mui/icons-material/Star";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
+import MailOutlineIcon from "@mui/icons-material/MailOutline";
 
 /* =========================================================
    Helpers
    ========================================================= */
 function isoDateOnly(v) {
-  if (!v) return "";
-  const s = String(v);
-  return s.length >= 10 ? s.slice(0, 10) : s;
+  if (v === null || v === undefined || v === "") return "";
+
+  const pad2 = (n) => String(n).padStart(2, "0");
+  const toISO = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+
+  // numbers: epoch ms / seconds (best-effort)
+  if (typeof v === "number" && Number.isFinite(v)) {
+    const ms = v > 1e12 ? v : v * 1000;
+    const d = new Date(ms);
+    return Number.isNaN(d.getTime()) ? "" : toISO(d);
+  }
+
+  const s = String(v || "").trim();
+  if (!s) return "";
+
+  // ISO-like: YYYY-MM-DD...
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return `${m[1]}-${pad2(m[2])}-${pad2(m[3])}`;
+
+  // Common formats: DD/MM/YYYY or MM/DD/YYYY, DD-MM-YYYY or MM-DD-YYYY
+  m = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
+  if (m) {
+    const a = Number(m[1]);
+    const b = Number(m[2]);
+    const y = m[3];
+
+    // Heuristic: if one side > 12 it's the day.
+    let day = a;
+    let month = b;
+    if (a <= 12 && b > 12) {
+      month = a;
+      day = b;
+    }
+    return `${y}-${pad2(month)}-${pad2(day)}`;
+  }
+
+  // Fallback: Date parse
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? "" : toISO(d);
 }
+
 
 /* =========================================================
    Core “Teacher-like” visual system (replica feel)
@@ -1127,6 +1166,7 @@ export function StudentClassWorkspace({
   onBack,
   onOpenTask,
   onRefresh,
+  onMessageTeacher,
 }) {
   const theme = useTheme();
 
@@ -1136,12 +1176,9 @@ export function StudentClassWorkspace({
     classObj?.section_code ||
     "Class";
 
-  const teacherLine =
-    classObj?.teacher_name || classObj?.teacher_email
-      ? `${classObj?.teacher_name || "Teacher"}${
-          classObj?.teacher_email ? ` • ${classObj.teacher_email}` : ""
-        }`
-      : "";
+  const teacherName = String(classObj?.teacher_name || "Teacher").trim();
+  const teacherEmail = String(classObj?.teacher_email || "").trim();
+  const hasTeacher = !!(classObj?.teacher_name || classObj?.teacher_email);
 
   const [classTab, setClassTab] = React.useState("overview"); // overview | tasks | resources | unitplan
   React.useEffect(() => {
@@ -1164,6 +1201,33 @@ export function StudentClassWorkspace({
     }
   }, []);
 
+  const handleMessageTeacher = React.useCallback(
+    (e) => {
+      e?.preventDefault?.();
+      e?.stopPropagation?.();
+
+      // Prefer parent-provided handler if available.
+      if (typeof onMessageTeacher === "function") {
+        onMessageTeacher(sectionId, classObj);
+        return;
+      }
+
+      // Safe fallback: deep-link into student messages and auto-open the DM thread
+      // for this class (no compose dialog).
+      const sid = String(sectionId || "").trim();
+      if (!sid) return;
+      const qs = new URLSearchParams({ section_id: sid }).toString();
+      const path = `/student/messages?${qs}`;
+      try {
+        window.location.assign(path);
+      } catch {
+        // ignore
+      }
+    },
+    [onMessageTeacher, sectionId, classObj]
+  );
+
+
   const sectionUnits = Array.isArray(unitPlan?.units) ? unitPlan.units : [];
 
   // ✅ Past vs Upcoming tasks
@@ -1176,7 +1240,20 @@ export function StudentClassWorkspace({
   }, []);
 
   const normalizeDueIso = React.useCallback((t) => {
-    const raw = t?.due_at || t?._due || "";
+    const raw =
+      t?.due_at ||
+      t?.dueAt ||
+      t?.due_date ||
+      t?.dueDate ||
+      t?.date ||
+      t?.deadline_at ||
+      t?.deadlineAt ||
+      t?.deadline ||
+      t?.end_at ||
+      t?.endAt ||
+      t?.due ||
+      t?._due ||
+      "";
     return isoDateOnly(raw);
   }, []);
 
@@ -1215,7 +1292,22 @@ export function StudentClassWorkspace({
   const TaskRow = React.useCallback(
     ({ t, source }) => {
       const title = t?._title || t?.title || "Task";
-      const due = isoDateOnly(t?.due_at || t?._due) || "—";
+      const due =
+        isoDateOnly(
+          t?.due_at ||
+            t?.dueAt ||
+            t?.due_date ||
+            t?.dueDate ||
+            t?.date ||
+      t?.date ||
+            t?.deadline_at ||
+            t?.deadlineAt ||
+            t?.deadline ||
+            t?.end_at ||
+            t?.endAt ||
+            t?.due ||
+            t?._due
+        ) || "—";
       const type = (t?._type || t?.type || "").toString();
       const unitTitle = t?.unit_title || t?._unit_title || "";
 
@@ -1443,7 +1535,49 @@ export function StudentClassWorkspace({
                 >
                   {classObj?.class_name ? `Class: ${classObj.class_name}` : "Class workspace"}
                   {classObj?.section_code ? ` • Section: ${classObj.section_code}` : ""}
-                  {teacherLine ? ` • ${teacherLine}` : ""}
+
+                  {hasTeacher ? (
+                    <>
+                      {" • "}
+                      <Box
+                        component="span"
+                        sx={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 0.5,
+                          minWidth: 0,
+                        }}
+                      >
+                        <Box
+                          component="span"
+                          sx={{
+                            minWidth: 0,
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                          }}
+                          title={teacherEmail ? `${teacherName} • ${teacherEmail}` : teacherName}
+                        >
+                          {teacherName}
+                          {teacherEmail ? ` • ${teacherEmail}` : ""}
+                        </Box>
+
+                        <IconButton
+                          size="small"
+                          onClick={handleMessageTeacher}
+                          aria-label="Message teacher"
+                          sx={{
+                            p: 0.25,
+                            ml: 0.25,
+                            borderRadius: 999,
+                            flex: "0 0 auto",
+                          }}
+                        >
+                          <MailOutlineIcon sx={{ fontSize: 16 }} />
+                        </IconButton>
+                      </Box>
+                    </>
+                  ) : null}
                 </Typography>
               </Box>
             </Stack>

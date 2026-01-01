@@ -26,6 +26,8 @@ import StudentTaskReadPage from "../pages/student/StudentTaskReadPage.jsx";
 
 // ✅ ADD: STUDENT REPORTS PAGE
 import StudentReportsPage from "../pages/student/StudentReportsPage.jsx";
+import StudentMessagesView from "../pages/student/StudentMessagesView.jsx";
+
 
 // TEACHER Unit Planning page
 import TeacherUnitPlanPage from "../pages/teacher/TeacherUnitPlanPage";
@@ -271,6 +273,15 @@ export default function AppRouter() {
             </RequireAppUser>
           }
         />
+          {/* ✅ STUDENT MESSAGES ROUTE */}
+                <Route
+                  path="/student/messages"
+                  element={
+                    <RequireAppUser allowedRoles={["STUDENT"]}>
+                      <StudentMessagesView />
+                    </RequireAppUser>
+                  }
+                />
 
         {/* ✅ STUDENT TASK READ PAGE ROUTE */}
         <Route

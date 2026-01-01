@@ -27,6 +27,7 @@ import {
 } from "@mui/material";
 
 import ClassIcon from "@mui/icons-material/Class";
+import MailOutlineIcon from "@mui/icons-material/MailOutline";
 import FactCheckIcon from "@mui/icons-material/FactCheck";
 import AutoStoriesIcon from "@mui/icons-material/AutoStories";
 import GradeIcon from "@mui/icons-material/Grade";
@@ -1893,6 +1894,8 @@ async function openPdfAuthenticated(auth, unitId) {
    ========================= */
 
 export function ClassesView({
+  onStartMessage,
+
   selectedClassId,
   classDetail,
   loadingDetail,
@@ -2251,6 +2254,14 @@ export function ClassesView({
                 : ""}
             </Typography>
           </Box>
+          <Box sx={{ flexGrow: 1 }} />
+          <IconButton
+            aria-label="Message this class"
+            onClick={() => onStartMessage && onStartMessage(selectedSection.section_id)}
+            size="small"
+          >
+            <MailOutlineIcon fontSize="small" />
+          </IconButton>
         </Stack>
       </Stack>
 

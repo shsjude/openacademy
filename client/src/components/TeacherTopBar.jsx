@@ -1,5 +1,5 @@
 // C:\Users\otunb\openacademy\client\src\components\TeacherTopBar.jsx
-import React, { useMemo, useState, useEffect } from "react";
+import React, { useMemo, useState, useEffect, useCallback, useRef } from "react";
 import {
   AppBar,
   Toolbar,
@@ -18,12 +18,64 @@ import {
   useTheme,
 } from "@mui/material";
 
+import { useNavigate } from "react-router-dom";
+
 import MenuIcon from "@mui/icons-material/Menu";
 import SearchIcon from "@mui/icons-material/Search";
-import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
+import HomeIcon from "@mui/icons-material/Home";
 import NotificationsIcon from "@mui/icons-material/Notifications";
+import MailOutlineIcon from "@mui/icons-material/MailOutline";
 import LogoutIcon from "@mui/icons-material/Logout";
 import SchoolIcon from "@mui/icons-material/School";
+
+const API_ORIGIN =
+  process.env.REACT_APP_API_URL ||
+  process.env.REACT_APP_API_ORIGIN ||
+  "http://localhost:3001";
+
+function toApiUrl(pathOrUrl) {
+  const s = String(pathOrUrl || "");
+  if (!s) return s;
+  if (s.startsWith("http://") || s.startsWith("https://")) return s;
+  if (s.startsWith("/")) return `${API_ORIGIN}${s}`;
+  return `${API_ORIGIN}/${s}`;
+}
+
+
+
+/**
+ * Try to find an OIDC token (id_token or access_token) from local/session storage.
+ * This mirrors StudentTopBar so the unread dot works globally even if authHeaders isn't wired in.
+ */
+function readOidcTokenFromStorage() {
+  const storages = [window?.localStorage, window?.sessionStorage].filter(Boolean);
+  for (const store of storages) {
+    try {
+      for (let i = 0; i < store.length; i += 1) {
+        const key = store.key(i);
+        if (!key || !String(key).startsWith("oidc.user:")) continue;
+        const raw = store.getItem(key);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw);
+
+        const idToken =
+          (parsed && typeof parsed.id_token === "string" && parsed.id_token) ||
+          (parsed && typeof parsed.idToken === "string" && parsed.idToken) ||
+          "";
+        if (idToken) return idToken;
+
+        const accessToken =
+          (parsed && typeof parsed.access_token === "string" && parsed.access_token) ||
+          (parsed && typeof parsed.accessToken === "string" && parsed.accessToken) ||
+          "";
+        if (accessToken) return accessToken;
+      }
+    } catch {
+      // ignore per-store parse/key errors
+    }
+  }
+  return "";
+}
 
 function TeacherTopBar({
   brandName,
@@ -38,6 +90,15 @@ function TeacherTopBar({
   onAvatarSelected,
   onLogout,
   onCalendarClick,
+  // Home / Dashboard navigation
+  onHomeClick,
+  homePath = "/teacher/dashboard",
+
+  onMessagesClick = () => {},
+  unreadMessagesCount = 0,
+  authHeaders,
+  messagesUnreadUrl, // optional override: full url or path to unread-count endpoint
+  messagesPollIntervalMs = 15000,
 
   // existing behavior
   onSearchChange,
@@ -51,9 +112,25 @@ function TeacherTopBar({
 }) {
   const theme = useTheme();
   const isMdUp = useMediaQuery(theme.breakpoints.up("md"));
-  const isSmDown = useMediaQuery(theme.breakpoints.down("sm")); // ✅ mobile sizing
+  const isSmDown = useMediaQuery(theme.breakpoints.down("sm"));
+  const navigate = useNavigate();
+
+  const handleHomeClick = useCallback(() => {
+    if (typeof onHomeClick === "function") {
+      onHomeClick();
+      return;
+    }
+    // Backwards-compat: if existing code wired calendar click, reuse it.
+    if (typeof onCalendarClick === "function") {
+      onCalendarClick();
+      return;
+    }
+    if (homePath) navigate(homePath);
+  }, [navigate, homePath, onHomeClick, onCalendarClick]); // ✅ mobile sizing
 
   const [localSearch, setLocalSearch] = useState("");
+  const [liveUnreadCount, setLiveUnreadCount] = useState(Number(unreadMessagesCount || 0));
+  const prevUnreadRef = useRef(Number(unreadMessagesCount || 0));
 
   const isControlled = useMemo(
     () => typeof searchValue === "string",
@@ -63,6 +140,92 @@ function TeacherTopBar({
   useEffect(() => {
     if (isControlled) return;
   }, [isControlled]);
+
+  useEffect(() => {
+    const n = Number(unreadMessagesCount || 0);
+    setLiveUnreadCount(n);
+    prevUnreadRef.current = n;
+  }, [unreadMessagesCount]);
+
+  // Poll unread messages count so the mail icon updates on every page
+  useEffect(() => {
+    let cancelled = false;
+    const url = toApiUrl(messagesUnreadUrl || "/teacher/messages/unread-count");
+
+    const parseUnread = (data) =>
+      Number(
+        data?.count ??
+          data?.unreadCount ??
+          data?.unread_count ??
+          data?.data?.count ??
+          data?.data?.unreadCount ??
+          0
+      );
+
+    const tick = async () => {
+      try {
+        // Mirror StudentTopBar behavior:
+        // - Prefer authHeaders if provided
+        // - Otherwise try to read OIDC token from storage
+        // - Always include credentials for cookie-based auth
+        const tokenFromStorage = readOidcTokenFromStorage();
+        const baseHeaders =
+          (authHeaders && typeof authHeaders === "object" ? authHeaders : {}) || {};
+        const hasAuthHeader = !!(baseHeaders.Authorization || baseHeaders.authorization);
+
+        const headers = {
+          "Content-Type": "application/json",
+          ...baseHeaders,
+          ...(hasAuthHeader
+            ? {}
+            : tokenFromStorage
+            ? { Authorization: `Bearer ${tokenFromStorage}` }
+            : {}),
+        };
+
+        const res = await fetch(url, {
+          method: "GET",
+          headers,
+          cache: "no-store",
+          credentials: "include",
+        });
+
+        if (!res.ok) return;
+        const data = await res.json().catch(() => null);
+        if (cancelled) return;
+
+        const count = parseUnread(data);
+        if (Number.isFinite(count)) {
+          setLiveUnreadCount(count);
+          prevUnreadRef.current = count;
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    tick();
+
+    const onVis = () => {
+      if (document.visibilityState === "visible") tick();
+    };
+    const onFocus = () => tick();
+
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("focus", onFocus);
+
+    const id = setInterval(
+      tick,
+      Math.max(5000, Number(messagesPollIntervalMs || 15000))
+    );
+
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [authHeaders, messagesUnreadUrl, messagesPollIntervalMs]);
 
   const value = isControlled ? searchValue : localSearch;
 
@@ -239,9 +402,30 @@ function TeacherTopBar({
         <IconButton
           color="inherit"
           sx={{ display: { xs: "none", sm: "flex" }, p: sizes.iconBtnPad }}
-          onClick={onCalendarClick}
+          onClick={handleHomeClick}
+          aria-label="Home"
+          title="Dashboard"
         >
-          <CalendarMonthIcon fontSize={isSmDown ? "small" : "medium"} />
+          <HomeIcon fontSize={isSmDown ? "small" : "medium"} />
+        </IconButton>
+
+        <IconButton
+          aria-label="Messages"
+          onClick={onMessagesClick}
+          sx={{ p: sizes.iconBtnPad, flexShrink: 0 }}
+        >
+          <Badge
+            color="error"
+            variant="dot"
+            overlap="circular"
+            invisible={!liveUnreadCount || liveUnreadCount === 0}
+          >
+            {/* ✅ ONLY CHANGE: make the message icon white */}
+            <MailOutlineIcon
+              fontSize={isSmDown ? "small" : "medium"}
+              sx={{ color: "#fff" }}
+            />
+          </Badge>
         </IconButton>
 
         <IconButton color="inherit" sx={{ p: sizes.iconBtnPad, flexShrink: 0 }}>
