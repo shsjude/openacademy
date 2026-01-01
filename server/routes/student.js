@@ -1902,6 +1902,9 @@ router.get("/events", requireStudent, async (req, res) => {
 /* =========================
    ✅ STUDENT: DASHBOARD
    ========================= */
+/* =========================
+   ✅ STUDENT: DASHBOARD (FIX: include overdue tasks)
+   ========================= */
 router.get("/dashboard", requireStudent, async (req, res) => {
   setPrivateCache(res, 20);
 
@@ -1954,6 +1957,7 @@ router.get("/dashboard", requireStudent, async (req, res) => {
         ORDER BY e.start_at ASC
       `;
 
+      // ✅ FIX: include overdue tasks before the month start
       const tasksSql = `
         WITH enrolled AS (
           SELECT DISTINCT e.section_id
@@ -1987,9 +1991,15 @@ router.get("/dashboard", requireStudent, async (req, res) => {
           ON sub.tenant_id = c.tenant_id
          AND sub.subject_id = c.subject_id
         WHERE t.tenant_id = $1
-          AND t.due_at >= $3::timestamp
-          AND t.due_at <  $4::timestamp
+          AND t.due_at IS NOT NULL
+          AND (
+            -- tasks for selected month
+            (t.due_at >= $3::timestamp AND t.due_at < $4::timestamp)
+            -- plus overdue tasks from any previous time
+            OR (t.due_at < $3::timestamp)
+          )
         ORDER BY t.due_at ASC NULLS LAST, t.created_at DESC NULLS LAST
+        LIMIT 500
       `;
 
       const [ev, tk] = await Promise.all([
@@ -2056,6 +2066,7 @@ router.get("/dashboard", requireStudent, async (req, res) => {
     return res.status(500).json({ error: "Failed to load student dashboard" });
   }
 });
+
 
 /* =========================
    ✅ STUDENT: CLASS WORKSPACE - UNIT PLAN PDFs

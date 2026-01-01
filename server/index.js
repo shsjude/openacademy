@@ -22,6 +22,11 @@ import studentRouter from "./routes/student.js";
 import studentTimetableRouter from "./routes/studentTimetable.js"; 
 import teacherGradesRouter from "./routes/teacherGrades.js";
 import schooladminTaskSubmissions from "./routes/schooladminTaskSubmissions.js";
+import teacherMessages from "./routes/teacherMessages.js";
+import studentMessagesRouter from "./routes/studentMessages.js";
+
+
+
 
 import studentReportRouter from "./routes/studentreport.js";
 
@@ -160,12 +165,16 @@ app.use("/teacher", teacherAttendanceRouter);
 app.use("/teacher", teacherUnitPlanning);
 app.use("/teacher", teacherCatalog);
 app.use("/teacher/grades", teacherGradesRouter);
+app.use("/teacher/messages", teacherMessages);
+app.use("/api/teacher/messages", teacherMessages);
 app.use("/schooladmin", schooladminTaskSubmissions);
+
 
 app.use("/student", studentRouter);
 app.use("/student", studentTimetableRouter); // ✅ NEW (same prefix, new endpoints)
 app.use("/student/reports", studentReportRouter);
-
+app.use("/student/messages", studentMessagesRouter);
+app.use("/api/student/messages", studentMessagesRouter);
 
 /* Legacy alias */
 app.use("/api/teacher", teacherUnitPlanning);

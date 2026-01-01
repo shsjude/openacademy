@@ -13,28 +13,49 @@ function dlog(...args) {
   if (AUTH_DEBUG) console.log(...args);
 }
 
-/**
- * ✅ DB client attachment middleware (IN THIS FILE — no new file)
- * Attaches a single pooled client to req.db and ensures:
- *  - rollback safety (if handler forgets)
- *  - tenant config is cleared between requests
- *
- * 🔥 FIX:
- *  - attach client.on("error") so Node does NOT crash on "Unhandled 'error' event"
- *  - cleanup detaches listeners + releases client safely
- */
+/* =========================
+   DB CLIENT ATTACHMENT (ROBUST)
+   =========================
+   ✅ Keeps your current contract:
+     - req.db is a single pooled client per request
+     - tenant config set by setSessionTenant()
+     - cleanup does rollback + reset tenant + release
+   ✅ Fixes "Connection terminated unexpectedly" pain:
+     - always releases, even on aborted/close
+     - handles client 'error' event safely (prevents crashes)
+     - if the socket dies BEFORE a tx starts, retries ONE TIME safely
+     - never retries inside a transaction (to avoid breaking tx semantics)
+*/
 export function attachDbClient(pool) {
   return function dbClientMiddleware(req, res, next) {
     let released = false;
     let client = null;
+    let hasBegunTx = false;
+    let retriedQueryOnce = false;
 
     const safeUrl = `${req.method} ${req.originalUrl}`;
 
-    const cleanup = async () => {
+    const isRetryableConnError = (err) => {
+      const msg = String(err?.message || "").toLowerCase();
+      const code = String(err?.code || "").toLowerCase();
+      return (
+        msg.includes("connection terminated unexpectedly") ||
+        msg.includes("server closed the connection unexpectedly") ||
+        msg.includes("terminating connection due to administrator command") ||
+        msg.includes("connection reset by peer") ||
+        msg.includes("socket hang up") ||
+        code === "57p01" || // admin shutdown
+        code === "57p02" || // crash shutdown
+        code === "57p03" || // cannot connect now
+        code === "08006" || // connection failure
+        code === "08003" // connection does not exist
+      );
+    };
+
+    const cleanup = async (forceRelease = false) => {
       if (released) return;
       released = true;
 
-      // No client? Nothing to do.
       if (!client) return;
 
       // Prevent "Unhandled 'error' event" after request ends
@@ -43,6 +64,7 @@ export function attachDbClient(pool) {
       } catch (_) {}
 
       // If a handler forgot to commit/rollback, prevent leaking open tx
+      // Only try rollback if we *might* be in a tx. If connection died, this will throw and we ignore.
       try {
         await client.query("ROLLBACK");
       } catch (_) {}
@@ -57,14 +79,15 @@ export function attachDbClient(pool) {
       }
 
       try {
-        client.release();
+        client.release(forceRelease);
       } catch (_) {}
 
       dlog(`[attachDbClient] released db client | ${safeUrl}`);
+      client = null;
     };
 
     const onClientError = (err) => {
-      // This is the critical fix: handle the client error so Node doesn't crash.
+      // Critical: handle so Node doesn't crash.
       console.error("🔴 PostgreSQL client error (per-request client):", {
         url: req.originalUrl,
         method: req.method,
@@ -73,22 +96,74 @@ export function attachDbClient(pool) {
         stack: err?.stack,
       });
 
-      // Best effort cleanup. Do NOT throw here (event handler).
-      void cleanup();
+      // Best-effort cleanup. Do NOT throw here (event handler).
+      void cleanup(true);
+    };
+
+    const wrapClientQuery = (c) => {
+      // Wrap query to:
+      //  - detect tx begin
+      //  - retry once on dead socket ONLY if not in tx
+      const rawQuery = c.query.bind(c);
+
+      c.query = async (...args) => {
+        const sql = typeof args?.[0] === "string" ? args[0] : "";
+
+        // crude tx detection (works with your beginTx helper)
+        if (/^\s*begin\b/i.test(sql)) hasBegunTx = true;
+        if (/^\s*commit\b/i.test(sql)) hasBegunTx = false;
+        if (/^\s*rollback\b/i.test(sql)) hasBegunTx = false;
+
+        try {
+          return await rawQuery(...args);
+        } catch (err) {
+          // Never auto-retry inside a transaction; that would hop connections.
+          if (!retriedQueryOnce && !hasBegunTx && isRetryableConnError(err)) {
+            retriedQueryOnce = true;
+
+            // Drop the broken client and retry once
+            try {
+              await cleanup(true);
+            } catch (_) {}
+
+            try {
+              const newClient = await pool.connect();
+              client = newClient;
+              client.on("error", onClientError);
+              wrapClientQuery(client);
+              req.db = client;
+
+              dlog(`[attachDbClient] reconnected db client after retryable error | ${safeUrl}`);
+
+              return await client.query(...args);
+            } catch (reconnectErr) {
+              // fall through to throw original-ish error
+              throw reconnectErr;
+            }
+          }
+
+          throw err;
+        }
+      };
+
+      return c;
     };
 
     // Ensure cleanup happens even if the connection is closed early
-    res.on("finish", () => void cleanup());
-    res.on("close", () => void cleanup());
-    req.on?.("aborted", () => void cleanup());
+    res.on("finish", () => void cleanup(false));
+    res.on("close", () => void cleanup(false));
+    req.on?.("aborted", () => void cleanup(true));
 
     pool
       .connect()
       .then((c) => {
         client = c;
 
-        // 🔥 FIX: catch client-level errors so they don't crash Node
+        // Catch client-level errors so they don't crash Node
         client.on("error", onClientError);
+
+        // Wrap query for safe retry + tx tracking
+        wrapClientQuery(client);
 
         req.db = client;
 
@@ -97,8 +172,7 @@ export function attachDbClient(pool) {
         return next();
       })
       .catch((err) => {
-        // If connect failed, cleanup listeners (client likely null)
-        void cleanup();
+        void cleanup(true);
         return next(err);
       });
   };
@@ -173,11 +247,8 @@ async function verifyCognitoTokenFromHeader(req) {
   const issuer = `https://cognito-idp.${region}.amazonaws.com/${poolId}`;
 
   const decoded = await new Promise((resolve, reject) => {
-    jwt.verify(
-      token,
-      getKey,
-      { algorithms: ["RS256"], issuer },
-      (err, decodedToken) => (err ? reject(err) : resolve(decodedToken))
+    jwt.verify(token, getKey, { algorithms: ["RS256"], issuer }, (err, decodedToken) =>
+      err ? reject(err) : resolve(decodedToken)
     );
   });
 
@@ -194,9 +265,7 @@ async function verifyCognitoTokenFromHeader(req) {
  */
 async function setSessionTenant(db, tenantId) {
   if (!tenantId) return;
-  await db.query("SELECT set_config('app.current_tenant_id', $1, false);", [
-    tenantId,
-  ]);
+  await db.query("SELECT set_config('app.current_tenant_id', $1, false);", [tenantId]);
 }
 
 /**
@@ -275,12 +344,7 @@ async function loadAuthUser(req) {
   }
 
   if (!user && email) {
-    user = await fetchUserRow(
-      db,
-      "WHERE u.email = $1",
-      [email],
-      "ORDER BY u.is_active DESC"
-    );
+    user = await fetchUserRow(db, "WHERE u.email = $1", [email], "ORDER BY u.is_active DESC");
   }
 
   if (!user) {
@@ -317,9 +381,7 @@ async function loadAuthUser(req) {
 
 async function tableExists(db, tableName) {
   try {
-    const r = await db.query("SELECT to_regclass($1) AS reg;", [
-      `public.${tableName}`,
-    ]);
+    const r = await db.query("SELECT to_regclass($1) AS reg;", [`public.${tableName}`]);
     return !!(r.rowCount && r.rows[0] && r.rows[0].reg);
   } catch (_) {
     return false;
@@ -376,10 +438,7 @@ async function hydrateRoleContext(req, authUser) {
           `[authMiddleware] hydrateRoleContext(STUDENT) lookup ok | rowCount=${r.rowCount} student_id=${studentId || "n/a"}`
         );
       } catch (e) {
-        console.error(
-          "[authMiddleware] student_id lookup failed (students table):",
-          e
-        );
+        console.error("[authMiddleware] student_id lookup failed (students table):", e);
         studentId = null;
       }
     }
@@ -466,15 +525,10 @@ async function hydrateRoleContext(req, authUser) {
         const found = r.rowCount ? r.rows[0].teacher_id : null;
         if (found) teacherId = found;
       } catch (e) {
-        console.error(
-          "[authMiddleware] teacher_id lookup failed (teachers table):",
-          e
-        );
+        console.error("[authMiddleware] teacher_id lookup failed (teachers table):", e);
       }
     } else {
-      dlog(
-        "[authMiddleware] teachers table not found; using users.user_id as teacher identity"
-      );
+      dlog("[authMiddleware] teachers table not found; using users.user_id as teacher identity");
     }
 
     req.user = {
@@ -537,11 +591,7 @@ export function requireTeacherOrSchoolAdmin(req, res, next) {
       const user = await loadAuthUser(req);
 
       const role = normalizeRole(user.role);
-      if (
-        role === "TEACHER" ||
-        role === "SCHOOLADMIN" ||
-        role === "SCHOOL_ADMIN"
-      ) {
+      if (role === "TEACHER" || role === "SCHOOLADMIN" || role === "SCHOOL_ADMIN") {
         await hydrateRoleContext(req, user);
         return next();
       }
@@ -592,11 +642,7 @@ function makeRoleGuard(allowedRoles = []) {
 
 export const requireSuperAdmin = makeRoleGuard(["SUPERADMIN"]);
 export const requireSchoolAdmin = makeRoleGuard(["SCHOOLADMIN", "SCHOOL_ADMIN"]);
-export const requireTenantAdmin = makeRoleGuard([
-  "SUPERADMIN",
-  "SCHOOLADMIN",
-  "SCHOOL_ADMIN",
-]);
+export const requireTenantAdmin = makeRoleGuard(["SUPERADMIN", "SCHOOLADMIN", "SCHOOL_ADMIN"]);
 
 export const requireTeacher = makeRoleGuard(["TEACHER"]);
 export const requireGuardian = makeRoleGuard(["GUARDIAN"]);
