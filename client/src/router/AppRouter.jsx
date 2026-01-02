@@ -17,6 +17,7 @@ import { useAuth } from "react-oidc-context";
 import Login from "../pages/Login";
 import TeacherDashboard from "../pages/teacher/TeacherDashboard";
 import GuardianDashboard from "../pages/guardian/GuardianDashboard";
+import GuardianTaskReadPage from "../pages/guardian/GuardianTaskReadPage.jsx";
 
 // ✅ ADD: STUDENT DASHBOARD PAGE
 import StudentDashboard from "../pages/student/StudentDashboard";
@@ -263,6 +264,8 @@ export default function AppRouter() {
             </RequireAppUser>
           }
         />
+        <Route path="/guardian/tasks/:taskId" element={<GuardianTaskReadPage />} />
+
 
         {/* ✅ STUDENT AREA */}
         <Route
