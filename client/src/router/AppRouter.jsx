@@ -18,6 +18,7 @@ import Login from "../pages/Login";
 import TeacherDashboard from "../pages/teacher/TeacherDashboard";
 import GuardianDashboard from "../pages/guardian/GuardianDashboard";
 import GuardianTaskReadPage from "../pages/guardian/GuardianTaskReadPage.jsx";
+import GuardianStudentProfile from "../pages/guardian/GuardianStudentProfile";
 
 // ✅ ADD: STUDENT DASHBOARD PAGE
 import StudentDashboard from "../pages/student/StudentDashboard";
@@ -256,14 +257,24 @@ export default function AppRouter() {
         />
 
         {/* GUARDIAN */}
-        <Route
-          path="/guardian/dashboard"
-          element={
-            <RequireAppUser allowedRoles={["GUARDIAN"]}>
-              <GuardianDashboard />
-            </RequireAppUser>
-          }
-        />
+       <Route
+  path="/guardian/dashboard"
+  element={
+    <RequireAppUser allowedRoles={["GUARDIAN"]}>
+      <GuardianDashboard />
+    </RequireAppUser>
+  }
+/>
+
+<Route
+  path="/guardian/students/:studentId/profile"
+  element={
+    <RequireAppUser allowedRoles={["GUARDIAN"]}>
+      <GuardianStudentProfile />
+    </RequireAppUser>
+  }
+/>
+
         <Route path="/guardian/tasks/:taskId" element={<GuardianTaskReadPage />} />
 
 

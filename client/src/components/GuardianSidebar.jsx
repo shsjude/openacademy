@@ -1,4 +1,5 @@
-import React from "react";
+// client/src/components/GuardianSidebar.jsx
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   Box,
@@ -13,19 +14,51 @@ import {
   Tooltip,
   useMediaQuery,
   useTheme,
+  Popover,
+  TextField,
+  InputAdornment,
+  Badge,
 } from "@mui/material";
 
 import SpaceDashboardIcon from "@mui/icons-material/SpaceDashboard";
 import ScheduleIcon from "@mui/icons-material/Schedule";
 import MenuBookIcon from "@mui/icons-material/MenuBook";
-import MailOutlineIcon from "@mui/icons-material/MailOutline";
+import MailIcon from "@mui/icons-material/Mail";
 import PersonIcon from "@mui/icons-material/Person";
 import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
+import SearchIcon from "@mui/icons-material/Search";
+import Fade from "@mui/material/Fade";
 
-function GuardianSidebar({
+const SIDEBAR_EXPANDED_W = 280;
+const SIDEBAR_COLLAPSED_W = 86;
+
+function safeTrim(v) {
+  return (v || "").toString().trim();
+}
+
+function getSectionLabel(c) {
+  const subject = safeTrim(c?.subject_name || c?.subject || "");
+  const code = safeTrim(c?.code || c?.section_code || "");
+  const teacher = safeTrim(c?.teacher_name || c?.teacher || "");
+  const name = safeTrim(c?.name || c?.class_name || "");
+  return (
+    subject ||
+    name ||
+    code ||
+    (teacher ? `Class • ${teacher}` : "Class") ||
+    "Class"
+  );
+}
+
+export default function GuardianSidebar({
   activeView = "overview", // "overview" | "timetable" | "myclass" | "messages"
   onViewChange,
+
+  // ✅ Classes submenu (optional)
+  classes = [],
+  selectedSectionId = "",
+  onSelectSection,
 
   mobileOpen = false,
   onCloseMobile,
@@ -35,325 +68,520 @@ function GuardianSidebar({
   // height of fixed top bar
   topOffset = 64,
 
+  // Desktop positioning + spacing
+  desktopInset = 12,
+  desktopGap = 12,
+
+  // Collapse behavior
+  collapsedByDefault = true,
+
   // optional: let parent adjust main content margin when collapsing
   onWidthChange,
+
+  // optional: show unread count on Messages
+  unreadMessages = 0,
 }) {
   const theme = useTheme();
   const isMdUp = useMediaQuery(theme.breakpoints.up("md"));
-
   const navigate = useNavigate();
   const location = useLocation();
 
-  // Persist collapse on desktop so it feels like StudentSidebar
-  const [collapsed, setCollapsed] = React.useState(() => {
+  // ✅ If parent didn't pass selectedSectionId (or we're on a deep route like Task Read),
+  // try to infer the current section/class from query params.
+  const effectiveSectionId = useMemo(() => {
     try {
-      const v = localStorage.getItem("guardian_sidebar_collapsed");
+      const qs = new URLSearchParams(location.search || "");
+      return (
+        safeTrim(selectedSectionId) ||
+        safeTrim(qs.get("section_id")) ||
+        safeTrim(qs.get("sectionId")) ||
+        safeTrim(qs.get("class_section_id")) ||
+        safeTrim(qs.get("classSectionId")) ||
+        safeTrim(qs.get("section")) ||
+        ""
+      );
+    } catch {
+      return safeTrim(selectedSectionId) || "";
+    }
+  }, [selectedSectionId, location.search]);
+
+  const selectedClass = useMemo(() => {
+    if (!effectiveSectionId) return null;
+    return (classes || []).find((c) => safeTrim(c?.section_id) === safeTrim(effectiveSectionId)) || null;
+  }, [classes, effectiveSectionId]);
+
+  const selectedClassLabel = useMemo(() => {
+    if (!selectedClass) return "";
+    // Prefer a clean subject/name label, then fallback to getSectionLabel
+    return (
+      safeTrim(selectedClass?.subject_name) ||
+      safeTrim(selectedClass?.name) ||
+      getSectionLabel(selectedClass)
+    );
+  }, [selectedClass]);
+
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      const v = localStorage.getItem("guardianSidebarCollapsed");
+      if (v === null) return !!collapsedByDefault;
       return v === "1";
     } catch {
-      return false;
+      return !!collapsedByDefault;
     }
   });
 
-  React.useEffect(() => {
+  // Keep parent informed if needed
+  useEffect(() => {
     try {
-      localStorage.setItem("guardian_sidebar_collapsed", collapsed ? "1" : "0");
-    } catch {
-      /* ignore */
+      localStorage.setItem("guardianSidebarCollapsed", collapsed ? "1" : "0");
+    } catch {}
+    if (typeof onWidthChange === "function") {
+      onWidthChange(collapsed ? SIDEBAR_COLLAPSED_W : SIDEBAR_EXPANDED_W);
     }
-  }, [collapsed]);
+  }, [collapsed, onWidthChange]);
 
-  const drawerWidth = collapsed && isMdUp ? 80 : 260;
+  // ---------- Classes popover (click-to-open; no hover/proximity) ----------
+  const classesAnchorRef = useRef(null);
+  const [classesOpen, setClassesOpen] = useState(false);
+  const [classSearch, setClassSearch] = useState("");
 
-  React.useEffect(() => {
-    if (!isMdUp) return;
-    if (typeof onWidthChange === "function") onWidthChange(drawerWidth);
-  }, [drawerWidth, isMdUp, onWidthChange]);
+  const filteredClasses = useMemo(() => {
+    const q = safeTrim(classSearch).toLowerCase();
+    if (!q) return classes || [];
+    return (classes || []).filter((c) => {
+      const hay = `${getSectionLabel(c)} ${safeTrim(c?.section_id)} ${safeTrim(
+        c?.teacher_name
+      )}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [classes, classSearch]);
 
-  const isOnGuardianDashboard = React.useMemo(() => {
-    const p = String(location?.pathname || "");
-    // covers:
-    // - /guardian/dashboard
-    // - /guardian/dashboard/... (if you add nested routes later)
-    return p === "/guardian/dashboard" || p.startsWith("/guardian/dashboard/");
-  }, [location?.pathname]);
+  const closeClassesPopover = () => {
+    setClassesOpen(false);
+    setClassSearch("");
+  };
+  const toggleClassesPopover = () => {
+    setClassesOpen((v) => {
+      const next = !v;
+      if (!next) setClassSearch("");
+      return next;
+    });
+  };
 
-  const closeMobileIfNeeded = React.useCallback(() => {
-    if (!isMdUp && typeof onCloseMobile === "function") onCloseMobile();
-  }, [isMdUp, onCloseMobile]);
+  // Close popover if route changes (keeps sidebar state sane across pages)
+  useEffect(() => {
+    setClassesOpen(false);
+    setClassSearch("");
+  }, [location.pathname, location.search]);
 
-  const goDashboardView = (view) => {
-    const v = String(view || "overview").toLowerCase();
-    const qp = new URLSearchParams(location?.search || "");
-    qp.set("view", v);
-    const target = `/guardian/dashboard?${qp.toString()}`;
+  const sidebarWidth = collapsed ? SIDEBAR_COLLAPSED_W : SIDEBAR_EXPANDED_W;
 
-    if (!isOnGuardianDashboard) {
-      navigate(target, { state: { view: v, source: "sidebar-nav", from: location?.pathname || "" } });
-      closeMobileIfNeeded();
+  const go = (view) => {
+    if (typeof onViewChange === "function") {
+      onViewChange(view);
       return;
     }
 
-    if (typeof onViewChange === "function") onViewChange(v);
-    else navigate(target);
-
-    closeMobileIfNeeded();
+    // Fallback navigation if parent doesn't manage view
+    const url = `/guardian/dashboard?view=${encodeURIComponent(view)}`;
+    navigate(url);
   };
 
-  const itemSx = (isSelected) => ({
-    borderRadius: 2,
-    mb: 0.5,
-    px: collapsed ? 1.2 : 1.6,
-    py: 1,
-    "& .MuiListItemIcon-root": { minWidth: 32, mr: collapsed ? 0 : 1 },
-    ...(isSelected
-      ? {
-          bgcolor: "action.selected",
-          "&:hover": { bgcolor: "action.selected" },
-        }
-      : {
-          "&:hover": { bgcolor: "action.hover" },
-        }),
-  });
+  const handleClassesClick = () => {
+    // Always switch to class workspace view first
+    go("myclass");
+    toggleClassesPopover();
+  };
 
-  const content = (
+  const handleSelectClass = (sectionId) => {
+    if (typeof onSelectSection === "function") onSelectSection(sectionId);
+    go("myclass");
+    closeClassesPopover();
+  };
+
+  const extractStudentIdFromPath = (pathname) => {
+    // supports: /guardian/students/:id and /guardian/students/:id/profile
+    const m = (pathname || "").match(/\/guardian\/students\/([^/?#]+)/i);
+    return m ? decodeURIComponent(m[1]) : "";
+  };
+
+  const handleProfileClick = () => {
+    const params = new URLSearchParams(location.search);
+    const qsStudentId = params.get("student_id") || "";
+    const pathStudentId = extractStudentIdFromPath(location.pathname);
+    const sid = qsStudentId || pathStudentId;
+
+    // If we are already on this student's profile page, do nothing.
+    if (sid) {
+      const onProfileRoute =
+        location.pathname.startsWith(`/guardian/students/${sid}`) &&
+        location.pathname.includes("/profile");
+      if (onProfileRoute) return;
+
+      // Always route to the SPA profile route (prevents full reload / auth reset)
+      const qp = new URLSearchParams(location.search);
+      qp.set("student_id", sid);
+      navigate(`/guardian/students/${sid}/profile?${qp.toString()}`);
+      return;
+    }
+
+    // Otherwise route to dashboard profile view; parent can redirect.
+    go("profile");
+  };
+
+  const SidebarContent = (
     <Paper
       elevation={0}
       sx={{
-        height: "100%",
+        width: sidebarWidth,
+        height: `calc(100vh - ${topOffset + desktopInset}px)`,
+        position: isMdUp ? "fixed" : "relative",
+        top: isMdUp ? topOffset + desktopInset : 0,
+        left: isMdUp ? desktopInset : 0,
+        borderRadius: 4,
+        border: "1px solid rgba(15, 23, 42, 0.10)",
+        background: "rgba(255,255,255,0.88)",
+        backdropFilter: "blur(10px)",
+        overflow: "hidden",
         display: "flex",
         flexDirection: "column",
-        borderRadius: 0,
-        border: "1px solid rgba(226,232,240,0.9)",
-        bgcolor: "rgba(255,255,255,0.92)",
-        backdropFilter: "blur(10px)",
-        boxShadow: "0 12px 30px rgba(2,6,23,0.10)",
-        borderTopRightRadius: 18,
-        borderBottomRightRadius: 18,
-        overflow: "hidden",
+        boxShadow: "0 12px 30px rgba(15, 23, 42, 0.08)",
       }}
     >
-      {/* Header + collapse toggle (desktop) */}
+      {/* Header */}
       <Box
         sx={{
-          p: collapsed ? 1.25 : 2,
-          pb: 1,
+          px: collapsed ? 1.5 : 2,
+          py: 1.5,
           display: "flex",
           alignItems: "center",
-          justifyContent: collapsed ? "center" : "space-between",
           gap: 1,
         }}
       >
-        {!collapsed && (
-          <Box sx={{ minWidth: 0 }}>
-            <Typography
-              variant="overline"
-              sx={{ letterSpacing: 1, fontSize: 11, color: "text.secondary" }}
-              noWrap
-              title={schoolName}
-            >
-              {schoolName}
-            </Typography>
-            <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
-              Guardian Menu
-            </Typography>
-          </Box>
-        )}
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography
+            sx={{
+              fontWeight: 800,
+              fontSize: 13,
+              letterSpacing: 0.2,
+              color: "rgba(15,23,42,0.85)",
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              opacity: collapsed ? 0 : 1,
+              transition: "opacity 160ms ease",
+            }}
+          >
+            Navigation
+          </Typography>
+          <Typography
+            sx={{
+              fontSize: 12,
+              color: "rgba(100, 116, 139, 0.9)",
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              opacity: collapsed ? 0 : 1,
+              transition: "opacity 160ms ease",
+            }}
+          >
+            {schoolName}
+          </Typography>
+        </Box>
 
-        {isMdUp && (
-          <Tooltip title={collapsed ? "Expand sidebar" : "Collapse sidebar"} placement="right">
-            <IconButton
-              size="small"
-              onClick={() => setCollapsed((prev) => !prev)}
-              sx={{
-                width: 32,
-                height: 32,
-                borderRadius: 1.5,
-                border: "1px solid",
-                borderColor: "divider",
-                bgcolor: collapsed ? "primary.main" : "background.paper",
-                color: collapsed ? "primary.contrastText" : "text.secondary",
-                boxShadow: collapsed ? 1 : 0,
-                "&:hover": { bgcolor: collapsed ? "primary.dark" : "action.hover" },
-              }}
-            >
-              {collapsed ? <ChevronRightIcon fontSize="small" /> : <ChevronLeftIcon fontSize="small" />}
-            </IconButton>
-          </Tooltip>
-        )}
+        <Tooltip title={collapsed ? "Expand" : "Collapse"}>
+          <IconButton
+            size="small"
+            onClick={() => setCollapsed((v) => !v)}
+            sx={{
+              border: "1px solid rgba(15,23,42,0.08)",
+              borderRadius: 2,
+              background: "rgba(255,255,255,0.75)",
+            }}
+          >
+            {collapsed ? <ChevronRightIcon /> : <ChevronLeftIcon />}
+          </IconButton>
+        </Tooltip>
       </Box>
 
-      <Box sx={{ flexGrow: 1, px: collapsed ? 0.5 : 1.5, pb: 1.5 }}>
-        <List dense sx={{ mt: 0.25 }}>
-          <Tooltip title={collapsed ? "Overview" : ""} placement="right" disableHoverListener={!collapsed}>
+      <Divider />
+
+      {/* Menu list (scrollable) */}
+      <Box sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+        <Box sx={{ flex: 1, minHeight: 0, overflow: "auto", py: 0.5 }}>
+          <List disablePadding sx={{ px: 0.5 }}>
             <ListItemButton
-              selected={activeView === "overview" && isOnGuardianDashboard}
-              onClick={() => goDashboardView("overview")}
-              sx={itemSx(activeView === "overview" && isOnGuardianDashboard)}
+              selected={activeView === "overview"}
+              onClick={() => go("overview")}
+              sx={{
+                borderRadius: 3,
+                mb: 0.5,
+                px: 1.25,
+                py: 1,
+              }}
             >
-              <ListItemIcon>
+              <ListItemIcon sx={{ minWidth: 40 }}>
                 <SpaceDashboardIcon fontSize="small" />
               </ListItemIcon>
-              {!collapsed && (
-                <ListItemText
-                  primary="Overview"
-                  secondary="Calendar & summary"
-                  primaryTypographyProps={{ fontSize: 14, fontWeight: 700 }}
-                  secondaryTypographyProps={{ fontSize: 11 }}
-                />
-              )}
+              {!collapsed && <ListItemText primary="Overview" />}
             </ListItemButton>
-          </Tooltip>
 
-          <Tooltip title={collapsed ? "Timetable" : ""} placement="right" disableHoverListener={!collapsed}>
             <ListItemButton
-              selected={activeView === "timetable" && isOnGuardianDashboard}
-              onClick={() => goDashboardView("timetable")}
-              sx={itemSx(activeView === "timetable" && isOnGuardianDashboard)}
+              selected={activeView === "timetable"}
+              onClick={() => go("timetable")}
+              sx={{
+                borderRadius: 3,
+                mb: 0.5,
+                px: 1.25,
+                py: 1,
+              }}
             >
-              <ListItemIcon>
+              <ListItemIcon sx={{ minWidth: 40 }}>
                 <ScheduleIcon fontSize="small" />
               </ListItemIcon>
-              {!collapsed && (
-                <ListItemText
-                  primary="Timetable"
-                  secondary="Weekly schedule"
-                  primaryTypographyProps={{ fontSize: 14, fontWeight: 700 }}
-                  secondaryTypographyProps={{ fontSize: 11 }}
-                />
-              )}
+              {!collapsed && <ListItemText primary="Timetable" />}
             </ListItemButton>
-          </Tooltip>
 
-          <Tooltip title={collapsed ? "My Class" : ""} placement="right" disableHoverListener={!collapsed}>
             <ListItemButton
-              selected={activeView === "myclass" && isOnGuardianDashboard}
-              onClick={() => goDashboardView("myclass")}
-              sx={itemSx(activeView === "myclass" && isOnGuardianDashboard)}
+              ref={classesAnchorRef}
+              selected={activeView === "myclass"}
+              onClick={handleClassesClick}
+              sx={{
+                borderRadius: 3,
+                mb: 0.5,
+                px: 1.25,
+                py: 1,
+              }}
             >
-              <ListItemIcon>
+              <ListItemIcon sx={{ minWidth: 40 }}>
                 <MenuBookIcon fontSize="small" />
               </ListItemIcon>
               {!collapsed && (
                 <ListItemText
-                  primary="My Class"
-                  secondary="Subjects & attendance"
-                  primaryTypographyProps={{ fontSize: 14, fontWeight: 700 }}
-                  secondaryTypographyProps={{ fontSize: 11 }}
+                  primary="Classes"
+                  secondary={
+                    selectedClassLabel
+                      ? selectedClassLabel
+                      : effectiveSectionId
+                      ? "Class"
+                      : classes?.length
+                      ? `${classes.length} available`
+                      : "None yet"
+                  }
+                  secondaryTypographyProps={{
+                    sx: {
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      color: "rgba(100,116,139,0.9)",
+                    },
+                  }}
                 />
               )}
             </ListItemButton>
-          </Tooltip>
 
-          <Tooltip title={collapsed ? "Messages" : ""} placement="right" disableHoverListener={!collapsed}>
             <ListItemButton
-              selected={activeView === "messages" && isOnGuardianDashboard}
-              onClick={() => goDashboardView("messages")}
-              sx={itemSx(activeView === "messages" && isOnGuardianDashboard)}
-            >
-              <ListItemIcon>
-                <MailOutlineIcon fontSize="small" />
-              </ListItemIcon>
-              {!collapsed && (
-                <ListItemText
-                  primary="Messages"
-                  secondary="Inbox"
-                  primaryTypographyProps={{ fontSize: 14, fontWeight: 700 }}
-                  secondaryTypographyProps={{ fontSize: 11 }}
-                />
-              )}
-            </ListItemButton>
-          </Tooltip>
-
-          <Divider sx={{ my: 1.5 }} />
-
-          <Tooltip title={collapsed ? "Profile" : ""} placement="right" disableHoverListener={!collapsed}>
-            <ListItemButton
-              selected={String(location?.pathname || "").startsWith("/guardian/profile")}
-              onClick={() => {
-                navigate("/guardian/profile");
-                closeMobileIfNeeded();
+              selected={activeView === "messages"}
+              onClick={() => go("messages")}
+              sx={{
+                borderRadius: 3,
+                mb: 0.5,
+                px: 1.25,
+                py: 1,
               }}
-              sx={itemSx(String(location?.pathname || "").startsWith("/guardian/profile"))}
             >
-              <ListItemIcon>
+              <ListItemIcon sx={{ minWidth: 40 }}>
+                <Badge
+                  color="primary"
+                  badgeContent={unreadMessages || 0}
+                  overlap="circular"
+                  max={99}
+                  sx={{ "& .MuiBadge-badge": { fontSize: 11, height: 18, minWidth: 18 } }}
+                >
+                  <MailIcon fontSize="small" />
+                </Badge>
+              </ListItemIcon>
+              {!collapsed && <ListItemText primary="Messages" />}
+            </ListItemButton>
+          </List>
+        </Box>
+
+        <Divider />
+
+        {/* Bottom actions pinned (never hidden by class list) */}
+        <Box sx={{ p: 0.75 }}>
+          <List disablePadding>
+            <ListItemButton
+              onClick={handleProfileClick}
+              sx={{
+                borderRadius: 3,
+                px: 1.25,
+                py: 1,
+              }}
+            >
+              <ListItemIcon sx={{ minWidth: 40 }}>
                 <PersonIcon fontSize="small" />
               </ListItemIcon>
               {!collapsed && (
                 <ListItemText
                   primary="Profile"
-                  secondary="Account settings"
-                  primaryTypographyProps={{ fontSize: 14, fontWeight: 700 }}
-                  secondaryTypographyProps={{ fontSize: 11 }}
+                  secondary="Selected child"
+                  secondaryTypographyProps={{
+                    sx: { color: "rgba(100,116,139,0.9)" },
+                  }}
                 />
               )}
             </ListItemButton>
-          </Tooltip>
-        </List>
+          </List>
+
+          {!collapsed && (
+            <Typography
+              sx={{
+                mt: 1,
+                px: 1.25,
+                fontSize: 12,
+                color: "rgba(100,116,139,0.85)",
+              }}
+            >
+              Tip: Use <b>Classes</b> to switch. Profile is always available.
+            </Typography>
+          )}
+        </Box>
       </Box>
+
+      {/* Classes Popover (does NOT push the menu down) */}
+      <Popover
+        open={classesOpen}
+        anchorEl={classesAnchorRef.current}
+        onClose={closeClassesPopover}
+        TransitionComponent={Fade}
+        transitionDuration={160}
+        anchorOrigin={{ vertical: "top", horizontal: "right" }}
+        transformOrigin={{ vertical: "top", horizontal: "left" }}
+        PaperProps={{
+          sx: {
+            width: 360,
+            opacity: classesOpen ? 1 : 0,
+            transform: classesOpen ? "translateX(6px) scale(1)" : "translateX(0px) scale(0.98)",
+            transition: "transform 160ms ease, opacity 160ms ease",
+            maxWidth: "92vw",
+            borderRadius: 4,
+            overflow: "hidden",
+            border: "1px solid rgba(15, 23, 42, 0.10)",
+            boxShadow: "0 20px 60px rgba(15, 23, 42, 0.18)",
+          },
+        }}
+      >
+        <Box sx={{ p: 2, borderBottom: "1px solid rgba(15,23,42,0.08)" }}>
+          <Typography sx={{ fontWeight: 800, mb: 0.25 }}>Your classes</Typography>
+          <Typography sx={{ fontSize: 12, color: "rgba(100,116,139,0.9)" }}>
+            Select a class to open the workspace.
+          </Typography>
+
+          <TextField
+            fullWidth
+            size="small"
+            value={classSearch}
+            onChange={(e) => setClassSearch(e.target.value)}
+            placeholder="Search classes…"
+            sx={{ mt: 1.25 }}
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon fontSize="small" />
+                </InputAdornment>
+              ),
+            }}
+          />
+        </Box>
+
+        <Box sx={{ maxHeight: 420, overflow: "auto" }}>
+          {filteredClasses.length === 0 ? (
+            <Box sx={{ p: 2 }}>
+              <Typography sx={{ fontWeight: 700 }}>No matches</Typography>
+              <Typography sx={{ fontSize: 12, color: "rgba(100,116,139,0.9)" }}>
+                Try another search term.
+              </Typography>
+            </Box>
+          ) : (
+            <List disablePadding>
+              {filteredClasses.map((c) => {
+                const isSelected = safeTrim(c.section_id) === safeTrim(effectiveSectionId);
+                const label = getSectionLabel(c);
+                const teacher = safeTrim(c.teacher_name || "");
+                const subtitle = teacher ? teacher : safeTrim(c.code || "");
+                return (
+                  <ListItemButton
+                    key={c.section_id}
+                    selected={isSelected}
+                    onClick={() => handleSelectClass(c.section_id)}
+                    sx={{
+                      alignItems: "flex-start",
+                      gap: 1,
+                      py: 1.25,
+                      px: 2,
+                      borderLeft: isSelected ? "4px solid" : "4px solid transparent",
+                      borderLeftColor: isSelected ? "primary.main" : "transparent",
+                    }}
+                  >
+                    <Box sx={{ flex: 1, minWidth: 0 }}>
+                      <Typography
+                        sx={{
+                          fontWeight: 800,
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                        }}
+                      >
+                        {label}
+                      </Typography>
+                      <Typography
+                        sx={{
+                          fontSize: 12,
+                          color: "rgba(100,116,139,0.9)",
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                        }}
+                      >
+                        {subtitle || " "}
+                      </Typography>
+                    </Box>
+                  </ListItemButton>
+                );
+              })}
+            </List>
+          )}
+        </Box>
+      </Popover>
     </Paper>
   );
 
-  // ----- Desktop: fixed, inset, below topbar (not touching) -----
+  // Desktop: fixed; Mobile: parent controls drawer or modal (this component just renders content)
   if (isMdUp) {
-    const inset = 12; // creates the visual gap from the page edge
-    const gapFromTopbar = 12; // creates the visual gap from the topbar
     return (
       <Box
-        component="aside"
         sx={{
-          position: "fixed",
-          left: `${inset}px`,
-          top: `${topOffset + gapFromTopbar}px`,
-          width: drawerWidth,
-          height: `calc(100vh - ${topOffset + gapFromTopbar * 2}px)`,
-          zIndex: (t) => t.zIndex.appBar - 1,
-          transition: theme.transitions.create("width", { duration: theme.transitions.duration.shorter }),
+          width: sidebarWidth,
+          mr: desktopGap,
         }}
       >
-        {content}
+        {SidebarContent}
       </Box>
     );
   }
 
-  // ----- Mobile: overlay panel -----
+  // If used inside MUI <Drawer>, parent will pass mobileOpen/onCloseMobile.
+  // If parent renders directly on mobile, we still return the content.
   return (
     <Box
       sx={{
-        position: "fixed",
-        top: topOffset,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        zIndex: (t) => t.zIndex.drawer,
-        pointerEvents: mobileOpen ? "auto" : "none",
+        width: sidebarWidth,
+        display: mobileOpen ? "block" : "none",
       }}
+      onClick={onCloseMobile}
     >
-      <Box
-        onClick={onCloseMobile}
-        sx={{
-          position: "absolute",
-          inset: 0,
-          bgcolor: "rgba(15,23,42,0.45)",
-          opacity: mobileOpen ? 1 : 0,
-          transition: theme.transitions.create("opacity", { duration: theme.transitions.duration.shorter }),
-        }}
-      />
-      <Box
-        sx={{
-          position: "absolute",
-          top: 0,
-          bottom: 0,
-          left: 0,
-          width: 260,
-          transform: mobileOpen ? "translateX(0)" : "translateX(-100%)",
-          transition: theme.transitions.create("transform", { duration: theme.transitions.duration.shorter }),
-          boxShadow: 4,
-        }}
-      >
-        {content}
-      </Box>
+      {SidebarContent}
     </Box>
   );
 }
-
-export default GuardianSidebar;

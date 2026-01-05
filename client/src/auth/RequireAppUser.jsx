@@ -12,8 +12,40 @@
 import React from "react";
 import { useAuth } from "react-oidc-context";
 import { Navigate, useLocation } from "react-router-dom";
+import { Backdrop, Box, CircularProgress, Typography } from "@mui/material";
 
 const BOOTSTRAP_GRACE_MS = 1500;
+
+function FullScreenLoader({ label = "Loading..." }) {
+  return (
+    <Backdrop
+      open
+      sx={{
+        zIndex: (theme) => theme.zIndex.modal + 10,
+        color: "#fff",
+      }}
+    >
+      <Box
+        sx={{
+          display: "flex",
+          alignItems: "center",
+          flexDirection: "column",
+          gap: 1.5,
+          p: 3,
+          borderRadius: 2,
+          bgcolor: "rgba(0,0,0,0.35)",
+          backdropFilter: "blur(6px)",
+        }}
+      >
+        <CircularProgress />
+        <Typography sx={{ fontWeight: 600 }}>{label}</Typography>
+        <Typography sx={{ opacity: 0.85, fontSize: 13 }}>
+          Restoring session…
+        </Typography>
+      </Box>
+    </Backdrop>
+  );
+}
 
 export default function RequireAppUser({ children, allowedRoles }) {
   const auth = useAuth();
@@ -25,13 +57,16 @@ export default function RequireAppUser({ children, allowedRoles }) {
   // Bootstrap window to avoid redirecting before silent restore completes
   const [bootstrapping, setBootstrapping] = React.useState(true);
   React.useEffect(() => {
-    const t = window.setTimeout(() => setBootstrapping(false), BOOTSTRAP_GRACE_MS);
+    const t = window.setTimeout(
+      () => setBootstrapping(false),
+      BOOTSTRAP_GRACE_MS
+    );
     return () => window.clearTimeout(t);
   }, []);
 
   // While OIDC is initializing / navigating, do NOT redirect.
   if (auth.isLoading || activeNavigator || bootstrapping) {
-    return <p>Restoring session...</p>;
+    return <FullScreenLoader label="Loading" />;
   }
 
   // At this point, OIDC init has finished. If not authenticated, redirect to login.
@@ -57,10 +92,12 @@ export default function RequireAppUser({ children, allowedRoles }) {
   // Role gate
   if (allowedRoles && !allowedRoles.includes(user.role)) {
     return (
-      <div style={{ padding: 40 }}>
-        <h1>🚫 Access Denied</h1>
-        <p>You do not have access to this area.</p>
-      </div>
+      <Box sx={{ p: 5 }}>
+        <Typography variant="h4" sx={{ mb: 1 }}>
+          🚫 Access Denied
+        </Typography>
+        <Typography>You do not have access to this area.</Typography>
+      </Box>
     );
   }
 

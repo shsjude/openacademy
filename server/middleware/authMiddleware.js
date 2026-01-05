@@ -16,34 +16,45 @@ function dlog(...args) {
 /* =========================
    DB CLIENT ATTACHMENT (ROBUST)
    =========================
-   ✅ Keeps your current contract:
+   ✅ Contract preserved:
      - req.db is a single pooled client per request
      - tenant config set by setSessionTenant()
-     - cleanup does rollback + reset tenant + release
-   ✅ Fixes "Connection terminated unexpectedly" pain:
-     - always releases, even on aborted/close
-     - handles client 'error' event safely (prevents crashes)
-     - if the socket dies BEFORE a tx starts, retries ONE TIME safely
-     - never retries inside a transaction (to avoid breaking tx semantics)
+     - cleanup resets tenant + releases pooled connection
+   ✅ Fixes:
+     - NO connection leak on retry (released flag no longer blocks final cleanup)
+     - res.close only destroys when response didn't finish
+     - Always releases/destroys on finish/aborted
+     - Handles client 'error' safely
+     - Optional ONE-TIME retry ONLY if socket dies before tx begins
 */
 export function attachDbClient(pool) {
+  if (!pool || typeof pool.connect !== "function") {
+    throw new Error("attachDbClient(pool) requires a pg Pool instance");
+  }
+
   return function dbClientMiddleware(req, res, next) {
     let released = false;
     let client = null;
     let hasBegunTx = false;
     let retriedQueryOnce = false;
+    let clientErrored = false;
 
     const safeUrl = `${req.method} ${req.originalUrl}`;
 
     const isRetryableConnError = (err) => {
       const msg = String(err?.message || "").toLowerCase();
       const code = String(err?.code || "").toLowerCase();
+
       return (
         msg.includes("connection terminated unexpectedly") ||
         msg.includes("server closed the connection unexpectedly") ||
+        msg.includes("connection terminated") ||
         msg.includes("terminating connection due to administrator command") ||
         msg.includes("connection reset by peer") ||
         msg.includes("socket hang up") ||
+        msg.includes("econnreset") ||
+        msg.includes("etimedout") ||
+        msg.includes("timeout exceeded when trying to connect") ||
         code === "57p01" || // admin shutdown
         code === "57p02" || // crash shutdown
         code === "57p03" || // cannot connect now
@@ -52,42 +63,10 @@ export function attachDbClient(pool) {
       );
     };
 
-    const cleanup = async (forceRelease = false) => {
-      if (released) return;
-      released = true;
-
-      if (!client) return;
-
-      // Prevent "Unhandled 'error' event" after request ends
-      try {
-        client.removeListener("error", onClientError);
-      } catch (_) {}
-
-      // If a handler forgot to commit/rollback, prevent leaking open tx
-      // Only try rollback if we *might* be in a tx. If connection died, this will throw and we ignore.
-      try {
-        await client.query("ROLLBACK");
-      } catch (_) {}
-
-      // Ensure tenant context doesn't leak to next request on same pooled connection
-      try {
-        await client.query("RESET app.current_tenant_id");
-      } catch (_) {
-        try {
-          await client.query("SELECT set_config('app.current_tenant_id', '', false);");
-        } catch (_) {}
-      }
-
-      try {
-        client.release(forceRelease);
-      } catch (_) {}
-
-      dlog(`[attachDbClient] released db client | ${safeUrl}`);
-      client = null;
-    };
-
     const onClientError = (err) => {
-      // Critical: handle so Node doesn't crash.
+      // Important: prevent Node crash + mark this request's client as broken
+      clientErrored = true;
+
       console.error("🔴 PostgreSQL client error (per-request client):", {
         url: req.originalUrl,
         method: req.method,
@@ -96,20 +75,88 @@ export function attachDbClient(pool) {
         stack: err?.stack,
       });
 
-      // Best-effort cleanup. Do NOT throw here (event handler).
-      void cleanup(true);
+      // Best-effort final cleanup (destroy)
+      void finalCleanup(true);
+    };
+
+    /**
+     * Destroys the CURRENT client (if any) WITHOUT marking the request as released.
+     * This is crucial so the request can continue with a new client
+     * and still be released at the end.
+     */
+    const destroyCurrentClient = async (whyErr) => {
+      if (!client) return;
+
+      const c = client;
+      client = null;
+
+      try {
+        c.removeListener("error", onClientError);
+      } catch (_) {}
+
+      // No rollback/reset here because the connection is broken / being destroyed
+      try {
+        c.release(whyErr || new Error("pg client destroyed"));
+      } catch (_) {}
+
+      dlog(`[attachDbClient] destroyed current client | ${safeUrl}`);
+    };
+
+    /**
+     * Final cleanup for the request (runs once).
+     * - Rolls back if needed (best effort)
+     * - Resets tenant config
+     * - Releases or destroys
+     */
+    const finalCleanup = async (forceDestroy = false) => {
+      if (released) return;
+      released = true;
+
+      if (!client) return;
+
+      const c = client;
+      client = null;
+
+      try {
+        c.removeListener("error", onClientError);
+      } catch (_) {}
+
+      // Best-effort rollback if a tx began and connection looks healthy
+      if (hasBegunTx && !clientErrored && !forceDestroy) {
+        try {
+          await c.query("ROLLBACK");
+        } catch (_) {}
+      }
+
+      // Ensure tenant context doesn't leak (only if we’re not destroying)
+      if (!clientErrored && !forceDestroy) {
+        try {
+          await c.query("RESET app.current_tenant_id");
+        } catch (_) {
+          try {
+            await c.query("SELECT set_config('app.current_tenant_id', '', false);");
+          } catch (_) {}
+        }
+      }
+
+      try {
+        if (forceDestroy || clientErrored) {
+          c.release(new Error("pg client destroyed during cleanup"));
+        } else {
+          c.release();
+        }
+      } catch (_) {}
+
+      dlog(`[attachDbClient] released db client | ${safeUrl}`);
     };
 
     const wrapClientQuery = (c) => {
-      // Wrap query to:
-      //  - detect tx begin
-      //  - retry once on dead socket ONLY if not in tx
       const rawQuery = c.query.bind(c);
 
       c.query = async (...args) => {
         const sql = typeof args?.[0] === "string" ? args[0] : "";
 
-        // crude tx detection (works with your beginTx helper)
+        // tx detection
         if (/^\s*begin\b/i.test(sql)) hasBegunTx = true;
         if (/^\s*commit\b/i.test(sql)) hasBegunTx = false;
         if (/^\s*rollback\b/i.test(sql)) hasBegunTx = false;
@@ -117,27 +164,36 @@ export function attachDbClient(pool) {
         try {
           return await rawQuery(...args);
         } catch (err) {
-          // Never auto-retry inside a transaction; that would hop connections.
+          // If client already errored, just throw
+          if (clientErrored) throw err;
+
+          // Never retry inside a transaction (cannot safely hop connections)
           if (!retriedQueryOnce && !hasBegunTx && isRetryableConnError(err)) {
             retriedQueryOnce = true;
 
-            // Drop the broken client and retry once
+            // Destroy the broken client, but DO NOT mark request released
             try {
-              await cleanup(true);
+              await destroyCurrentClient(err);
             } catch (_) {}
 
+            // Reconnect and retry once
             try {
               const newClient = await pool.connect();
               client = newClient;
+              clientErrored = false;
+              hasBegunTx = false;
+
               client.on("error", onClientError);
               wrapClientQuery(client);
               req.db = client;
 
-              dlog(`[attachDbClient] reconnected db client after retryable error | ${safeUrl}`);
+              dlog(
+                `[attachDbClient] reconnected db client after retryable error | ${safeUrl}`
+              );
 
+              // Retry the same query once on the new connection
               return await client.query(...args);
             } catch (reconnectErr) {
-              // fall through to throw original-ish error
               throw reconnectErr;
             }
           }
@@ -150,9 +206,14 @@ export function attachDbClient(pool) {
     };
 
     // Ensure cleanup happens even if the connection is closed early
-    res.on("finish", () => void cleanup(false));
-    res.on("close", () => void cleanup(false));
-    req.on?.("aborted", () => void cleanup(true));
+    res.on("finish", () => void finalCleanup(false));
+
+    // Only force-destroy if response did NOT finish normally
+    res.on("close", () => {
+      if (!res.writableEnded) void finalCleanup(true);
+    });
+
+    req.on?.("aborted", () => void finalCleanup(true));
 
     pool
       .connect()
@@ -172,7 +233,7 @@ export function attachDbClient(pool) {
         return next();
       })
       .catch((err) => {
-        void cleanup(true);
+        void finalCleanup(true);
         return next(err);
       });
   };
@@ -493,22 +554,9 @@ async function hydrateRoleContext(req, authUser) {
 
   // TEACHER
   if (role === "TEACHER") {
-    /**
-     * ✅ Your schema uses:
-     *   - users (role=TEACHER)
-     *   - sections.teacher_user_id -> users.user_id
-     *   - section_timetable_slots.teacher_user_id -> users.user_id
-     * There is NO teachers table in your schema dump.
-     *
-     * So: teacher identity == user_id
-     * We provide:
-     *  - teacher_user_id (recommended for joins)
-     *  - teacher_id (alias so older code doesn't break)
-     */
     let teacherUserId = base.user_id;
     let teacherId = base.user_id;
 
-    // If later you add a teachers table, we’ll use it automatically.
     const hasTeachersTable = await tableExists(db, "teachers");
     if (hasTeachersTable) {
       try {
@@ -534,7 +582,7 @@ async function hydrateRoleContext(req, authUser) {
     req.user = {
       ...base,
       teacher_user_id: teacherUserId,
-      teacher_id: teacherId, // alias
+      teacher_id: teacherId,
     };
 
     dlog(
@@ -543,7 +591,6 @@ async function hydrateRoleContext(req, authUser) {
     return req.user;
   }
 
-  // Default
   req.user = { ...base };
   dlog(
     `[authMiddleware] req.user hydrated (DEFAULT) | tenant_id=${req.user.tenant_id} user_id=${req.user.user_id} role=${role}`
@@ -562,6 +609,22 @@ function handleAuthError(res, err) {
     });
   }
 
+  const msg = String(err?.message || "").toLowerCase();
+  if (
+    msg.includes("connection terminated unexpectedly") ||
+    msg.includes("connection terminated") ||
+    msg.includes("client was closed and is not queryable") ||
+    msg.includes("socket hang up") ||
+    msg.includes("econnreset") ||
+    msg.includes("etimedout") ||
+    msg.includes("timeout exceeded when trying to connect")
+  ) {
+    return res.status(503).json({
+      error: "DB_CONNECTION_INTERRUPTED",
+      message: "Temporary database connection issue. Please retry.",
+    });
+  }
+
   const status = err?.statusCode || 401;
 
   const message =
@@ -571,6 +634,8 @@ function handleAuthError(res, err) {
       ? "Forbidden"
       : status === 404
       ? "User not found"
+      : status === 500
+      ? "Server error"
       : "Authentication failed";
 
   return res.status(status).json({ error: message });
