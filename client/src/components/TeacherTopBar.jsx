@@ -16,6 +16,13 @@ import {
   CircularProgress,
   useMediaQuery,
   useTheme,
+  Popover,
+  Paper,
+  Divider,
+  List,
+  ListItemButton,
+  ListItemText,
+  Tooltip,
 } from "@mui/material";
 
 import { useNavigate } from "react-router-dom";
@@ -41,8 +48,6 @@ function toApiUrl(pathOrUrl) {
   return `${API_ORIGIN}/${s}`;
 }
 
-
-
 /**
  * Try to find an OIDC token (id_token or access_token) from local/session storage.
  * This mirrors StudentTopBar so the unread dot works globally even if authHeaders isn't wired in.
@@ -65,8 +70,12 @@ function readOidcTokenFromStorage() {
         if (idToken) return idToken;
 
         const accessToken =
-          (parsed && typeof parsed.access_token === "string" && parsed.access_token) ||
-          (parsed && typeof parsed.accessToken === "string" && parsed.accessToken) ||
+          (parsed &&
+            typeof parsed.access_token === "string" &&
+            parsed.access_token) ||
+          (parsed &&
+            typeof parsed.accessToken === "string" &&
+            parsed.accessToken) ||
           "";
         if (accessToken) return accessToken;
       }
@@ -82,7 +91,7 @@ function TeacherTopBar({
   school,
   fullName,
   roleLabel = "Teacher",
-  upcomingCount = 0,
+  upcomingCount = 0, // kept for compatibility; not used for notifications anymore
   avatarUrl,
   uploadingAvatar,
   fileInputRef,
@@ -99,6 +108,11 @@ function TeacherTopBar({
   authHeaders,
   messagesUnreadUrl, // optional override: full url or path to unread-count endpoint
   messagesPollIntervalMs = 15000,
+
+  // 🔔 Notifications (teacher)
+  notificationsUnreadUrl, // optional override: "/teacher/notifications/unread-count"
+  notificationsLatestUrl, // optional override: "/teacher/notifications/latest"
+  notificationsPollIntervalMs = 15000,
 
   // existing behavior
   onSearchChange,
@@ -129,8 +143,19 @@ function TeacherTopBar({
   }, [navigate, homePath, onHomeClick, onCalendarClick]); // ✅ mobile sizing
 
   const [localSearch, setLocalSearch] = useState("");
-  const [liveUnreadCount, setLiveUnreadCount] = useState(Number(unreadMessagesCount || 0));
+  const [liveUnreadCount, setLiveUnreadCount] = useState(
+    Number(unreadMessagesCount || 0)
+  );
   const prevUnreadRef = useRef(Number(unreadMessagesCount || 0));
+
+  // 🔔 notifications state
+  const [notifUnread, setNotifUnread] = useState(0);
+  const [notifRows, setNotifRows] = useState([]);
+  const [notifLoading, setNotifLoading] = useState(false);
+  const [notifError, setNotifError] = useState("");
+
+  const notifAnchorRef = useRef(null);
+  const [notifOpen, setNotifOpen] = useState(false);
 
   const isControlled = useMemo(
     () => typeof searchValue === "string",
@@ -146,6 +171,23 @@ function TeacherTopBar({
     setLiveUnreadCount(n);
     prevUnreadRef.current = n;
   }, [unreadMessagesCount]);
+
+  const getAuthHeaders = useCallback(() => {
+    const tokenFromStorage = readOidcTokenFromStorage();
+    const baseHeaders =
+      (authHeaders && typeof authHeaders === "object" ? authHeaders : {}) || {};
+    const hasAuthHeader = !!(baseHeaders.Authorization || baseHeaders.authorization);
+
+    return {
+      "Content-Type": "application/json",
+      ...baseHeaders,
+      ...(hasAuthHeader
+        ? {}
+        : tokenFromStorage
+        ? { Authorization: `Bearer ${tokenFromStorage}` }
+        : {}),
+    };
+  }, [authHeaders]);
 
   // Poll unread messages count so the mail icon updates on every page
   useEffect(() => {
@@ -164,24 +206,7 @@ function TeacherTopBar({
 
     const tick = async () => {
       try {
-        // Mirror StudentTopBar behavior:
-        // - Prefer authHeaders if provided
-        // - Otherwise try to read OIDC token from storage
-        // - Always include credentials for cookie-based auth
-        const tokenFromStorage = readOidcTokenFromStorage();
-        const baseHeaders =
-          (authHeaders && typeof authHeaders === "object" ? authHeaders : {}) || {};
-        const hasAuthHeader = !!(baseHeaders.Authorization || baseHeaders.authorization);
-
-        const headers = {
-          "Content-Type": "application/json",
-          ...baseHeaders,
-          ...(hasAuthHeader
-            ? {}
-            : tokenFromStorage
-            ? { Authorization: `Bearer ${tokenFromStorage}` }
-            : {}),
-        };
+        const headers = getAuthHeaders();
 
         const res = await fetch(url, {
           method: "GET",
@@ -225,7 +250,69 @@ function TeacherTopBar({
       document.removeEventListener("visibilitychange", onVis);
       window.removeEventListener("focus", onFocus);
     };
-  }, [authHeaders, messagesUnreadUrl, messagesPollIntervalMs]);
+  }, [getAuthHeaders, messagesUnreadUrl, messagesPollIntervalMs]);
+
+  // 🔔 Poll unread notifications count (teacher)
+  useEffect(() => {
+    let cancelled = false;
+    const url = toApiUrl(
+      notificationsUnreadUrl || "/teacher/notifications/unread-count"
+    );
+
+    const parseUnread = (data) =>
+      Number(
+        data?.unread ??
+          data?.count ??
+          data?.unreadCount ??
+          data?.unread_count ??
+          data?.data?.unread ??
+          0
+      );
+
+    const tick = async () => {
+      try {
+        const headers = getAuthHeaders();
+
+        const res = await fetch(url, {
+          method: "GET",
+          headers,
+          cache: "no-store",
+          credentials: "include",
+        });
+
+        if (!res.ok) return;
+        const data = await res.json().catch(() => null);
+        if (cancelled) return;
+
+        const count = parseUnread(data);
+        if (Number.isFinite(count)) setNotifUnread(count);
+      } catch {
+        // ignore
+      }
+    };
+
+    tick();
+
+    const onVis = () => {
+      if (document.visibilityState === "visible") tick();
+    };
+    const onFocus = () => tick();
+
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("focus", onFocus);
+
+    const id = setInterval(
+      tick,
+      Math.max(5000, Number(notificationsPollIntervalMs || 15000))
+    );
+
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [getAuthHeaders, notificationsUnreadUrl, notificationsPollIntervalMs]);
 
   const value = isControlled ? searchValue : localSearch;
 
@@ -256,7 +343,12 @@ function TeacherTopBar({
       leftAvatar: 28,
       rightAvatar: 28,
       titleVariant: "subtitle2",
-      titleSx: { fontWeight: 700, letterSpacing: 0.2, lineHeight: 1.05, fontSize: 13 },
+      titleSx: {
+        fontWeight: 700,
+        letterSpacing: 0.2,
+        lineHeight: 1.05,
+        fontSize: 13,
+      },
       subVariant: "caption",
       subSx: { opacity: 0.85, display: "block", fontSize: 10, lineHeight: 1.1 },
       rightStackSpacing: 0.75,
@@ -264,6 +356,126 @@ function TeacherTopBar({
       logoutFont: 12,
     };
   }, [isSmDown]);
+
+  const resolveNotifLink = useCallback(
+    (row) => {
+      const link = String(row?.link_path || "").trim();
+      if (link) return link;
+
+      const taskId =
+        row?.task_id ||
+        row?.taskId ||
+        row?.payload_json?.task_id ||
+        row?.payload_json?.taskId;
+      if (taskId) return `/teacher/tasks/${taskId}`;
+
+      const submissionId =
+        row?.submission_id ||
+        row?.submissionId ||
+        row?.payload_json?.submission_id ||
+        row?.payload_json?.submissionId;
+      if (submissionId) return `/teacher/submissions/${submissionId}`;
+
+      return homePath || "/teacher/dashboard";
+    },
+    [homePath]
+  );
+
+  // ✅ FIX #1: backend returns { notifications: [...] }, not { rows: [...] }
+  const fetchLatestNotifications = useCallback(async () => {
+    setNotifLoading(true);
+    setNotifError("");
+    try {
+      const headers = getAuthHeaders();
+      const base = notificationsLatestUrl || "/teacher/notifications/latest";
+      const url = toApiUrl(`${base}${base.includes("?") ? "&" : "?"}limit=10`);
+
+      const res = await fetch(url, {
+        method: "GET",
+        headers,
+        cache: "no-store",
+        credentials: "include",
+      });
+
+      if (!res.ok) {
+        const t = await res.text().catch(() => "");
+        throw new Error(t || `Failed to load notifications (${res.status})`);
+      }
+
+      const data = await res.json().catch(() => ({}));
+
+      const rows =
+        Array.isArray(data?.notifications)
+          ? data.notifications
+          : Array.isArray(data?.rows)
+          ? data.rows
+          : Array.isArray(data)
+          ? data
+          : [];
+
+      setNotifRows(rows);
+    } catch (e) {
+      setNotifError(String(e?.message || e || "Failed to load notifications"));
+      setNotifRows([]);
+    } finally {
+      setNotifLoading(false);
+    }
+  }, [getAuthHeaders, notificationsLatestUrl]);
+
+  // ✅ FIX #2: server expects PUT /:notificationId/read
+  const markNotificationRead = useCallback(
+    async (notificationId) => {
+      const id = String(notificationId || "").trim();
+      if (!id) return;
+
+      try {
+        const headers = getAuthHeaders();
+        const url = toApiUrl(
+          `/teacher/notifications/${encodeURIComponent(id)}/read`
+        );
+        await fetch(url, {
+          method: "PUT",
+          headers,
+          credentials: "include",
+        }).catch(() => null);
+      } catch {
+        // ignore
+      } finally {
+        // optimistic UI update
+        setNotifRows((prev) =>
+          prev.map((r) => {
+            const rid = String(r?.notification_id || r?.notificationId || "");
+            if (rid === id) return { ...r, is_read: true, isRead: true };
+            return r;
+          })
+        );
+        setNotifUnread((n) => Math.max(0, Number(n || 0) - 1));
+      }
+    },
+    [getAuthHeaders]
+  );
+
+  const handleNotifToggle = useCallback(async () => {
+    const next = !notifOpen;
+    setNotifOpen(next);
+    if (next) {
+      await fetchLatestNotifications();
+    }
+  }, [notifOpen, fetchLatestNotifications]);
+
+  const handleNotifClose = useCallback(() => {
+    setNotifOpen(false);
+  }, []);
+
+  const formatWhen = useCallback((isoOrDate) => {
+    try {
+      const d = isoOrDate ? new Date(isoOrDate) : null;
+      if (!d || Number.isNaN(d.getTime())) return "";
+      return d.toLocaleString();
+    } catch {
+      return "";
+    }
+  }, []);
 
   return (
     <AppBar
@@ -428,16 +640,160 @@ function TeacherTopBar({
           </Badge>
         </IconButton>
 
-        <IconButton color="inherit" sx={{ p: sizes.iconBtnPad, flexShrink: 0 }}>
+        {/* 🔔 Notifications (teacher) */}
+        <IconButton
+          ref={notifAnchorRef}
+          color="inherit"
+          sx={{ p: sizes.iconBtnPad, flexShrink: 0 }}
+          onClick={handleNotifToggle}
+          aria-label="Notifications"
+          title="Notifications"
+        >
           <Badge
             color="error"
             variant="dot"
             overlap="circular"
-            invisible={upcomingCount === 0}
+            invisible={!notifUnread || notifUnread === 0}
           >
             <NotificationsIcon fontSize={isSmDown ? "small" : "medium"} />
           </Badge>
         </IconButton>
+
+        <Popover
+          open={notifOpen}
+          anchorEl={notifAnchorRef.current}
+          onClose={handleNotifClose}
+          anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+          transformOrigin={{ vertical: "top", horizontal: "right" }}
+          PaperProps={{
+            sx: {
+              width: { xs: 330, sm: 380 },
+              maxWidth: "92vw",
+              borderRadius: 2,
+              overflow: "hidden",
+            },
+          }}
+        >
+          <Paper elevation={0} sx={{ p: 1.25 }}>
+            <Stack direction="row" alignItems="center" justifyContent="space-between">
+              <Typography sx={{ fontWeight: 700 }}>Notifications</Typography>
+              <Stack direction="row" spacing={1} alignItems="center">
+                <Chip
+                  size="small"
+                  label={`${Math.min(99, Number(notifUnread || 0))} unread`}
+                  sx={{
+                    bgcolor: "rgba(239,68,68,0.12)",
+                    color: "error.main",
+                    fontWeight: 600,
+                  }}
+                />
+                <Button
+                  size="small"
+                  onClick={fetchLatestNotifications}
+                  sx={{ textTransform: "none" }}
+                >
+                  Refresh
+                </Button>
+              </Stack>
+            </Stack>
+
+            <Divider sx={{ my: 1 }} />
+
+            {notifLoading ? (
+              <Stack alignItems="center" justifyContent="center" sx={{ py: 3 }}>
+                <CircularProgress size={22} />
+                <Typography variant="caption" sx={{ mt: 1, opacity: 0.8 }}>
+                  Loading...
+                </Typography>
+              </Stack>
+            ) : notifError ? (
+              <Typography variant="body2" sx={{ color: "error.main", px: 0.5, py: 1 }}>
+                {notifError}
+              </Typography>
+            ) : notifRows.length === 0 ? (
+              <Typography variant="body2" sx={{ opacity: 0.8, px: 0.5, py: 1 }}>
+                No notifications yet.
+              </Typography>
+            ) : (
+              <List dense disablePadding sx={{ maxHeight: 420, overflowY: "auto" }}>
+                {notifRows.slice(0, 10).map((row) => {
+                  const id = row?.notification_id || row?.notificationId;
+                  const isRead = !!(row?.is_read ?? row?.isRead);
+                  const title = String(row?.title || "Notification");
+                  const body = String(row?.body || "");
+                  const when = formatWhen(row?.created_at || row?.createdAt);
+
+                  return (
+                    <React.Fragment key={id || Math.random().toString(36)}>
+                      <ListItemButton
+                        alignItems="flex-start"
+                        sx={{
+                          borderRadius: 1.5,
+                          mb: 0.5,
+                          bgcolor: isRead ? "transparent" : "rgba(59,130,246,0.10)",
+                        }}
+                        onClick={async () => {
+                          const link = resolveNotifLink(row);
+                          if (id && !isRead) await markNotificationRead(id);
+                          handleNotifClose();
+                          if (link) navigate(link);
+                        }}
+                      >
+                        <ListItemText
+                          primary={
+                            <Stack direction="row" spacing={1} alignItems="center">
+                              <Typography
+                                variant="body2"
+                                sx={{ fontWeight: isRead ? 600 : 800 }}
+                                noWrap
+                              >
+                                {title}
+                              </Typography>
+                              {!isRead && (
+                                <Chip
+                                  size="small"
+                                  label="NEW"
+                                  sx={{
+                                    height: 18,
+                                    fontSize: 10,
+                                    bgcolor: "rgba(239,68,68,0.14)",
+                                    color: "error.main",
+                                    fontWeight: 700,
+                                  }}
+                                />
+                              )}
+                            </Stack>
+                          }
+                          secondary={
+                            <Box sx={{ mt: 0.25 }}>
+                              <Typography
+                                variant="caption"
+                                sx={{ display: "block", opacity: 0.8 }}
+                                noWrap
+                              >
+                                {when}
+                              </Typography>
+                              <Tooltip title={body} placement="top" arrow>
+                                <Typography
+                                  variant="body2"
+                                  sx={{ opacity: 0.9 }}
+                                  noWrap
+                                >
+                                  {body}
+                                </Typography>
+                              </Tooltip>
+                            </Box>
+                          }
+                        />
+                      </ListItemButton>
+                      <Divider sx={{ my: 0.25, opacity: 0.4 }} />
+                    </React.Fragment>
+                  );
+                })}
+              </List>
+            )}
+          </Paper>
+        </Popover>
 
         <Stack
           direction="row"

@@ -26,6 +26,7 @@ import teacherMessages from "./routes/teacherMessages.js";
 import studentMessagesRouter from "./routes/studentMessages.js";
 import studentReportRouter from "./routes/studentreport.js";
 import guardianMessagesRouter from "./routes/guardianMessages.js";
+import notificationsRouter from "./routes/notifications.js";
 
 // ✅ FIX: import name matches what we use below (case-sensitive)
 import schoolAdminReportRouter from "./routes/schooladminreport.js";
@@ -353,6 +354,16 @@ app.use("/student", studentTimetableRouter);
 app.use("/student/reports", studentReportRouter);
 app.use("/student/messages", studentMessagesRouter);
 app.use("/api/student/messages", studentMessagesRouter);
+
+
+app.use("/api/teacher/notifications", notificationsRouter);
+app.use("/api/guardian/notifications", notificationsRouter);
+app.use("/api/student/notifications", notificationsRouter);
+
+// (optional legacy aliases if you prefer)
+app.use("/teacher/notifications", notificationsRouter);
+app.use("/guardian/notifications", notificationsRouter);
+app.use("/student/notifications", notificationsRouter);
 
 /* Legacy alias */
 app.use("/api/teacher", teacherUnitPlanning);
