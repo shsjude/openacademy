@@ -192,7 +192,7 @@ function GuardianDashboardSidebar({
               Navigation
             </Typography>
             <Typography sx={{ fontSize: 12, color: "text.secondary" }} noWrap>
-              Guardian
+              Parent/Guardian
             </Typography>
           </Box>
         ) : null}
@@ -3309,7 +3309,7 @@ useEffect(() => {
               <Typography
                 sx={{ fontWeight: 950, fontSize: { xs: 22, sm: 26 } }}
               >
-                Guardian Dashboard
+               Parent/Guardian Dashboard
               </Typography>
               <Typography
                 sx={{ color: "text.secondary", fontSize: 13.5, mt: 0.5 }}

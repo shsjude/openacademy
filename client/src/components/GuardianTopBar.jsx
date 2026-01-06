@@ -131,7 +131,7 @@ function GuardianTopBar({
   brandName = "SkoolHarbor",
   school = "",
   fullName = "Guardian",
-  roleLabel = "Guardian",
+  roleLabel = "Parent",
 
   // Counts (kept for backward compatibility)
   upcomingCount = 0, // eslint-disable-line no-unused-vars

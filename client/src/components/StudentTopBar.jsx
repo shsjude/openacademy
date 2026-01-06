@@ -249,7 +249,7 @@ function StudentTopBar({
   }, [disableMessagePolling, messagesUnreadEndpoint, origin, messagePollIntervalMs, getAuthHeaders]);
 
   // -----------------------------
-  // 🔔 Notifications (student) - Teacher-style integration
+  // 🔔 Notifications (student)
   // -----------------------------
   const [notifUnread, setNotifUnread] = useState(0);
   const [notifRows, setNotifRows] = useState([]);
@@ -395,7 +395,6 @@ function StudentTopBar({
       const link = String(row?.link_path || "").trim();
       if (link) return link;
 
-      // safe fallbacks
       const taskId =
         row?.task_id ||
         row?.taskId ||
@@ -435,7 +434,6 @@ function StudentTopBar({
     }
   }, []);
 
-  // ✅ small/tight sizing for mobile, matches TeacherTopBar behavior (but simpler)
   const sizes = useMemo(() => {
     if (!isSmDown) {
       return {
@@ -470,7 +468,6 @@ function StudentTopBar({
           overflow: "hidden",
         }}
       >
-        {/* Left: hamburger (mobile) */}
         {!isMdUp && (
           <IconButton
             color="inherit"
@@ -483,7 +480,6 @@ function StudentTopBar({
           </IconButton>
         )}
 
-        {/* Brand block (shrink-safe) */}
         <Stack
           direction="row"
           alignItems="center"
@@ -541,7 +537,6 @@ function StudentTopBar({
           </Box>
         </Stack>
 
-        {/* Home */}
         <IconButton
           color="inherit"
           onClick={handleHomeClick}
@@ -552,7 +547,6 @@ function StudentTopBar({
           <HomeIcon />
         </IconButton>
 
-        {/* Messages */}
         <IconButton
           color="inherit"
           onClick={handleMessagesClick}
@@ -570,7 +564,6 @@ function StudentTopBar({
           </Badge>
         </IconButton>
 
-        {/* 🔔 Notifications (Student) */}
         <IconButton
           ref={notifAnchorRef}
           color="inherit"
@@ -705,14 +698,12 @@ function StudentTopBar({
           </Paper>
         </Popover>
 
-        {/* Right side: user + role badge + avatar + logout */}
         <Stack
           direction="row"
           spacing={{ xs: 0.75, sm: 1.25 }}
           alignItems="center"
           sx={{ flexShrink: 0 }}
         >
-          {/* Name (hide on xs) */}
           <Box
             sx={{
               textAlign: "right",
@@ -725,7 +716,6 @@ function StudentTopBar({
             </Typography>
           </Box>
 
-          {/* Role badge chip */}
           <Chip
             icon={<SchoolIcon sx={{ color: "inherit" }} />}
             label={roleLabel}
@@ -748,7 +738,6 @@ function StudentTopBar({
             style={{ display: "none" }}
           />
 
-          {/* Avatar */}
           <Box sx={{ position: "relative" }}>
             <Avatar
               src={safeAvatarUrl}
@@ -782,7 +771,6 @@ function StudentTopBar({
             )}
           </Box>
 
-          {/* Logout: icon-only on xs, full button on sm+ */}
           <Box sx={{ display: { xs: "none", sm: "block" } }}>
             <Button
               color="inherit"
