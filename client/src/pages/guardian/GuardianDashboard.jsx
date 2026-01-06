@@ -1634,6 +1634,75 @@ export default function GuardianDashboard() {
   );
 
 
+/* =========================================================
+   ✅ Guardian: open Messages from shared StudentClassWorkspace
+   ---------------------------------------------------------
+   StudentClassWorkspace was originally built for the STUDENT
+   portal and some builds hard-navigate to /student/messages.
+   When we reuse it inside GuardianDashboard, that route is
+   blocked by role guards → "Access Denied".
+
+   We pass this handler into common prop names that different
+   StudentClassWorkspace versions may call, so the message
+   icon beside teacher email opens the Guardian inbox instead.
+   ========================================================= */
+const openMessagesFromWorkspace = useCallback(
+  (...args) => {
+    // Supports signatures:
+    //   (sectionId)
+    //   (event, sectionId)
+    //   ({ sectionId, section_id, section }, ...)
+    let sectionId = "";
+    let evt = null;
+
+    if (args.length >= 1 && args[0] && typeof args[0] === "object") {
+      // event?
+      if (typeof args[0].preventDefault === "function") {
+        evt = args[0];
+        sectionId = String(args[1] || "").trim();
+      } else {
+        // payload object
+        const o = args[0] || {};
+        sectionId = String(o.sectionId || o.section_id || o.section || o.sectionID || "").trim();
+      }
+    } else {
+      sectionId = String(args[0] || "").trim();
+    }
+
+    if (evt) {
+      try {
+        evt.preventDefault();
+        evt.stopPropagation();
+      } catch {}
+    }
+
+    const section = sectionId || String(selectedClassSectionId || "").trim();
+    if (!section) return;
+
+    const sid = String(effectiveStudentId || selectedStudentId || "").trim();
+
+    try {
+      const qp = new URLSearchParams(location.search || "");
+      qp.set("view", "messages");
+      qp.set("section_id", section);
+      if (sid) qp.set("student_id", sid);
+
+      // Keep any other context params (like student selection) intact
+      navigate(`/guardian/dashboard?${qp.toString()}`, { replace: false });
+    } catch (e) {
+      console.warn("[GuardianDashboard] openMessagesFromWorkspace failed:", e);
+      // Safe fallback
+      const sidQ = sid ? `&student_id=${encodeURIComponent(sid)}` : "";
+      navigate(`/guardian/dashboard?view=messages&section_id=${encodeURIComponent(section)}${sidQ}`, {
+        replace: false,
+      });
+    }
+  },
+  [effectiveStudentId, selectedStudentId, selectedClassSectionId, location.search, navigate]
+);
+
+
+
 const DEBUG_UNITPLAN =
   typeof window !== "undefined" &&
   (window.localStorage.getItem("DEBUG_UNITPLAN") === "1" ||
@@ -2987,6 +3056,11 @@ useEffect(() => {
             resources={cwResources}
             loading={cwLoading}
             error={cwError}
+            onOpenMessages={openMessagesFromWorkspace}
+            onOpenMessage={openMessagesFromWorkspace}
+            onMessageTeacher={openMessagesFromWorkspace}
+            onOpenTeacherMessage={openMessagesFromWorkspace}
+            onComposeMessage={openMessagesFromWorkspace}
             onBack={null}
             onRefresh={() => fetchGuardianClassWorkspace(selectedClassSectionId)}
             onOpenTask={(task) => {

@@ -1,12 +1,13 @@
 // client/src/pages/teacher/TeacherStudentProfile.jsx
-import React, { useEffect, useMemo, useState } from "react";
+import React, {useCallback, useEffect, useMemo, useState} from "react";
 import { useAuth } from "react-oidc-context";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 
+
+import TeacherTopBar from "../../components/TeacherTopBar";
+import TeacherSidebar from "../../components/TeacherSidebar";
 import {
-  AppBar,
-  Toolbar,
-  Box,
+    Box,
   Typography,
   Stack,
   Button,
@@ -41,10 +42,8 @@ import {
   CardContent,
 } from "@mui/material";
 
-import ArrowBackIcon from "@mui/icons-material/ArrowBack";
-import SchoolIcon from "@mui/icons-material/School";
 import WorkspacePremiumIcon from "@mui/icons-material/WorkspacePremium";
-import ClassIcon from "@mui/icons-material/Class";
+//import ClassIcon from "@mui/icons-material/Class";
 //import GradeIcon from "@mui/icons-material/Grade";
 import EventAvailableIcon from "@mui/icons-material/EventAvailable";
 import LocalHospitalIcon from "@mui/icons-material/LocalHospital";
@@ -53,7 +52,6 @@ import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
 import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
 import EditIcon from "@mui/icons-material/Edit";
 import DeleteIcon from "@mui/icons-material/Delete";
-import LogoutIcon from "@mui/icons-material/Logout";
 import DescriptionIcon from "@mui/icons-material/Description";
 import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
 
@@ -67,6 +65,9 @@ import {
 } from "recharts";
 
 const API_BASE = process.env.REACT_APP_API_URL || "http://localhost:3001";
+
+// localStorage keys (shared with TeacherDashboard)
+const LS_SELECTED_CLASS_ID = "teacher_selected_class_id";
 
 // Colors for attendance statuses
 const ATTENDANCE_COLORS = {
@@ -97,6 +98,117 @@ const DEFAULT_BLOCK_TIMES = {
   7: "13:15 - 14:00",
   8: "14:00 - 14:45",
 };
+
+/* =========================================================
+   Global Teacher Layout (TopBar + Sidebar)
+   - Keeps this page consistent with the rest of Teacher UI
+   - Does NOT change any business logic; layout only
+   ========================================================= */
+
+function TeacherScaffold({
+  authHeaders,
+  fullNameCurrent,
+  school,
+  avatarUrlCurrent,
+  onLogout,
+  activeView = "dashboard",
+
+  // ✅ sidebar class picker support (so profile pages can still switch classes)
+  classes = [],
+  classesLoading = false,
+  classesError = "",
+  selectedClassId = null,
+  selectedSection = null,
+  onSelectClass = () => {},
+
+  children,
+}) {
+  const theme = useTheme();
+  const isMdUp = useMediaQuery(theme.breakpoints.up("md"));
+  const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
+  const navigate = useNavigate();
+ // const location = useLocation();
+
+  const handleToggleSidebar = useCallback(() => {
+    setSidebarMobileOpen((p) => !p);
+  }, []);
+
+  const handleCloseSidebar = useCallback(() => {
+    setSidebarMobileOpen(false);
+  }, []);
+
+  const handleMessagesClick = useCallback(() => {
+    // keep consistent with your teacher routes
+    navigate("/teacher/messages");
+  }, [navigate]);
+
+  const handleViewChange = useCallback(
+    (view) => {
+      // IMPORTANT: we only navigate; we do not change any page logic/state.
+      // TeacherSidebar currently supports: dashboard/calendar/timetable/attendance
+      if (view === "dashboard" || view === "calendar") {
+        navigate("/teacher/dashboard");
+        return;
+      }
+      if (view === "timetable") {
+        navigate("/teacher/timetable");
+        return;
+      }
+      if (view === "attendance") {
+        navigate("/teacher/attendance");
+        return;
+      }
+      // fallback
+      navigate("/teacher/dashboard");
+    },
+    [navigate]
+  );
+
+  return (
+    <Box sx={{ minHeight: "100vh", bgcolor: "background.default" }}>
+      <TeacherTopBar
+        brandName="SkoolHarbor"
+        school={school || "School"}
+        fullName={fullNameCurrent || "Teacher"}
+        roleLabel="Teacher"
+        avatarUrl={avatarUrlCurrent || undefined}
+        onLogout={onLogout}
+        onMessagesClick={handleMessagesClick}
+        authHeaders={authHeaders}
+        onToggleSidebar={handleToggleSidebar}
+        sidebarMobileOpen={sidebarMobileOpen}
+        homePath="/teacher/dashboard"
+      />
+
+      {/* Layout below the fixed top bar */}
+      <Box
+        sx={{
+          display: "flex",
+          pt: "64px",
+          minHeight: "calc(100vh - 64px)",
+        }}
+      >
+        <TeacherSidebar
+          activeView={activeView}
+          onViewChange={handleViewChange}
+          selectedClassId={selectedClassId}
+          selectedSection={selectedSection}
+          classes={classes}
+          classesLoading={classesLoading}
+          classesError={classesError}
+          onSelectClass={onSelectClass}
+          mobileOpen={sidebarMobileOpen && !isMdUp}
+          onCloseMobile={handleCloseSidebar}
+        />
+
+        <Box component="main" sx={{ flexGrow: 1, minWidth: 0 }}>
+          {children}
+        </Box>
+      </Box>
+    </Box>
+  );
+}
+
 
 function useQuery() {
   const { search } = useLocation();
@@ -444,6 +556,7 @@ function buildAttendanceSummary(attendance) {
 export default function TeacherStudentProfile() {
   const auth = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const { studentId } = useParams();
   const query = useQuery();
 
@@ -498,6 +611,70 @@ export default function TeacherStudentProfile() {
     if (!auth.isAuthenticated || !auth.user?.id_token) return null;
     return { Authorization: `Bearer ${auth.user.id_token}` };
   }, [auth.isAuthenticated, auth.user]);
+
+  // ===================== CLASSES (for sidebar class picker) =====================
+  const [classes, setClasses] = useState([]);
+  const [classesLoading, setClassesLoading] = useState(false);
+  const [classesError, setClassesError] = useState("");
+  const [classesLoaded, setClassesLoaded] = useState(false);
+
+  // hydrate selected class from:
+  // 1) route state (when coming from TeacherDashboard)
+  // 2) ?sectionId= query param
+  // 3) localStorage sticky key
+  const [selectedClassId, setSelectedClassId] = useState(() => {
+    const fromState = location?.state?.selectedClassId || null;
+    const fromQuery = (fromSectionId || "").trim() || null;
+    const fromStorage = localStorage.getItem(LS_SELECTED_CLASS_ID) || null;
+    return fromState || fromQuery || fromStorage || null;
+  });
+
+  useEffect(() => {
+    if (selectedClassId) localStorage.setItem(LS_SELECTED_CLASS_ID, String(selectedClassId));
+    else localStorage.removeItem(LS_SELECTED_CLASS_ID);
+  }, [selectedClassId]);
+
+  const fetchClasses = useCallback(async () => {
+    if (!authHeaders) return;
+    try {
+      setClassesLoading(true);
+      setClassesError("");
+      const res = await fetch(`${API_BASE}/teacher/classes`, { headers: authHeaders });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Failed to load classes");
+      setClasses(Array.isArray(data?.items) ? data.items : []);
+      setClassesLoaded(true);
+    } catch (err) {
+      console.error("Failed to load teacher classes (profile):", err);
+      setClassesError(err?.message || "Failed to load classes");
+      setClasses([]);
+    } finally {
+      setClassesLoading(false);
+    }
+  }, [authHeaders]);
+
+  useEffect(() => {
+    if (authHeaders && !classesLoaded) fetchClasses();
+  }, [authHeaders, classesLoaded, fetchClasses]);
+
+  const selectedSection = useMemo(() => {
+    const list = Array.isArray(classes) ? classes : [];
+    const sid = selectedClassId ? String(selectedClassId) : "";
+    if (!sid) return null;
+    const found = list.find((c) => String(c?.section_id || c?.id || c?.sectionId) === sid);
+    return found || null;
+  }, [classes, selectedClassId]);
+
+  const handleSelectClassFromSidebar = useCallback(
+    (sectionId) => {
+      if (!sectionId) return;
+      setSelectedClassId(sectionId);
+      // ✅ let teachers jump to class workspace even while on profile page
+      navigate("/teacher/classes");
+    },
+    [navigate]
+  );
+
 
   // -------- LOGOUT ----------
   const handleLogout = async () => {
@@ -876,222 +1053,54 @@ export default function TeacherStudentProfile() {
   // ---------- LOADING / ERROR UI ----------
   if (loading) {
     return (
-      <Box
-        sx={{
-          minHeight: "100vh",
-          display: "flex",
-          flexDirection: "column",
-          backgroundColor: (theme) => theme.palette.grey[50],
-        }}
+      <TeacherScaffold
+        authHeaders={authHeaders}
+        fullNameCurrent={fullNameCurrent}
+        school={school}
+        avatarUrlCurrent={avatarUrlCurrent}
+        onLogout={handleLogout}
+        classes={classes}
+        classesLoading={classesLoading}
+        classesError={classesError}
+        selectedClassId={selectedClassId}
+        selectedSection={selectedSection}
+        onSelectClass={handleSelectClassFromSidebar}
+        activeView="dashboard"
       >
-        <AppBar position="static" color="primary" elevation={3}>
-          <Toolbar sx={{ gap: 1 }}>
-            <IconButton
-              edge="start"
-              color="inherit"
-              onClick={() => navigate(-1)}
-              sx={{ mr: 0.5 }}
-            >
-              <ArrowBackIcon />
-            </IconButton>
-
-            <Stack
-              direction="row"
-              spacing={1.25}
-              alignItems="center"
-              sx={{ flexGrow: 1, minWidth: 0 }}
-            >
-              <Avatar
-                sx={{
-                  width: 34,
-                  height: 34,
-                  bgcolor: "common.white",
-                  color: "primary.main",
-                }}
-              >
-                <SchoolIcon fontSize="small" />
-              </Avatar>
-              <Box sx={{ minWidth: 0 }}>
-                <Typography
-                  variant={isSmDown ? "subtitle1" : "h6"}
-                  sx={{ lineHeight: 1.2 }}
-                  noWrap
-                >
-                  SkoolHarbor
-                </Typography>
-                <Typography variant="caption" sx={{ opacity: 0.85 }} noWrap>
-                  School: {school} • Student Profile
-                </Typography>
-              </Box>
+        <Box sx={{ px: { xs: 2, md: 3 }, py: { xs: 3, md: 4 } }}>
+          <Paper elevation={0} sx={{ p: { xs: 2, md: 3 }, borderRadius: 3 }}>
+            <Stack direction="row" spacing={1.5} alignItems="center">
+              <CircularProgress size={22} />
+              <Typography variant="body2">Loading student profile…</Typography>
             </Stack>
-
-            <Stack
-              direction="row"
-              spacing={1.25}
-              alignItems="center"
-              sx={{ minWidth: 0 }}
-            >
-              <Box
-                sx={{
-                  textAlign: "right",
-                  display: { xs: "none", sm: "block" },
-                }}
-              >
-                <Typography variant="body2">{fullNameCurrent}</Typography>
-                <Typography variant="caption" sx={{ opacity: 0.8 }}>
-                  Teacher
-                </Typography>
-              </Box>
-
-              <Chip
-                size="small"
-                icon={<WorkspacePremiumIcon fontSize="small" />}
-                label="Teacher"
-                sx={{
-                  bgcolor: "primary.light",
-                  color: "primary.contrastText",
-                  display: { xs: "none", md: "inline-flex" },
-                }}
-              />
-
-              <Avatar
-                src={avatarUrlCurrent || undefined}
-                sx={{
-                  width: 38,
-                  height: 38,
-                  ml: 0.5,
-                  border: "2px solid rgba(255,255,255,0.85)",
-                  boxShadow: 2,
-                }}
-              >
-                {!avatarUrlCurrent && fullNameCurrent
-                  ? fullNameCurrent.charAt(0)
-                  : null}
-              </Avatar>
-
-              <Button
-                color="inherit"
-                startIcon={!isSmDown ? <LogoutIcon /> : null}
-                onClick={handleLogout}
-                sx={{
-                  ml: 0.25,
-                  textTransform: "none",
-                  borderRadius: 999,
-                  px: isSmDown ? 1 : 2,
-                  minWidth: isSmDown ? 0 : undefined,
-                }}
-              >
-                {isSmDown ? <LogoutIcon fontSize="small" /> : "Logout"}
-              </Button>
-            </Stack>
-          </Toolbar>
-        </AppBar>
-
-        <Box
-          sx={{
-            flexGrow: 1,
-            p: { xs: 2, md: 4 },
-            display: "flex",
-            justifyContent: "center",
-            alignItems: "center",
-          }}
-        >
-          <CircularProgress />
+          </Paper>
         </Box>
-      </Box>
+      </TeacherScaffold>
     );
   }
 
-  if (error || !profile) {
+  if (error) {
     return (
-      <Box
-        sx={{
-          minHeight: "100vh",
-          display: "flex",
-          flexDirection: "column",
-          backgroundColor: (theme) => theme.palette.grey[50],
-        }}
+      <TeacherScaffold
+        authHeaders={authHeaders}
+        fullNameCurrent={fullNameCurrent}
+        school={school}
+        avatarUrlCurrent={avatarUrlCurrent}
+        onLogout={handleLogout}
+        classes={classes}
+        classesLoading={classesLoading}
+        classesError={classesError}
+        selectedClassId={selectedClassId}
+        selectedSection={selectedSection}
+        onSelectClass={handleSelectClassFromSidebar}
+        activeView="dashboard"
       >
-        <AppBar position="static" color="primary" elevation={3}>
-          <Toolbar sx={{ gap: 1 }}>
-            <IconButton
-              edge="start"
-              color="inherit"
-              onClick={handleBack}
-              sx={{ mr: 0.5 }}
-            >
-              <ArrowBackIcon />
-            </IconButton>
-
-            <Stack
-              direction="row"
-              spacing={1.25}
-              alignItems="center"
-              sx={{ flexGrow: 1, minWidth: 0 }}
-            >
-              <Avatar
-                sx={{
-                  width: 34,
-                  height: 34,
-                  bgcolor: "common.white",
-                  color: "primary.main",
-                }}
-              >
-                <SchoolIcon fontSize="small" />
-              </Avatar>
-              <Box sx={{ minWidth: 0 }}>
-                <Typography
-                  variant={isSmDown ? "subtitle1" : "h6"}
-                  sx={{ lineHeight: 1.2 }}
-                  noWrap
-                >
-                  SkoolHarbor
-                </Typography>
-                <Typography variant="caption" sx={{ opacity: 0.85 }} noWrap>
-                  School: {school} • Student Profile
-                </Typography>
-              </Box>
-            </Stack>
-
-            <Stack direction="row" spacing={1.25} alignItems="center">
-              <Avatar
-                src={avatarUrlCurrent || undefined}
-                sx={{
-                  width: 38,
-                  height: 38,
-                  border: "2px solid rgba(255,255,255,0.85)",
-                  boxShadow: 2,
-                }}
-              >
-                {!avatarUrlCurrent && fullNameCurrent
-                  ? fullNameCurrent.charAt(0)
-                  : null}
-              </Avatar>
-
-              <Button
-                color="inherit"
-                startIcon={!isSmDown ? <LogoutIcon /> : null}
-                onClick={handleLogout}
-                sx={{
-                  ml: 0.25,
-                  textTransform: "none",
-                  borderRadius: 999,
-                  px: isSmDown ? 1 : 2,
-                  minWidth: isSmDown ? 0 : undefined,
-                }}
-              >
-                {isSmDown ? <LogoutIcon fontSize="small" /> : "Logout"}
-              </Button>
-            </Stack>
-          </Toolbar>
-        </AppBar>
-
-        <Box sx={{ flexGrow: 1, p: { xs: 2, md: 4 } }}>
+        <Box sx={{ px: { xs: 2, md: 3 }, py: { xs: 3, md: 4 } }}>
           <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>
             {error || "Unable to load student profile"}
           </Alert>
         </Box>
-      </Box>
+      </TeacherScaffold>
     );
   }
 
@@ -1099,14 +1108,12 @@ export default function TeacherStudentProfile() {
   const {
     student,
     guardians: rawGuardians = [],
-    enrollments: rawEnrollments = [],
-    attendance: rawAttendance = [],
+attendance: rawAttendance = [],
    // grades: rawGrades = [],
   } = profile;
 
   const guardians = Array.isArray(rawGuardians) ? rawGuardians : [];
-  const enrollments = Array.isArray(rawEnrollments) ? rawEnrollments : [];
-  const attendance = Array.isArray(rawAttendance) ? rawAttendance : [];
+const attendance = Array.isArray(rawAttendance) ? rawAttendance : [];
   //const grades = Array.isArray(rawGrades) ? rawGrades : [];
 
   const studentName = student?.full_name || "Student";
@@ -1118,106 +1125,6 @@ export default function TeacherStudentProfile() {
 
   const { attendanceSummary, totalAttendance } =
     buildAttendanceSummary(attendance);
-
-  // mobile table helper renderers (no logic changes: only presentation)
-  const MobileKeyValue = ({ label, value }) => (
-    <Stack direction="row" spacing={1} sx={{ py: 0.5 }}>
-      <Typography variant="caption" sx={{ opacity: 0.75, minWidth: 110 }}>
-        {label}
-      </Typography>
-      <Typography variant="body2" sx={{ fontWeight: 600, flex: 1 }}>
-        {value}
-      </Typography>
-    </Stack>
-  );
-
-  const renderEnrollments = () => {
-    if (enrollments.length === 0) {
-      return (
-        <Typography variant="body2" sx={{ opacity: 0.7 }}>
-          Student is not enrolled in any sections you can view.
-        </Typography>
-      );
-    }
-
-    if (!isSmDown) {
-      return (
-        <TableContainer sx={{ overflowX: "auto" }}>
-          <Table size="small" sx={{ minWidth: 720 }}>
-            <TableHead>
-              <TableRow>
-                <TableCell>Section</TableCell>
-                <TableCell>Class</TableCell>
-                <TableCell>Year</TableCell>
-                <TableCell>Subject</TableCell>
-                <TableCell>Teacher</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {enrollments.map((e, idx) => (
-                <TableRow key={e.enrollment_id || `${e.section_id}-${idx}`}>
-                  <TableCell>{e.section_code || "-"}</TableCell>
-                  <TableCell>{e.class_name || "-"}</TableCell>
-                  <TableCell>{e.year_level || e.class_year_level || "-"}</TableCell>
-                  <TableCell>{e.subject_name || "Homeroom"}</TableCell>
-                  <TableCell>
-                    {e.teacher_name
-                      ? `${e.teacher_name}${
-                          e.teacher_email ? ` (${e.teacher_email})` : ""
-                        }`
-                      : "-"}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </TableContainer>
-      );
-    }
-
-    // mobile: cards
-    return (
-      <Stack spacing={1.25}>
-        {enrollments.map((e, idx) => (
-          <Card
-            key={e.enrollment_id || `${e.section_id}-${idx}`}
-            variant="outlined"
-            sx={{ borderRadius: 2 }}
-          >
-            <CardContent sx={{ p: 1.5 }}>
-              <Stack spacing={0.5}>
-                <Typography variant="body2" sx={{ fontWeight: 800 }} noWrap>
-                  {e.subject_name || "Homeroom"}
-                </Typography>
-                <Typography variant="caption" sx={{ opacity: 0.75 }} noWrap>
-                  {e.section_code || "-"}
-                  {e.class_name ? ` • ${e.class_name}` : ""}
-                </Typography>
-
-                <Divider sx={{ my: 1 }} />
-
-                <MobileKeyValue
-                  label="Year"
-                  value={e.year_level || e.class_year_level || "-"}
-                />
-                <MobileKeyValue
-                  label="Teacher"
-                  value={
-                    e.teacher_name
-                      ? `${e.teacher_name}${
-                          e.teacher_email ? ` (${e.teacher_email})` : ""
-                        }`
-                      : "-"
-                  }
-                />
-              </Stack>
-            </CardContent>
-          </Card>
-        ))}
-      </Stack>
-    );
-  };
-
  /**
   const renderGrades = () => {
     if (grades.length === 0) {
@@ -1611,106 +1518,20 @@ export default function TeacherStudentProfile() {
   };
 
   return (
-    <Box
-      sx={{
-        minHeight: "100vh",
-        display: "flex",
-        flexDirection: "column",
-        backgroundColor: (theme) => theme.palette.grey[50],
-      }}
+    <TeacherScaffold
+      authHeaders={authHeaders}
+      fullNameCurrent={fullNameCurrent}
+      school={school}
+      avatarUrlCurrent={avatarUrlCurrent}
+      onLogout={handleLogout}
+        classes={classes}
+        classesLoading={classesLoading}
+        classesError={classesError}
+        selectedClassId={selectedClassId}
+        selectedSection={selectedSection}
+        onSelectClass={handleSelectClassFromSidebar}
+      activeView="dashboard"
     >
-      <AppBar position="static" color="primary" elevation={3}>
-        <Toolbar
-          sx={{
-            gap: 1,
-            alignItems: "center",
-          }}
-        >
-          <IconButton edge="start" color="inherit" onClick={handleBack} sx={{ mr: 0.5 }}>
-            <ArrowBackIcon />
-          </IconButton>
-
-          <Stack
-            direction="row"
-            spacing={1.25}
-            alignItems="center"
-            sx={{ flexGrow: 1, minWidth: 0 }}
-          >
-            <Avatar
-              sx={{
-                width: 34,
-                height: 34,
-                bgcolor: "common.white",
-                color: "primary.main",
-              }}
-            >
-              <SchoolIcon fontSize="small" />
-            </Avatar>
-            <Box sx={{ minWidth: 0 }}>
-              <Typography
-                variant={isSmDown ? "subtitle1" : "h6"}
-                sx={{ lineHeight: 1.2 }}
-                noWrap
-              >
-                SkoolHarbor
-              </Typography>
-              <Typography variant="caption" sx={{ opacity: 0.85 }} noWrap>
-                School: {school} • Student Profile
-              </Typography>
-            </Box>
-          </Stack>
-
-          <Stack direction="row" spacing={1.25} alignItems="center" sx={{ minWidth: 0 }}>
-            <Box sx={{ textAlign: "right", display: { xs: "none", sm: "block" } }}>
-              <Typography variant="body2">{fullNameCurrent}</Typography>
-              <Typography variant="caption" sx={{ opacity: 0.8 }}>
-                Teacher
-              </Typography>
-            </Box>
-
-            <Chip
-              size="small"
-              icon={<WorkspacePremiumIcon fontSize="small" />}
-              label="Teacher"
-              sx={{
-                bgcolor: "primary.light",
-                color: "primary.contrastText",
-                display: { xs: "none", md: "inline-flex" },
-              }}
-            />
-
-            <Avatar
-              src={avatarUrlCurrent || undefined}
-              sx={{
-                width: 38,
-                height: 38,
-                ml: 0.5,
-                border: "2px solid rgba(255,255,255,0.85)",
-                boxShadow: 2,
-              }}
-            >
-              {!avatarUrlCurrent && fullNameCurrent ? fullNameCurrent.charAt(0) : null}
-            </Avatar>
-
-            <Button
-              color="inherit"
-              startIcon={!isSmDown ? <LogoutIcon /> : null}
-              onClick={handleLogout}
-              sx={{
-                ml: 0.25,
-                textTransform: "none",
-                borderRadius: 999,
-                border: { xs: "none", sm: "1px solid rgba(255,255,255,0.6)" },
-                px: isSmDown ? 1 : 2,
-                minWidth: isSmDown ? 0 : undefined,
-                fontSize: 13,
-              }}
-            >
-              {isSmDown ? <LogoutIcon fontSize="small" /> : "Logout"}
-            </Button>
-          </Stack>
-        </Toolbar>
-      </AppBar>
 
       <Box sx={{ flexGrow: 1, p: { xs: 2, md: 4 } }}>
         {/* HEADER CARD */}
@@ -1745,7 +1566,12 @@ export default function TeacherStudentProfile() {
                   fontWeight="bold"
                   sx={{ lineHeight: 1.15 }}
                 >
-                  {studentName}
+                  <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
+                    <WorkspacePremiumIcon fontSize="small" />
+                    <Box component="span" sx={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", display: "block" }}>
+                      {studentName}
+                    </Box>
+                  </Stack>
                 </Typography>
                 <Typography variant="body2" sx={{ opacity: 0.8 }} noWrap={!isSmDown}>
                   {studentEmail}
@@ -1770,6 +1596,23 @@ export default function TeacherStudentProfile() {
                   />
                 </Stack>
               </Box>
+            </Stack>
+
+            <Stack
+              direction={{ xs: "column", sm: "row" }}
+              spacing={1}
+              alignItems={{ xs: "stretch", sm: "center" }}
+              justifyContent="flex-end"
+              sx={{ mt: { xs: 1, md: 0 } }}
+            >
+              <Button
+                variant="outlined"
+                size="small"
+                onClick={handleBack}
+                sx={{ alignSelf: { xs: "flex-start", sm: "auto" } }}
+              >
+                Back
+              </Button>
             </Stack>
           </Stack>
         </Paper>
@@ -1822,17 +1665,6 @@ export default function TeacherStudentProfile() {
               </Stack>
             )}
           </Paper>
-
-          {/* SECTIONS / CLASSES */}
-          <Paper elevation={2} sx={{ p: { xs: 2, md: 2.5 }, borderRadius: 3 }}>
-            <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
-              <ClassIcon fontSize="small" />
-              <Typography variant="h6">Sections &amp; Classes</Typography>
-            </Stack>
-            <Divider sx={{ mb: 2 }} />
-            {renderEnrollments()}
-          </Paper>
-
           {/* TIMETABLE */}
           <Paper elevation={2} sx={{ p: 0, borderRadius: 3, overflow: "hidden" }}>
             <Accordion
@@ -2389,6 +2221,8 @@ export default function TeacherStudentProfile() {
           © 2025 South Pacific Software Solutions Nigeria Limited. All rights reserved.
         </Typography>
       </Box>
-    </Box>
+    
+    </TeacherScaffold>
   );
 }
+

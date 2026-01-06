@@ -46,33 +46,17 @@ function isUuidLike(v) {
 }
 
 function pickSectionIdFromClass(c) {
-  const candidates = [
-    c?.section_id,
-    c?.section?.section_id,
-    c?.sectionId,
-    c?.section?.id,
-    c?.id,
-  ].filter(Boolean);
-
+  const candidates = [c?.section_id, c?.section?.section_id, c?.sectionId, c?.section?.id, c?.id].filter(Boolean);
   const uuid = candidates.find((x) => isUuidLike(x));
   return uuid || candidates[0] || "";
 }
 
 function pickClassLabel(c) {
-  return (
-    c?.name ||
-    c?.class_name ||
-    c?.subject_name ||
-    c?.code ||
-    c?.section_code ||
-    c?.section?.code ||
-    "Class"
-  );
+  return c?.name || c?.class_name || c?.subject_name || c?.code || c?.section_code || c?.section?.code || "Class";
 }
 
 /**
- * ✅ NEW: pick teacher name from whatever shape the backend sends
- * We keep this defensive so nothing breaks if a field is missing.
+ * ✅ pick teacher name from whatever shape the backend sends
  */
 function pickTeacherNameFromClass(c) {
   const raw =
@@ -100,10 +84,7 @@ function pickTeacherNameFromClass(c) {
     "";
 
   const s = String(raw || "").trim();
-
-  // Avoid showing "null", "undefined", etc.
   if (!s || s.toLowerCase() === "null" || s.toLowerCase() === "undefined") return "";
-
   return s;
 }
 
@@ -141,8 +122,6 @@ function toApiUrl(pathOrUrl) {
 
 /**
  * Try to find an OIDC token even if parent didn't pass authHeaders.
- * - First: react-oidc-context user object
- * - Fallback: localStorage / sessionStorage keys that start with "oidc.user:"
  */
 function readOidcTokenFromStorage() {
   const storages = [window?.localStorage, window?.sessionStorage].filter(Boolean);
@@ -168,13 +147,12 @@ function readOidcTokenFromStorage() {
         if (accessToken) return accessToken;
       }
     } catch {
-      // ignore per-store parse/key errors
+      // ignore
     }
   }
   return "";
 }
 
-// Prefer id_token, fall back to access_token.
 function getBearerToken(auth) {
   const u = auth?.user || null;
 
@@ -197,6 +175,48 @@ function normalizeAuthHeaders(h) {
   if (!h || typeof h !== "object") return null;
   if (h.Authorization || h.authorization) return h;
   return h;
+}
+
+/**
+ * ✅ Unread should reflect INCOMING messages only
+ */
+const SELF_ROLE = "GUARDIAN";
+
+function normalizeRole(v) {
+  const s = String(v || "").trim();
+  return s ? s.toUpperCase() : "";
+}
+
+function pickLastSenderRoleFromThread(t) {
+  const raw =
+    t?.last_message_sender_role ||
+    t?.lastMessageSenderRole ||
+    t?.last_sender_role ||
+    t?.lastSenderRole ||
+    t?.last_message_from_role ||
+    t?.lastMessageFromRole ||
+    t?.last_message_role ||
+    t?.lastMessageRole ||
+    t?.last_sender?.role ||
+    t?.lastSender?.role ||
+    t?.last_message?.sender_role ||
+    t?.lastMessage?.sender_role ||
+    "";
+  return normalizeRole(raw);
+}
+
+function computeIncomingUnreadForThread(t) {
+  const rawUnread = Number(t?.unread_count || t?.unreadCount || 0);
+  if (!Number.isFinite(rawUnread) || rawUnread <= 0) return 0;
+
+  const lastRole = pickLastSenderRoleFromThread(t);
+  if (lastRole && lastRole === SELF_ROLE) return 0;
+  return rawUnread;
+}
+
+function computeIncomingUnreadTotal(list) {
+  const arr = Array.isArray(list) ? list : [];
+  return arr.reduce((acc, t) => acc + computeIncomingUnreadForThread(t), 0);
 }
 
 function SimpleSiteFooter() {
@@ -228,14 +248,10 @@ function SimpleSiteFooter() {
   );
 }
 
-/**
- * GuardianMessagesView
- */
 export default function GuardianMessagesView({
   authHeaders,
   classes,
   onUnreadCountChange,
-
   withChrome = true,
   topBarProps = {},
   backPath = "/guardian/dashboard",
@@ -245,16 +261,12 @@ export default function GuardianMessagesView({
   const navigate = useNavigate();
   const location = useLocation();
 
-  // In this app, messages are typically a *view nested inside* /guardian/dashboard.
-  // Navigating to /guardian/messages can hit a non-existent/guarded route and look like a logout.
   const dashboardMessagesPath = useMemo(() => {
     const base = String(backPath || "/guardian/dashboard");
     const joiner = base.includes("?") ? "&" : "?";
     return `${base}${joiner}view=messages`;
   }, [backPath]);
 
-  // Ensure avatar behaves like other pages: if parent didn't pass avatar props,
-  // fall back to values from the OIDC user profile.
   const topBarFileInputRef = useRef(null);
 
   const derivedTopBarFullName = useMemo(() => {
@@ -295,11 +307,11 @@ export default function GuardianMessagesView({
   }, [topBarProps, derivedTopBarFullName, derivedTopBarAvatarUrl, defaultAvatarClick]);
 
   const handleBack = useCallback(() => {
-    const target = backPath || "/guardian/dashboard";
-    navigate(target, { replace: true });
+    navigate(backPath || "/guardian/dashboard", { replace: true });
   }, [navigate, backPath]);
 
-  const token = getBearerToken(auth);
+  // ✅ FIX ESLINT + stabilize token derivation
+  const token = useMemo(() => getBearerToken(auth), [auth]);
 
   const effectiveAuthHeaders = useMemo(() => {
     const base = normalizeAuthHeaders(authHeaders) || {};
@@ -308,7 +320,6 @@ export default function GuardianMessagesView({
     return { ...base, Authorization: `Bearer ${token}` };
   }, [authHeaders, token]);
 
-  // ✅ DEFINE THIS (fixes your no-undef + makes debug UI consistent)
   const authHeaderValue = useMemo(() => {
     const h = effectiveAuthHeaders || {};
     return h.Authorization || h.authorization || "";
@@ -316,13 +327,17 @@ export default function GuardianMessagesView({
 
   const [unreadCount, setUnreadCount] = useState(0);
 
-  // Track newest message timestamp for the currently open thread so we can auto-refresh when new messages arrive.
   const activeThreadLastAtRef = useRef(0);
   const [threads, setThreads] = useState([]);
   const [threadsLoading, setThreadsLoading] = useState(false);
   const [threadsError, setThreadsError] = useState("");
 
   const [activeThreadId, setActiveThreadId] = useState(null);
+
+  const activeThreadIdRef = useRef(null);
+  useEffect(() => {
+    activeThreadIdRef.current = activeThreadId;
+  }, [activeThreadId]);
 
   const [messages, setMessages] = useState([]);
   const [messagesLoading, setMessagesLoading] = useState(false);
@@ -331,28 +346,20 @@ export default function GuardianMessagesView({
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
 
-  // Compose dialog: student -> teacher (per class)
   const [composeOpen, setComposeOpen] = useState(false);
   const [composeSectionId, setComposeSectionId] = useState("");
   const [composeBody, setComposeBody] = useState("");
   const [startingThread, setStartingThread] = useState(false);
 
-  // Delete thread dialog (archive)
   const [deleteThreadOpen, setDeleteThreadOpen] = useState(false);
-  const [deleteThreadTarget, setDeleteThreadTarget] = useState(null); // { threadId, title }
+  const [deleteThreadTarget, setDeleteThreadTarget] = useState(null);
   const [deletingThreadId, setDeletingThreadId] = useState(null);
 
-  // De-dupe protection for sending
   const lastSendRef = useRef({ key: "", at: 0 });
 
-  // Auto-scroll to latest message
   const messagesBoxRef = useRef(null);
   const messagesEndRef = useRef(null);
 
-  /**
-   * ✅ UPDATED: include teacher name in option label (but keep value as section_id)
-   * Example: "G7 Mathematics - Ms Adetayo James"
-   */
   const selectedSectionOptions = useMemo(() => {
     const list = Array.isArray(classes) ? classes : [];
     return list
@@ -360,7 +367,6 @@ export default function GuardianMessagesView({
         const section_id = pickSectionIdFromClass(c);
         const baseLabel = pickClassLabel(c);
         const teacherName = pickTeacherNameFromClass(c);
-
         const code =
           c?.code ||
           c?.section_code ||
@@ -368,9 +374,7 @@ export default function GuardianMessagesView({
           c?.sectionCode ||
           c?.section?.section_code ||
           "";
-
         const label = teacherName ? `${baseLabel} - ${teacherName}` : baseLabel;
-
         return { section_id, label, code, baseLabel, teacherName };
       })
       .filter((x) => x.section_id);
@@ -389,94 +393,11 @@ export default function GuardianMessagesView({
     [selectedSectionOptions]
   );
 
-  // Deep-link support:
-  // /guardian/messages?section_id=<uuid>
-  // Ensures the DM thread exists and opens it immediately (NO compose dialog).
-  const deepLinkHandledRef = useRef(false);
-
+  // ✅ Use refs so parent rerenders don't create loops
+  const onUnreadCountChangeRef = useRef(onUnreadCountChange);
   useEffect(() => {
-    if (deepLinkHandledRef.current) return;
-
-    const search = String(location?.search || "");
-    if (!search) return;
-
-    // Wait until we have a token/headers.
-    if (!authHeaderValue) return;
-
-    const params = new URLSearchParams(search.startsWith("?") ? search : `?${search}`);
-    const passedSectionId =
-      params.get("section_id") || params.get("sectionId") || params.get("section") || "";
-
-    const chosen = String(passedSectionId || "").trim();
-    if (!chosen) return;
-
-    (async () => {
-      try {
-        const url = toApiUrl(`${API_BASE}/threads/ensure`);
-        const res = await fetch(url, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(effectiveAuthHeaders || {}),
-          },
-          body: JSON.stringify({ section_id: chosen }),
-          cache: "no-store",
-        });
-
-        const txt = await res.text();
-        let data = null;
-        try {
-          data = txt ? JSON.parse(txt) : null;
-        } catch {
-          data = { raw: txt };
-        }
-
-        if (!res.ok) {
-          const msg = data?.error || data?.message || `Request failed (${res.status})`;
-          throw new Error(msg);
-        }
-
-        const threadId = data?.thread_id || data?.threadId || data?.id || null;
-        if (threadId) {
-          setComposeOpen(false);
-          setActiveThreadId(threadId);
-          deepLinkHandledRef.current = true;
-          // Clean the URL so refresh doesn't repeat the ensure call.
-          // IMPORTANT: stay on the current route (dashboard nested view) instead of forcing /guardian/messages.
-          try {
-            const next = new URLSearchParams(params);
-            next.delete("section_id");
-            next.delete("sectionId");
-            next.delete("section");
-            // If we're nested in the dashboard, keep the view stable.
-            if (!withChrome) next.set("view", "messages");
-            const pathname =
-              location?.pathname || (withChrome ? "/guardian/messages" : "/guardian/dashboard");
-            const searchStr = next.toString();
-            navigate(`${pathname}${searchStr ? `?${searchStr}` : ""}`, { replace: true });
-          } catch {
-            // As a safe fallback, send them to the nested dashboard view.
-            navigate(dashboardMessagesPath, { replace: true });
-          }
-        }
-      } catch (e) {
-        setThreadsError(e?.message || "Failed to open conversation");
-        deepLinkHandledRef.current = true;
-      }
-    })();
-  }, [
-    location?.search,
-    authHeaderValue,
-    effectiveAuthHeaders,
-    navigate,
-    withChrome,
-    location?.pathname,
-    dashboardMessagesPath,
-  ]);
-
-  const activeThread = useMemo(() => {
-    return threads.find((t) => (t.thread_id || t.threadId || t.id) === activeThreadId) || null;
-  }, [threads, activeThreadId]);
+    onUnreadCountChangeRef.current = onUnreadCountChange;
+  }, [onUnreadCountChange]);
 
   const fetchJson = useCallback(
     async (url, options = {}) => {
@@ -488,7 +409,6 @@ export default function GuardianMessagesView({
         ...(effectiveAuthHeaders || {}),
       };
 
-      // Only set JSON content-type when we actually have a body to send
       const hasBody = typeof options.body !== "undefined" && options.body !== null;
       if (hasBody && !reqHeaders["Content-Type"] && !reqHeaders["content-type"]) {
         reqHeaders["Content-Type"] = "application/json";
@@ -526,25 +446,20 @@ export default function GuardianMessagesView({
     [effectiveAuthHeaders]
   );
 
-  const refreshUnread = useCallback(async () => {
-    try {
-      const data = await fetchJson(`${API_BASE}/unread-count`);
-      const c = Number(data?.count || 0);
-      setUnreadCount(c);
-      if (onUnreadCountChange) onUnreadCountChange(c);
-    } catch {
-      // ignore
-    }
-  }, [fetchJson, onUnreadCountChange]);
+  const fetchJsonRef = useRef(fetchJson);
+  useEffect(() => {
+    fetchJsonRef.current = fetchJson;
+  }, [fetchJson]);
 
   const loadThreads = useCallback(async () => {
     setThreadsLoading(true);
     setThreadsError("");
     try {
-      const data = await fetchJson(`${API_BASE}/threads`);
+      const data = await fetchJsonRef.current(`${API_BASE}/threads`);
       const list = Array.isArray(data?.threads) ? data.threads : [];
       setThreads(list);
 
+      const currentActiveId = activeThreadIdRef.current;
       const exists = (id) => list.some((t) => pickThreadId(t) === id);
 
       const mostRecentId =
@@ -554,8 +469,8 @@ export default function GuardianMessagesView({
           .map((t) => pickThreadId(t))
           .find(Boolean) || null;
 
-      if (activeThreadId) {
-        if (!exists(activeThreadId)) {
+      if (currentActiveId) {
+        if (!exists(currentActiveId)) {
           setActiveThreadId(mostRecentId);
           setMessages([]);
         }
@@ -563,20 +478,26 @@ export default function GuardianMessagesView({
         if (mostRecentId) setActiveThreadId(mostRecentId);
       }
 
-      if (typeof data?.unreadCount === "number") {
-        const c = Number(data.unreadCount || 0);
-        setUnreadCount(c);
-        if (onUnreadCountChange) onUnreadCountChange(c);
-      }
+      const incomingUnreadTotal = computeIncomingUnreadTotal(list);
+      setUnreadCount(incomingUnreadTotal);
+
+      const cb = onUnreadCountChangeRef.current;
+      if (cb) cb(incomingUnreadTotal);
     } catch (e) {
       setThreadsError(e?.message || "Failed to load threads");
       setThreads([]);
       setUnreadCount(0);
-      if (onUnreadCountChange) onUnreadCountChange(0);
+      const cb = onUnreadCountChangeRef.current;
+      if (cb) cb(0);
     } finally {
       setThreadsLoading(false);
     }
-  }, [fetchJson, onUnreadCountChange, activeThreadId]);
+  }, []);
+
+  const loadThreadsRef = useRef(loadThreads);
+  useEffect(() => {
+    loadThreadsRef.current = loadThreads;
+  }, [loadThreads]);
 
   const scrollToBottom = useCallback((behavior = "auto") => {
     const el = messagesEndRef.current;
@@ -585,48 +506,143 @@ export default function GuardianMessagesView({
       return;
     }
     const box = messagesBoxRef.current;
-    if (box) {
-      box.scrollTop = box.scrollHeight;
-    }
+    if (box) box.scrollTop = box.scrollHeight;
   }, []);
 
-  const loadMessages = useCallback(
-    async (threadId) => {
-      if (!threadId) return;
-      setMessagesLoading(true);
-      setMessagesError("");
-      try {
-        const data = await fetchJson(`${API_BASE}/threads/${encodeURIComponent(threadId)}`);
-        setMessages(Array.isArray(data?.messages) ? data.messages : []);
+  // ✅ De-dupe /read calls (prevents spam if parent rerenders)
+  const lastReadRef = useRef({ threadId: null, at: 0 });
 
+  const loadMessages = useCallback(async (threadId) => {
+    if (!threadId) return;
+
+    setMessagesLoading(true);
+    setMessagesError("");
+
+    try {
+      const data = await fetchJsonRef.current(`${API_BASE}/threads/${encodeURIComponent(threadId)}`);
+      const list = Array.isArray(data?.messages) ? data.messages : [];
+      setMessages(list);
+
+      try {
+        const newest = list.reduce((acc, m) => {
+          const raw = m?.created_at || m?.createdAt || m?.sent_at || m?.sentAt || null;
+          const ms = raw ? new Date(raw).getTime() : 0;
+          return ms > acc ? ms : acc;
+        }, 0);
+        if (Number.isFinite(newest) && newest > 0) activeThreadLastAtRef.current = newest;
+      } catch {
+        // ignore
+      }
+
+      requestAnimationFrame(() => scrollToBottom("auto"));
+      setTimeout(() => scrollToBottom("auto"), 0);
+
+      // Mark read (deduped)
+      const now = Date.now();
+      const last = lastReadRef.current;
+      const tooSoonSameThread = last.threadId === threadId && now - last.at < 8000; // 8s window
+
+      if (!tooSoonSameThread) {
+        lastReadRef.current = { threadId, at: now };
+        fetchJsonRef
+          .current(`${API_BASE}/threads/${encodeURIComponent(threadId)}/read`, {
+            method: "POST",
+            body: JSON.stringify({}),
+          })
+          .then(() => loadThreadsRef.current())
+          .catch(() => {});
+      }
+    } catch (e) {
+      setMessagesError(e?.message || "Failed to load messages");
+      setMessages([]);
+    } finally {
+      setMessagesLoading(false);
+    }
+  }, [scrollToBottom]);
+
+  const loadMessagesRef = useRef(loadMessages);
+  useEffect(() => {
+    loadMessagesRef.current = loadMessages;
+  }, [loadMessages]);
+
+  // Deep-link support: /guardian/messages?section_id=<uuid>
+  const deepLinkHandledRef = useRef(false);
+
+  useEffect(() => {
+    if (deepLinkHandledRef.current) return;
+
+    const search = String(location?.search || "");
+    if (!search) return;
+    if (!authHeaderValue) return;
+
+    const params = new URLSearchParams(search.startsWith("?") ? search : `?${search}`);
+    const passedSectionId = params.get("section_id") || params.get("sectionId") || params.get("section") || "";
+    const chosen = String(passedSectionId || "").trim();
+    if (!chosen) return;
+
+    (async () => {
+      try {
+        const url = toApiUrl(`${API_BASE}/threads/ensure`);
+        const res = await fetch(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(effectiveAuthHeaders || {}),
+          },
+          body: JSON.stringify({ section_id: chosen }),
+          cache: "no-store",
+        });
+
+        const txt = await res.text();
+        let data = null;
         try {
-          const list = Array.isArray(data?.messages) ? data.messages : [];
-          const newest = list.reduce((acc, m) => {
-            const raw = m?.created_at || m?.createdAt || m?.sent_at || m?.sentAt || null;
-            const ms = raw ? new Date(raw).getTime() : 0;
-            return ms > acc ? ms : acc;
-          }, 0);
-          if (Number.isFinite(newest) && newest > 0) activeThreadLastAtRef.current = newest;
+          data = txt ? JSON.parse(txt) : null;
         } catch {
-          // ignore
+          data = { raw: txt };
         }
 
-        requestAnimationFrame(() => scrollToBottom("auto"));
-        setTimeout(() => scrollToBottom("auto"), 0);
+        if (!res.ok) {
+          const msg = data?.error || data?.message || `Request failed (${res.status})`;
+          throw new Error(msg);
+        }
 
-        fetchJson(`${API_BASE}/threads/${encodeURIComponent(threadId)}/read`, {
-          method: "POST",
-          body: JSON.stringify({}),
-        }).catch(() => {});
+        const threadId = data?.thread_id || data?.threadId || data?.id || null;
+        if (threadId) {
+          setComposeOpen(false);
+          setActiveThreadId(threadId);
+          deepLinkHandledRef.current = true;
+
+          try {
+            const next = new URLSearchParams(params);
+            next.delete("section_id");
+            next.delete("sectionId");
+            next.delete("section");
+            if (!withChrome) next.set("view", "messages");
+            const pathname = location?.pathname || (withChrome ? "/guardian/messages" : "/guardian/dashboard");
+            const searchStr = next.toString();
+            navigate(`${pathname}${searchStr ? `?${searchStr}` : ""}`, { replace: true });
+          } catch {
+            navigate(dashboardMessagesPath, { replace: true });
+          }
+        }
       } catch (e) {
-        setMessagesError(e?.message || "Failed to load messages");
-        setMessages([]);
-      } finally {
-        setMessagesLoading(false);
+        setThreadsError(e?.message || "Failed to open conversation");
+        deepLinkHandledRef.current = true;
       }
-    },
-    [fetchJson, scrollToBottom]
-  );
+    })();
+  }, [
+    location?.search,
+    authHeaderValue,
+    effectiveAuthHeaders,
+    navigate,
+    withChrome,
+    location?.pathname,
+    dashboardMessagesPath,
+  ]);
+
+  const activeThread = useMemo(() => {
+    return threads.find((t) => (t.thread_id || t.threadId || t.id) === activeThreadId) || null;
+  }, [threads, activeThreadId]);
 
   // Initial load
   const initialLoadedRef = useRef(false);
@@ -634,73 +650,83 @@ export default function GuardianMessagesView({
     if (!authHeaderValue) return;
     if (initialLoadedRef.current) return;
     initialLoadedRef.current = true;
-    loadThreads(); // unread derived from /threads response
-  }, [authHeaderValue, loadThreads]);
+    loadThreadsRef.current();
+  }, [authHeaderValue]);
 
+  // Load messages when thread changes
   useEffect(() => {
-    if (activeThreadId) loadMessages(activeThreadId);
-  }, [activeThreadId, loadMessages]);
+    if (activeThreadId) loadMessagesRef.current(activeThreadId);
+  }, [activeThreadId]);
 
-  // Polling
+  /**
+   * ✅ Polling: one loop, no pile-up (90s)
+   */
+  const pollTimerRef = useRef(null);
+
   useEffect(() => {
     if (!authHeaderValue) return undefined;
 
     const POLL_MS = 90_000;
     let cancelled = false;
-    let timeoutId = null;
     let inFlight = false;
+
+    const clearTimer = () => {
+      if (pollTimerRef.current) {
+        window.clearTimeout(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
+    };
+
+    const scheduleNext = (fn) => {
+      clearTimer();
+      if (cancelled) return;
+      pollTimerRef.current = window.setTimeout(fn, POLL_MS);
+    };
 
     const tick = async () => {
       if (cancelled) return;
-      if (inFlight) return;
-      inFlight = true;
+      if (inFlight) return scheduleNext(tick);
 
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return scheduleNext(tick);
+      }
+
+      inFlight = true;
       try {
-        const data = await fetchJson(`${API_BASE}/threads`);
+        const data = await fetchJsonRef.current(`${API_BASE}/threads`);
         if (cancelled) return;
 
         const list = Array.isArray(data?.threads) ? data.threads : [];
         setThreads(list);
 
-        let nextUnread = null;
-        if (typeof data?.unreadCount === "number") {
-          nextUnread = Number(data.unreadCount || 0);
-        } else {
-          const sum = list.reduce((acc, t) => {
-            const u = Number(t?.unread_count || t?.unreadCount || 0);
-            return acc + (Number.isFinite(u) ? u : 0);
-          }, 0);
-          if (Number.isFinite(sum)) nextUnread = sum;
-        }
+        const incomingUnreadTotal = computeIncomingUnreadTotal(list);
+        setUnreadCount(incomingUnreadTotal);
 
-        if (nextUnread !== null) {
-          setUnreadCount(nextUnread);
-          if (onUnreadCountChange) onUnreadCountChange(nextUnread);
-        } else {
-          await refreshUnread();
-        }
+        const cb = onUnreadCountChangeRef.current;
+        if (cb) cb(incomingUnreadTotal);
 
-        if (activeThreadId) {
-          const t = list.find((x) => (x.thread_id || x.threadId || x.id) === activeThreadId);
+        const currentId = activeThreadIdRef.current;
+        if (currentId) {
+          const t = list.find((x) => (x.thread_id || x.threadId || x.id) === currentId);
           if (t && threadSortKey(t) > (activeThreadLastAtRef.current || 0)) {
-            await loadMessages(activeThreadId);
+            await loadMessagesRef.current(currentId);
           }
         }
       } catch {
         // ignore polling errors
       } finally {
         inFlight = false;
-        if (!cancelled) timeoutId = window.setTimeout(tick, POLL_MS);
+        scheduleNext(tick);
       }
     };
 
-    timeoutId = window.setTimeout(tick, POLL_MS);
+    scheduleNext(tick);
 
     return () => {
       cancelled = true;
-      if (timeoutId) window.clearTimeout(timeoutId);
+      clearTimer();
     };
-  }, [authHeaderValue, fetchJson, refreshUnread, activeThreadId, loadMessages, onUnreadCountChange]);
+  }, [authHeaderValue]);
 
   useEffect(() => {
     if (!activeThreadId) return;
@@ -714,24 +740,30 @@ export default function GuardianMessagesView({
     setThreadsError("");
     const sectionId = String(composeSectionId || "").trim();
     const body = String(composeBody || "").trim();
-    if (!sectionId) {
-      setThreadsError("Pick a class to message.");
-      return;
-    }
-    if (!body) {
-      setThreadsError("Write a message first.");
-      return;
-    }
+    if (!sectionId) return setThreadsError("Pick a class to message.");
+    if (!body) return setThreadsError("Write a message first.");
 
     setStartingThread(true);
     try {
-      await fetchJson(`${API_BASE}/threads`, {
+      const created = await fetchJsonRef.current(`${API_BASE}/threads`, {
         method: "POST",
         body: JSON.stringify({ section_id: sectionId, body }),
       });
+
+      // mark read (best effort)
+      try {
+        const tid = created?.thread_id || created?.threadId || created?.id || null;
+        if (tid) {
+          await fetchJsonRef.current(`${API_BASE}/threads/${encodeURIComponent(tid)}/read`, {
+            method: "POST",
+            body: JSON.stringify({}),
+          });
+          lastReadRef.current = { threadId: tid, at: Date.now() };
+        }
+      } catch {}
+
       setComposeOpen(false);
-      await loadThreads();
-      await refreshUnread();
+      await loadThreadsRef.current();
     } catch (e) {
       setThreadsError(e?.message || "Failed to send message");
     } finally {
@@ -741,29 +773,38 @@ export default function GuardianMessagesView({
 
   const handleSend = async () => {
     if (!activeThreadId) return;
+
     const body = String(draft || "").trim();
     if (!body) return;
     if (sending) return;
 
     const now = Date.now();
     const key = `${activeThreadId}::${body}`;
-    if (lastSendRef.current.key === key && now - lastSendRef.current.at < 2000) {
-      return;
-    }
+    if (lastSendRef.current.key === key && now - lastSendRef.current.at < 2000) return;
     lastSendRef.current = { key, at: now };
 
     setMessagesError("");
     setSending(true);
     try {
-      await fetchJson(`${API_BASE}/threads/${encodeURIComponent(activeThreadId)}/messages`, {
+      await fetchJsonRef.current(`${API_BASE}/threads/${encodeURIComponent(activeThreadId)}/messages`, {
         method: "POST",
         body: JSON.stringify({ body }),
       });
+
       setDraft("");
-      await loadMessages(activeThreadId);
-      await refreshUnread();
+
+      // mark read (best effort) + update lastReadRef so we don’t spam /read
+      try {
+        await fetchJsonRef.current(`${API_BASE}/threads/${encodeURIComponent(activeThreadId)}/read`, {
+          method: "POST",
+          body: JSON.stringify({}),
+        });
+        lastReadRef.current = { threadId: activeThreadId, at: Date.now() };
+      } catch {}
+
+      await loadMessagesRef.current(activeThreadId);
       scrollToBottom("smooth");
-      await loadThreads();
+      await loadThreadsRef.current();
     } catch (e) {
       setMessagesError(e?.message || "Failed to send");
     } finally {
@@ -774,20 +815,21 @@ export default function GuardianMessagesView({
   const handleConfirmDeleteThread = async () => {
     const threadId = deleteThreadTarget?.threadId;
     if (!threadId) return;
+
     setDeletingThreadId(threadId);
     setThreadsError("");
+
     try {
-      await fetchJson(`${API_BASE}/threads/${encodeURIComponent(threadId)}`, {
-        method: "DELETE",
-      });
+      await fetchJsonRef.current(`${API_BASE}/threads/${encodeURIComponent(threadId)}`, { method: "DELETE" });
       setDeleteThreadOpen(false);
       setDeleteThreadTarget(null);
+
       if (activeThreadId === threadId) {
         setActiveThreadId(null);
         setMessages([]);
       }
-      await loadThreads();
-      await refreshUnread();
+
+      await loadThreadsRef.current();
     } catch (e) {
       setThreadsError(e?.message || "Failed to delete thread");
     } finally {
@@ -799,8 +841,8 @@ export default function GuardianMessagesView({
     <>
       <GuardianTopBar
         {...mergedTopBarProps}
+        unreadMessages={Number(unreadCount || 0)}
         messagesUnreadCount={Number(unreadCount || 0)}
-        // Keep messages inside the dashboard (prevents route-guard redirects that look like a logout)
         messagesPath={dashboardMessagesPath}
         onMessagesClick={() => navigate(dashboardMessagesPath)}
       />
@@ -899,8 +941,7 @@ export default function GuardianMessagesView({
                   <Typography sx={{ fontWeight: 900 }}>Inbox</Typography>
                   {!authHeaderValue && (
                     <Typography sx={{ mt: 0.5, fontSize: 12.5, color: "warning.main" }}>
-                      Token not found yet. If this stays, your auth context isn't providing an
-                      id_token/access_token.
+                      Token not found yet. If this stays, your auth context isn't providing an id_token/access_token.
                     </Typography>
                   )}
                 </Box>
@@ -922,8 +963,12 @@ export default function GuardianMessagesView({
                           t.other_user_name ||
                           t.otherUserName ||
                           (t.thread_type === "DM" ? "Direct message" : "Thread");
-                        const unread = Number(t.unread_count || t.unreadCount || 0) > 0;
+
+                        const incomingUnread = computeIncomingUnreadForThread(t);
+                        const unread = incomingUnread > 0;
+
                         const last = t.last_message_body || t.lastMessageBody || "";
+
                         return (
                           <ListItemButton
                             key={id}
@@ -962,6 +1007,7 @@ export default function GuardianMessagesView({
                           </ListItemButton>
                         );
                       })}
+
                       {threads.length === 0 && (
                         <Box sx={{ p: 2 }}>
                           <Typography sx={{ color: "text.secondary" }}>No threads yet.</Typography>
@@ -1011,9 +1057,7 @@ export default function GuardianMessagesView({
                       </Typography>
                     </>
                   ) : (
-                    <Typography sx={{ fontWeight: 800, color: "text.secondary" }}>
-                      Select a thread
-                    </Typography>
+                    <Typography sx={{ fontWeight: 800, color: "text.secondary" }}>Select a thread</Typography>
                   )}
                 </Box>
 
@@ -1034,9 +1078,7 @@ export default function GuardianMessagesView({
                     <Typography sx={{ color: "error.main" }}>{messagesError}</Typography>
                   ) : messages.length === 0 ? (
                     <Typography sx={{ color: "text.secondary" }}>
-                      {activeThreadId
-                        ? "No messages yet."
-                        : "Choose a conversation on the left, or start a new message."}
+                      {activeThreadId ? "No messages yet." : "Choose a conversation on the left, or start a new message."}
                     </Typography>
                   ) : (
                     <>
@@ -1058,13 +1100,9 @@ export default function GuardianMessagesView({
                                   src={m.sender_avatar_url || m.senderAvatarUrl || ""}
                                   sx={{ width: 28, height: 28 }}
                                 />
-                                <Typography sx={{ fontWeight: 900, fontSize: 13.5 }}>
-                                  {senderName}
-                                </Typography>
+                                <Typography sx={{ fontWeight: 900, fontSize: 13.5 }}>{senderName}</Typography>
                                 <Box sx={{ flex: 1 }} />
-                                <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
-                                  {when}
-                                </Typography>
+                                <Typography sx={{ fontSize: 12, color: "text.secondary" }}>{when}</Typography>
                               </Stack>
 
                               <Typography sx={{ mt: 0.75, whiteSpace: "pre-wrap" }}>{body}</Typography>
@@ -1173,20 +1211,13 @@ export default function GuardianMessagesView({
             </Dialog>
 
             {/* Delete thread dialog */}
-            <Dialog
-              open={deleteThreadOpen}
-              onClose={() => setDeleteThreadOpen(false)}
-              fullWidth
-              maxWidth="xs"
-            >
+            <Dialog open={deleteThreadOpen} onClose={() => setDeleteThreadOpen(false)} fullWidth maxWidth="xs">
               <DialogTitle sx={{ fontWeight: 950 }}>Delete thread?</DialogTitle>
               <DialogContent dividers>
                 <Typography sx={{ color: "text.secondary" }}>
                   This deletes the thread for you and the participant. Are you sure you want to proceed?
                 </Typography>
-                <Typography sx={{ mt: 1, fontWeight: 900 }}>
-                  {deleteThreadTarget?.title || "Thread"}
-                </Typography>
+                <Typography sx={{ mt: 1, fontWeight: 900 }}>{deleteThreadTarget?.title || "Thread"}</Typography>
               </DialogContent>
               <DialogActions>
                 <Button onClick={() => setDeleteThreadOpen(false)} variant="outlined">
@@ -1207,7 +1238,7 @@ export default function GuardianMessagesView({
         </Box>
       </Box>
 
-      {withChrome ? (footer || <SimpleSiteFooter />) : null}
+      {withChrome ? footer || <SimpleSiteFooter /> : null}
     </Box>
   );
 }
