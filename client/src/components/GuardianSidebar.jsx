@@ -86,6 +86,12 @@ export default function GuardianSidebar({
   const navigate = useNavigate();
   const location = useLocation();
 
+  const extractStudentIdFromPath = (pathname) => {
+    // supports: /guardian/students/:id and /guardian/students/:id/profile
+    const m = (pathname || "").match(/\/guardian\/students\/([^/?#]+)/i);
+    return m ? decodeURIComponent(m[1]) : "";
+  };
+
   // ✅ If parent didn't pass selectedSectionId (or we're on a deep route like Task Read),
   // try to infer the current section/class from query params.
   const effectiveSectionId = useMemo(() => {
@@ -107,7 +113,11 @@ export default function GuardianSidebar({
 
   const selectedClass = useMemo(() => {
     if (!effectiveSectionId) return null;
-    return (classes || []).find((c) => safeTrim(c?.section_id) === safeTrim(effectiveSectionId)) || null;
+    return (
+      (classes || []).find(
+        (c) => safeTrim(c?.section_id) === safeTrim(effectiveSectionId)
+      ) || null
+    );
   }, [classes, effectiveSectionId]);
 
   const selectedClassLabel = useMemo(() => {
@@ -149,9 +159,9 @@ export default function GuardianSidebar({
     const q = safeTrim(classSearch).toLowerCase();
     if (!q) return classes || [];
     return (classes || []).filter((c) => {
-      const hay = `${getSectionLabel(c)} ${safeTrim(c?.section_id)} ${safeTrim(
-        c?.teacher_name
-      )}`.toLowerCase();
+      const hay = `${getSectionLabel(c)} ${safeTrim(
+        c?.section_id
+      )} ${safeTrim(c?.teacher_name)}`.toLowerCase();
       return hay.includes(q);
     });
   }, [classes, classSearch]);
@@ -176,15 +186,80 @@ export default function GuardianSidebar({
 
   const sidebarWidth = collapsed ? SIDEBAR_COLLAPSED_W : SIDEBAR_EXPANDED_W;
 
+  // ✅ FIX: define getCommonQueryParams (was missing → ESLint no-undef)
+  const getCommonQueryParams = () => {
+    const qp = new URLSearchParams(location.search || "");
+
+    // Ensure student_id is preserved even when navigating from deep routes
+    const qsStudentId = safeTrim(qp.get("student_id"));
+    const pathStudentId = safeTrim(extractStudentIdFromPath(location.pathname));
+    const sid = qsStudentId || pathStudentId;
+
+    if (sid) qp.set("student_id", sid);
+
+    // Preserve section_id (prefer explicit query param; fallback to inferred)
+    const sec =
+      safeTrim(qp.get("section_id")) ||
+      safeTrim(qp.get("sectionId")) ||
+      safeTrim(qp.get("class_section_id")) ||
+      safeTrim(qp.get("classSectionId")) ||
+      safeTrim(effectiveSectionId) ||
+      safeTrim(selectedSectionId);
+
+    if (sec) {
+      qp.set("section_id", sec);
+      // normalize: if old aliases exist, keep them from conflicting
+      qp.delete("sectionId");
+      qp.delete("class_section_id");
+      qp.delete("classSectionId");
+    }
+
+    return qp;
+  };
+
   const go = (view) => {
+    // If parent manages view, let it handle state updates.
+    // ✅ IMPORTANT: In this app, "Messages" is rendered inside the dashboard view
+    // (and other pages route back to /guardian/dashboard with view=messages).
+    // Navigating to a standalone /guardian/messages route can hit an auth-guard / 404
+    // and look like a "logout". So we never force /guardian/messages from the sidebar.
     if (typeof onViewChange === "function") {
       onViewChange(view);
       return;
     }
 
-    // Fallback navigation if parent doesn't manage view
-    const url = `/guardian/dashboard?view=${encodeURIComponent(view)}`;
-    navigate(url);
+    const qp = getCommonQueryParams();
+
+    // ✅ Profile route is standalone when we know student_id
+    if (view === "profile") {
+      const sid = safeTrim(qp.get("student_id"));
+      qp.delete("view");
+      if (sid) {
+        navigate(
+          `/guardian/students/${encodeURIComponent(sid)}/profile${
+            qp.toString() ? `?${qp.toString()}` : ""
+          }`
+        );
+        return;
+      }
+      // fallback to dashboard-driven profile view
+      qp.set("view", "profile");
+      navigate(`/guardian/dashboard?${qp.toString()}`);
+      return;
+    }
+
+    // Dashboard-driven views (overview/timetable/myclass/messages)
+    qp.set("view", view);
+
+    if (view === "myclass") {
+      const sec =
+        safeTrim(qp.get("section_id")) ||
+        safeTrim(selectedSectionId) ||
+        safeTrim(effectiveSectionId);
+      if (sec) qp.set("section_id", sec);
+    }
+
+    navigate(`/guardian/dashboard?${qp.toString()}`);
   };
 
   const handleClassesClick = () => {
@@ -197,12 +272,6 @@ export default function GuardianSidebar({
     if (typeof onSelectSection === "function") onSelectSection(sectionId);
     go("myclass");
     closeClassesPopover();
-  };
-
-  const extractStudentIdFromPath = (pathname) => {
-    // supports: /guardian/students/:id and /guardian/students/:id/profile
-    const m = (pathname || "").match(/\/guardian\/students\/([^/?#]+)/i);
-    return m ? decodeURIComponent(m[1]) : "";
   };
 
   const handleProfileClick = () => {
@@ -462,7 +531,9 @@ export default function GuardianSidebar({
           sx: {
             width: 360,
             opacity: classesOpen ? 1 : 0,
-            transform: classesOpen ? "translateX(6px) scale(1)" : "translateX(0px) scale(0.98)",
+            transform: classesOpen
+              ? "translateX(6px) scale(1)"
+              : "translateX(0px) scale(0.98)",
             transition: "transform 160ms ease, opacity 160ms ease",
             maxWidth: "92vw",
             borderRadius: 4,
@@ -506,7 +577,8 @@ export default function GuardianSidebar({
           ) : (
             <List disablePadding>
               {filteredClasses.map((c) => {
-                const isSelected = safeTrim(c.section_id) === safeTrim(effectiveSectionId);
+                const isSelected =
+                  safeTrim(c.section_id) === safeTrim(effectiveSectionId);
                 const label = getSectionLabel(c);
                 const teacher = safeTrim(c.teacher_name || "");
                 const subtitle = teacher ? teacher : safeTrim(c.code || "");

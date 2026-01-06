@@ -68,6 +68,7 @@ import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
 
 
 import GuardianTopBar from "../../components/GuardianTopBar";
+import GuardianMessagesView from "./GuardianMessagesView";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip, Legend } from "recharts";
 const API_BASE = process.env.REACT_APP_API_URL || "http://localhost:3001";
 
@@ -1038,7 +1039,7 @@ export default function GuardianDashboard() {
     return guardian?.full_name || appUser?.full_name || "Guardian";
   }, [guardian, appUser]);
   const [children, setChildren] = useState([]);
-  const [unreadMessages] = useState(0);
+  const [unreadMessages, setUnreadMessages] = useState(0);
 
   // Calendar + timetable
   const [calendarCursor, setCalendarCursor] = useState(() => new Date());
@@ -1609,8 +1610,18 @@ export default function GuardianDashboard() {
         const qp = new URLSearchParams(location.search || "");
         qp.set("view", "myclass");
         qp.set("section_id", section);
-        const sid2 = effectiveStudentId || selectedStudentId || qp.get("student_id") || "";
-        if (sid2) qp.set("student_id", sid2);
+        const sid2 =
+          effectiveStudentId ||
+          selectedStudentId ||
+          qp.get("student_id") ||
+          children?.[0]?.student_id ||
+          "";
+        if (sid2) {
+          qp.set("student_id", sid2);
+          try {
+            localStorage.setItem("guardian_selected_student_id", sid2);
+          } catch {}
+        }
         navigate(`/guardian/dashboard?${qp.toString()}`, { replace: false });
       } catch (e) {
         console.warn(
@@ -1619,7 +1630,7 @@ export default function GuardianDashboard() {
         );
       }
     },
-    [effectiveStudentId, selectedStudentId, location.search, navigate]
+    [effectiveStudentId, selectedStudentId, children, location.search, navigate]
   );
 
 
@@ -3130,15 +3141,21 @@ useEffect(() => {
     );
   };
 
-  const renderMessages = () => (
-    <Card title="Messages" subtitle="Inbox">
-      <Typography sx={{ color: "text.secondary" }}>
-        Messages page coming next.
-      </Typography>
-    </Card>
-  );
+  const renderMessages = () => {
+    return (
+      <Box sx={{ width: "100%", height: "100%" }}>
+        <GuardianMessagesView
+          authHeaders={authHeaders}
+          classes={guardianClasses} // already normalized in your dashboard
+          onUnreadCountChange={(n) => setUnreadMessages(Number(n) || 0)}
+          withChrome={false}
+          backPath="/guardian/dashboard"
+        />
+      </Box>
+    );
+  };
 
-  // ---------- Loading ----------
+// ---------- Loading ----------
   if (loading) {
     return (
       <Box

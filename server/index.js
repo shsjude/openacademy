@@ -25,6 +25,7 @@ import schooladminTaskSubmissions from "./routes/schooladminTaskSubmissions.js";
 import teacherMessages from "./routes/teacherMessages.js";
 import studentMessagesRouter from "./routes/studentMessages.js";
 import studentReportRouter from "./routes/studentreport.js";
+import guardianMessagesRouter from "./routes/guardianMessages.js";
 
 // ✅ FIX: import name matches what we use below (case-sensitive)
 import schoolAdminReportRouter from "./routes/schooladminreport.js";
@@ -326,6 +327,8 @@ app.get("/debug/env", (req, res) => {
 app.use("/auth", authRoutes);
 app.use("/guardian", guardianRoutes);
 app.use("/superadmin", superAdminRoutes);
+app.use("/guardian/messages", guardianMessagesRouter);
+
 
 // ✅ Reports router mounted on the correct prefix
 app.use("/schooladmin/reports", schoolAdminReportRouter);
