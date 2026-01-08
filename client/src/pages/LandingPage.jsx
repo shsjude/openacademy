@@ -118,7 +118,8 @@ function useReveal(ids, rootMargin = "-10% 0px -15% 0px") {
 
 export default function LandingPage() {
   const theme = useTheme();
-  useMediaQuery(theme.breakpoints.down("md"));
+  const isMdDown = useMediaQuery(theme.breakpoints.down("md"));
+  const isSmDown = useMediaQuery(theme.breakpoints.down("sm"));
 
   const auth = useAuth();
   const navigate = useNavigate();
@@ -133,8 +134,8 @@ export default function LandingPage() {
     []
   );
 
-  const TOPBAR_H = useMemo(() => ({ xs: 68, md: 74 }), []);
-  const activeSection = useActiveSection(["home", "overview", "features", "demo"], 118);
+  const TOPBAR_H = useMemo(() => ({ xs: 64, sm: 68, md: 74 }), []);
+  const activeSection = useActiveSection(["home", "overview", "features", "demo"], isMdDown ? 112 : 118);
 
   const revealIds = useMemo(
     () => [
@@ -160,12 +161,17 @@ export default function LandingPage() {
   const [demoErrors, setDemoErrors] = useState({});
   const [demoStatus, setDemoStatus] = useState({ ok: false, msg: "" });
 
-  const scrollTo = useCallback((id) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    const y = el.getBoundingClientRect().top + window.scrollY - 104;
-    window.scrollTo({ top: y, behavior: "smooth" });
-  }, []);
+  const scrollTo = useCallback(
+    (id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+
+      const topbarPx = isSmDown ? 84 : isMdDown ? 92 : 104;
+      const y = el.getBoundingClientRect().top + window.scrollY - topbarPx;
+      window.scrollTo({ top: y, behavior: "smooth" });
+    },
+    [isMdDown, isSmDown]
+  );
 
   const onNavClick = useCallback(
     (id) => {
@@ -227,7 +233,7 @@ export default function LandingPage() {
       left: 0,
       right: 0,
       zIndex: (t) => t.zIndex.drawer + 2,
-      bgcolor: alpha("#ffffff", 0.82),
+      bgcolor: alpha("#ffffff", 0.88),
       backdropFilter: "blur(14px)",
       borderBottom: `1px solid ${alpha("#0f172a", 0.08)}`,
       boxShadow: `0 10px 30px ${alpha("#0f172a", 0.06)}`,
@@ -264,8 +270,8 @@ export default function LandingPage() {
   const heroSx = useMemo(
     () => ({
       position: "relative",
-      pt: { xs: 7.5, md: 8.5 },
-      pb: { xs: 6.5, md: 8.5 },
+      pt: { xs: 6.25, sm: 7.5, md: 8.5 },
+      pb: { xs: 6, sm: 6.5, md: 8.5 },
       overflow: "hidden",
       background: `radial-gradient(1100px 560px at 18% 14%, ${alpha(BRAND, 0.18)} 0%, transparent 56%),
         radial-gradient(900px 520px at 86% 30%, ${alpha(BRAND, 0.12)} 0%, transparent 55%),
@@ -287,7 +293,7 @@ export default function LandingPage() {
 
   const sectionSx = useMemo(
     () => ({
-      py: { xs: 7, md: 9 },
+      py: { xs: 6.5, sm: 7, md: 9 },
     }),
     []
   );
@@ -319,17 +325,15 @@ export default function LandingPage() {
   );
 
   /**
-   * DEMO INPUT FIX (email + phone):
-   * - Force a consistent control height (no vertical stretching)
-   * - Ensure outlined input never becomes “card-sized”
-   * - Keep multiline separate (override below)
+   * ✅ FIX (iOS/mobile): remove hard height/lineHeight tricks on the INPUT itself.
+   * Those can cause weird character stacking / placeholder rendering on WebKit.
+   * We keep a consistent control height by sizing the root and using padding.
    */
   const fieldSx = useMemo(() => {
-    const CONTROL_H = 56;
+    const CONTROL_H = 54;
 
     return {
       width: "100%",
-      height: "auto",
       alignSelf: "flex-start",
 
       "& .MuiOutlinedInput-root": {
@@ -340,22 +344,29 @@ export default function LandingPage() {
         "&:hover fieldset": { borderColor: alpha(BRAND, 0.28) },
         "&.Mui-focused fieldset": { borderColor: alpha(BRAND, 0.6) },
 
-        height: CONTROL_H,
         minHeight: CONTROL_H,
-        maxHeight: CONTROL_H,
         alignItems: "center",
       },
 
+      // IMPORTANT: do NOT force height/lineHeight on the actual <input> (WebKit freaks out sometimes).
       "& .MuiOutlinedInput-input": {
-        paddingTop: 0,
-        paddingBottom: 0,
-        paddingLeft: 14,
-        paddingRight: 14,
+        padding: "14px 14px",
         fontWeight: 850,
         color: alpha("#0f172a", 0.84),
-        lineHeight: `${CONTROL_H}px`,
-        height: CONTROL_H,
+        fontSize: 16, // prevents iOS zoom + stable rendering
+        lineHeight: 1.25,
         boxSizing: "border-box",
+        minWidth: 0,
+        // keep text normal (some iOS sims can inherit odd text settings)
+        textAlign: "left",
+        letterSpacing: 0,
+        wordBreak: "normal",
+        overflowWrap: "normal",
+      },
+
+      "& .MuiOutlinedInput-input::placeholder": {
+        opacity: 0.65,
+        color: alpha("#0f172a", 0.55),
       },
 
       "& .MuiInputAdornment-positionStart": { marginRight: 0.75 },
@@ -378,23 +389,23 @@ export default function LandingPage() {
     };
   }, []);
 
-  // ✅ Only change requested earlier: “logo area” in the header (and keep drawer brand consistent).
   const BrandMark = useMemo(
     () => (
-      <Stack direction="row" alignItems="center" spacing={1.25} sx={{ userSelect: "none" }}>
+      <Stack direction="row" alignItems="center" spacing={1.15} sx={{ userSelect: "none" }}>
         <Box
           sx={{
-            width: 42,
-            height: 42,
+            width: { xs: 38, sm: 42 },
+            height: { xs: 38, sm: 42 },
             borderRadius: "50%",
             bgcolor: BRAND,
             display: "grid",
             placeItems: "center",
             color: "#fff",
             boxShadow: `0 10px 26px ${alpha(BRAND, 0.30)}`,
+            flex: "0 0 auto",
           }}
         >
-          <SchoolRoundedIcon sx={{ fontSize: 22 }} />
+          <SchoolRoundedIcon sx={{ fontSize: { xs: 20, sm: 22 } }} />
         </Box>
 
         <Typography
@@ -403,7 +414,8 @@ export default function LandingPage() {
             letterSpacing: -0.35,
             lineHeight: 1,
             color: alpha("#0f172a", 0.9),
-            fontSize: 16.5,
+            fontSize: { xs: 15.5, sm: 16.5 },
+            whiteSpace: "nowrap",
           }}
         >
           SkoolHarbor
@@ -418,7 +430,6 @@ export default function LandingPage() {
 
   const handleTopbarSignIn = useCallback(async () => {
     try {
-      // If user is already authenticated (maybe in another tab), send straight to dashboard
       if (auth?.isAuthenticated) {
         const cached = localStorage.getItem("app_user");
         if (cached) {
@@ -431,7 +442,6 @@ export default function LandingPage() {
           }
         }
 
-        // If authenticated but no cached dashboard, resolve and route
         const token = auth.user?.id_token;
         if (token) {
           const res = await fetch(`${API_URL}/auth/resolve-user`, {
@@ -449,24 +459,21 @@ export default function LandingPage() {
             return navigate(data.dashboard, { replace: true });
           }
 
-          // If something unexpected happens, fall back to callback flow
           return navigate("/callback", { replace: true });
         }
 
         return navigate("/callback", { replace: true });
       }
 
-      // Not authenticated: go directly to Cognito (skip your /login page)
       await auth?.signinRedirect();
     } catch (err) {
       console.error("[LandingPage] Sign in failed:", err);
-      // as a safe fallback, send them to your existing login page
       navigate("/login", { replace: true });
     }
   }, [auth, navigate, API_URL]);
 
   const DrawerContent = (
-    <Box sx={{ width: 320, p: 2 }}>
+    <Box sx={{ width: 320, maxWidth: "90vw", p: 2 }}>
       <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
         <Box onClick={() => onNavClick("home")} sx={{ cursor: "pointer" }}>
           {BrandMark}
@@ -504,7 +511,6 @@ export default function LandingPage() {
       </List>
 
       <Box sx={{ mt: 2 }}>
-        {/* ✅ SIGN IN */}
         <Button
           fullWidth
           variant="outlined"
@@ -516,7 +522,7 @@ export default function LandingPage() {
             textTransform: "none",
             fontWeight: 950,
             borderRadius: 2.5,
-            py: 1.15,
+            py: 1.1,
             borderColor: alpha("#0f172a", 0.16),
             color: alpha("#0f172a", 0.82),
             "&:hover": { borderColor: alpha(BRAND, 0.35), bgcolor: alpha(BRAND, 0.06), color: BRAND },
@@ -538,7 +544,7 @@ export default function LandingPage() {
             textTransform: "none",
             fontWeight: 950,
             borderRadius: 2.5,
-            py: 1.2,
+            py: 1.15,
             bgcolor: BRAND,
             "&:hover": { bgcolor: alpha(BRAND, 0.92) },
           }}
@@ -561,6 +567,10 @@ export default function LandingPage() {
         fontFamily:
           'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji","Segoe UI Emoji"',
         "& *": { boxSizing: "border-box" },
+
+        // ✅ iOS: avoid zoom + keep WebKit sane (no !important + target MUI inputs only)
+        "& .MuiInputBase-input": { fontSize: 16 },
+        "& textarea.MuiInputBase-input": { fontSize: 16 },
       }}
     >
       {/* TOP BAR */}
@@ -572,11 +582,11 @@ export default function LandingPage() {
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
-              gap: 2,
+              gap: 1.5,
             }}
           >
             {/* Brand */}
-            <Box onClick={() => onNavClick("home")} sx={{ cursor: "pointer", minWidth: 180 }}>
+            <Box onClick={() => onNavClick("home")} sx={{ cursor: "pointer", minWidth: { xs: "auto", md: 180 } }}>
               {BrandMark}
             </Box>
 
@@ -595,8 +605,13 @@ export default function LandingPage() {
             </Stack>
 
             {/* Actions */}
-            <Stack direction="row" alignItems="center" spacing={1} sx={{ minWidth: 240, justifyContent: "flex-end" }}>
-              {/* ✅ SIGN IN */}
+            <Stack
+              direction="row"
+              alignItems="center"
+              spacing={1}
+              sx={{ minWidth: { xs: "auto", md: 240 }, justifyContent: "flex-end" }}
+            >
+              {/* SIGN IN desktop */}
               <Tooltip title="Sign in" arrow>
                 <Button
                   variant="outlined"
@@ -606,7 +621,7 @@ export default function LandingPage() {
                     textTransform: "none",
                     fontWeight: 950,
                     borderRadius: 999,
-                    px: 1.8,
+                    px: 1.6,
                     borderColor: alpha("#0f172a", 0.16),
                     color: alpha("#0f172a", 0.82),
                     "&:hover": { borderColor: alpha(BRAND, 0.35), bgcolor: alpha(BRAND, 0.06), color: BRAND },
@@ -618,7 +633,7 @@ export default function LandingPage() {
                 </Button>
               </Tooltip>
 
-              {/* ✅ SIGN IN (new mobile icon) */}
+              {/* SIGN IN mobile icon */}
               <IconButton
                 onClick={handleTopbarSignIn}
                 sx={{
@@ -642,7 +657,7 @@ export default function LandingPage() {
                     textTransform: "none",
                     fontWeight: 950,
                     borderRadius: 999,
-                    px: 2,
+                    px: 1.9,
                     bgcolor: BRAND,
                     "&:hover": { bgcolor: alpha(BRAND, 0.92) },
                     boxShadow: `0 10px 26px ${alpha(BRAND, 0.18)}`,
@@ -654,6 +669,7 @@ export default function LandingPage() {
                 </Button>
               </Tooltip>
 
+              {/* Mobile demo pill */}
               <Button
                 variant="contained"
                 onClick={() => scrollTo("demo")}
@@ -662,7 +678,8 @@ export default function LandingPage() {
                   textTransform: "none",
                   fontWeight: 950,
                   borderRadius: 999,
-                  px: 1.6,
+                  px: 1.4,
+                  minHeight: 40,
                   bgcolor: BRAND,
                   "&:hover": { bgcolor: alpha(BRAND, 0.92) },
                 }}
@@ -670,7 +687,11 @@ export default function LandingPage() {
                 Demo
               </Button>
 
-              <IconButton sx={{ display: { xs: "inline-flex", md: "none" } }} onClick={() => setMobileOpen(true)}>
+              <IconButton
+                sx={{ display: { xs: "inline-flex", md: "none" } }}
+                onClick={() => setMobileOpen(true)}
+                aria-label="Open menu"
+              >
                 <MenuRoundedIcon />
               </IconButton>
             </Stack>
@@ -685,7 +706,14 @@ export default function LandingPage() {
         anchor="right"
         open={mobileOpen}
         onClose={() => setMobileOpen(false)}
-        PaperProps={{ sx: { borderTopLeftRadius: 16, borderBottomLeftRadius: 16 } }}
+        PaperProps={{
+          sx: {
+            borderTopLeftRadius: 16,
+            borderBottomLeftRadius: 16,
+            width: 320,
+            maxWidth: "90vw",
+          },
+        }}
       >
         {DrawerContent}
       </Drawer>
@@ -696,9 +724,9 @@ export default function LandingPage() {
           <Box
             sx={{
               display: "flex !important",
-              alignItems: "center !important",
+              alignItems: { xs: "stretch", md: "center !important" },
               justifyContent: "space-between !important",
-              gap: { xs: 4, md: 6 },
+              gap: { xs: 3, sm: 4, md: 6 },
               flexWrap: { xs: "wrap", md: "nowrap !important" },
             }}
           >
@@ -712,7 +740,7 @@ export default function LandingPage() {
                 minWidth: 0,
               }}
             >
-              <Stack spacing={2.2} sx={{ pr: { md: 1.5 } }}>
+              <Stack spacing={{ xs: 1.8, sm: 2.2 }} sx={{ pr: { md: 1.5 } }}>
                 <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
                   <Chip
                     size="small"
@@ -743,9 +771,9 @@ export default function LandingPage() {
                   variant="h1"
                   sx={{
                     fontWeight: 950,
-                    letterSpacing: { xs: -1.0, md: -1.35 },
-                    lineHeight: 1.05,
-                    fontSize: { xs: 34, sm: 42, md: 56 },
+                    letterSpacing: { xs: -0.9, sm: -1.0, md: -1.35 },
+                    lineHeight: 1.06,
+                    fontSize: { xs: 32, sm: 40, md: 56 },
                     maxWidth: 640,
                   }}
                 >
@@ -758,7 +786,7 @@ export default function LandingPage() {
 
                 <Typography
                   sx={{
-                    fontSize: { xs: 15.5, md: 17.25 },
+                    fontSize: { xs: 15.25, sm: 15.75, md: 17.25 },
                     color: alpha("#0f172a", 0.72),
                     lineHeight: 1.78,
                     maxWidth: 600,
@@ -768,8 +796,10 @@ export default function LandingPage() {
                   academic records. Our platform is designed to reflect the realities of your school.
                 </Typography>
 
-                <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25} sx={{ pt: 0.25 }}>
+                {/* ✅ Mobile-friendly CTAs: full width on phone */}
+                <Stack direction={{ xs: "column", sm: "row" }} spacing={1.1} sx={{ pt: 0.25 }}>
                   <Button
+                    fullWidth={isSmDown}
                     variant="contained"
                     onClick={() => scrollTo("demo")}
                     sx={{
@@ -777,7 +807,8 @@ export default function LandingPage() {
                       fontWeight: 950,
                       borderRadius: 2.75,
                       px: 2.25,
-                      py: 1.25,
+                      py: 1.2,
+                      minHeight: 48,
                       bgcolor: BRAND,
                       "&:hover": { bgcolor: alpha(BRAND, 0.92) },
                       boxShadow: `0 14px 34px ${alpha(BRAND, 0.22)}`,
@@ -788,6 +819,7 @@ export default function LandingPage() {
                   </Button>
 
                   <Button
+                    fullWidth={isSmDown}
                     variant="outlined"
                     onClick={() => scrollTo("overview")}
                     sx={{
@@ -795,7 +827,8 @@ export default function LandingPage() {
                       fontWeight: 950,
                       borderRadius: 2.75,
                       px: 2.25,
-                      py: 1.25,
+                      py: 1.2,
+                      minHeight: 48,
                       borderColor: alpha("#0f172a", 0.16),
                       color: alpha("#0f172a", 0.86),
                       "&:hover": { borderColor: alpha(BRAND, 0.35), bgcolor: alpha(BRAND, 0.06) },
@@ -805,15 +838,15 @@ export default function LandingPage() {
                   </Button>
                 </Stack>
 
-                <Stack direction="row" spacing={{ xs: 1.5, sm: 2.5 }} sx={{ pt: 1 }} flexWrap="wrap">
+                <Stack direction="row" spacing={{ xs: 1.25, sm: 2.5 }} sx={{ pt: 1 }} flexWrap="wrap">
                   {[
                     { icon: <ShieldRoundedIcon fontSize="small" />, text: "Clear permissions" },
                     { icon: <ChecklistRoundedIcon fontSize="small" />, text: "Simple routines" },
                     { icon: <ForumRoundedIcon fontSize="small" />, text: "Better visibility" },
                   ].map((item) => (
-                    <Stack key={item.text} direction="row" spacing={1} alignItems="center">
+                    <Stack key={item.text} direction="row" spacing={0.9} alignItems="center">
                       <Box sx={{ color: BRAND, display: "grid", placeItems: "center" }}>{item.icon}</Box>
-                      <Typography sx={{ fontWeight: 900, fontSize: 13.25, color: alpha("#0f172a", 0.72) }}>
+                      <Typography sx={{ fontWeight: 900, fontSize: 13.15, color: alpha("#0f172a", 0.72) }}>
                         {item.text}
                       </Typography>
                     </Stack>
@@ -839,7 +872,7 @@ export default function LandingPage() {
                 sx={{
                   width: "100% !important",
                   maxWidth: 680,
-                  borderRadius: 5,
+                  borderRadius: { xs: 4, sm: 5 },
                   border: `1px solid ${alpha("#0f172a", 0.10)}`,
                   overflow: "hidden",
                   bgcolor: "#fff",
@@ -850,7 +883,7 @@ export default function LandingPage() {
                 <Box
                   sx={{
                     px: 2,
-                    py: 1.35,
+                    py: 1.25,
                     display: "flex",
                     alignItems: "center",
                     gap: 1,
@@ -871,7 +904,7 @@ export default function LandingPage() {
                 <Box
                   sx={{
                     width: "100%",
-                    aspectRatio: { xs: "16 / 10", md: "16 / 9" },
+                    aspectRatio: { xs: "16 / 11", sm: "16 / 10", md: "16 / 9" },
                     overflow: "hidden",
                     bgcolor: alpha("#0f172a", 0.02),
                   }}
@@ -886,7 +919,7 @@ export default function LandingPage() {
                       height: "100%",
                       display: "block",
                       objectFit: "contain",
-                      p: { xs: 1.25, sm: 1.5 },
+                      p: { xs: 1.1, sm: 1.5 },
                     }}
                   />
                 </Box>
@@ -979,7 +1012,7 @@ export default function LandingPage() {
                 sx={{
                   width: "100%",
                   maxWidth: 680,
-                  borderRadius: 5,
+                  borderRadius: { xs: 4, sm: 5 },
                   border: `1px solid ${alpha("#0f172a", 0.10)}`,
                   overflow: "hidden",
                   boxShadow: `0 22px 60px ${alpha("#0f172a", 0.10)}`,
@@ -990,7 +1023,7 @@ export default function LandingPage() {
                 <Box
                   sx={{
                     px: 2,
-                    py: 1.35,
+                    py: 1.25,
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
@@ -1021,17 +1054,17 @@ export default function LandingPage() {
                   <Typography sx={{ fontSize: 12, color: alpha("#0f172a", 0.56), fontWeight: 900 }}>Preview</Typography>
                 </Box>
 
-                <Box sx={{ width: "100%", aspectRatio: "16 / 10", bgcolor: alpha("#0f172a", 0.02) }}>
+                <Box sx={{ width: "100%", aspectRatio: { xs: "16 / 11", sm: "16 / 10" }, bgcolor: alpha("#0f172a", 0.02) }}>
                   <Box
                     component="img"
                     src={guardianDashboardImg}
                     alt="Guardian dashboard preview"
                     loading="lazy"
-                    sx={{ width: "100%", height: "100%", display: "block", objectFit: "contain", p: 1.25 }}
+                    sx={{ width: "100%", height: "100%", display: "block", objectFit: "contain", p: { xs: 1.0, sm: 1.25 } }}
                   />
                 </Box>
 
-                <CardContent sx={{ p: 2.25 }}>
+                <CardContent sx={{ p: { xs: 2, sm: 2.25 } }}>
                   <Typography sx={{ fontWeight: 950, mb: 0.75, letterSpacing: -0.2 }}>
                     Clearer updates for families
                   </Typography>
@@ -1050,7 +1083,7 @@ export default function LandingPage() {
       <Box id="features" sx={{ ...sectionSx, bgcolor: alpha("#0f172a", 0.015) }}>
         <Container sx={containerSx}>
           <Box data-reveal-id="features-head" sx={revealSx("features-head", 0)}>
-            <Stack spacing={2.25} sx={{ mb: { xs: 3.5, md: 4.5 } }}>
+            <Stack spacing={2.25} sx={{ mb: { xs: 3.25, md: 4.5 } }}>
               <Typography
                 sx={{ color: BRAND, fontWeight: 950, letterSpacing: 0.8, textTransform: "uppercase", fontSize: 12 }}
               >
@@ -1094,7 +1127,7 @@ export default function LandingPage() {
                   elevation={0}
                   sx={{
                     height: "100%",
-                    borderRadius: 5,
+                    borderRadius: { xs: 4, sm: 5 },
                     border: `1px solid ${alpha("#0f172a", 0.10)}`,
                     bgcolor: "#fff",
                     boxShadow: `0 12px 34px ${alpha("#0f172a", 0.06)}`,
@@ -1106,7 +1139,7 @@ export default function LandingPage() {
                     },
                   }}
                 >
-                  <CardContent sx={{ p: 2.45 }}>
+                  <CardContent sx={{ p: { xs: 2.1, sm: 2.45 } }}>
                     <Stack direction="row" spacing={1.25} alignItems="flex-start">
                       <Box
                         sx={{
@@ -1140,7 +1173,7 @@ export default function LandingPage() {
             <Paper
               elevation={0}
               sx={{
-                borderRadius: 5,
+                borderRadius: { xs: 4, sm: 5 },
                 border: `1px solid ${alpha("#0f172a", 0.10)}`,
                 bgcolor: "#fff",
                 boxShadow: `0 14px 40px ${alpha("#0f172a", 0.06)}`,
@@ -1152,7 +1185,7 @@ export default function LandingPage() {
               <Box
                 sx={{
                   px: { xs: 2, md: 2.25 },
-                  py: 1.75,
+                  py: 1.6,
                   borderBottom: `1px solid ${alpha("#0f172a", 0.08)}`,
                   background: `linear-gradient(180deg, ${alpha(BRAND, 0.08)} 0%, rgba(255,255,255,1) 62%)`,
                 }}
@@ -1163,7 +1196,7 @@ export default function LandingPage() {
                 </Typography>
               </Box>
 
-              <Box sx={{ p: { xs: 2, md: 2.25 }, display: "grid", gap: 1.25 }}>
+              <Box sx={{ p: { xs: 2, md: 2.25 }, display: "grid", gap: 1.15 }}>
                 {[
                   "Role-based access for teachers, students, and guardians",
                   "Less duplication across classwork and reporting",
@@ -1176,7 +1209,7 @@ export default function LandingPage() {
                     spacing={1.1}
                     alignItems="flex-start"
                     sx={{
-                      p: 1.15,
+                      p: 1.1,
                       borderRadius: 4,
                       border: `1px solid ${alpha("#0f172a", 0.08)}`,
                       bgcolor: alpha("#0f172a", 0.012),
@@ -1230,7 +1263,7 @@ export default function LandingPage() {
       <Box id="demo" sx={sectionSx}>
         <Container sx={containerSx}>
           <Box data-reveal-id="demo-head" sx={revealSx("demo-head", 0)}>
-            <Stack spacing={1.1} sx={{ mb: { xs: 2.5, md: 3 } }}>
+            <Stack spacing={1.1} sx={{ mb: { xs: 2.25, md: 3 } }}>
               <Typography
                 sx={{ color: BRAND, fontWeight: 950, letterSpacing: 0.8, textTransform: "uppercase", fontSize: 12 }}
               >
@@ -1251,7 +1284,7 @@ export default function LandingPage() {
           <Paper
             elevation={0}
             sx={{
-              borderRadius: 5,
+              borderRadius: { xs: 4, sm: 5 },
               border: `1px solid ${alpha("#0f172a", 0.10)}`,
               overflow: "hidden",
               background: `linear-gradient(180deg, ${alpha(BRAND, 0.06)} 0%, #ffffff 62%)`,
@@ -1260,7 +1293,7 @@ export default function LandingPage() {
           >
             <Box
               sx={{
-                p: { xs: 2.25, sm: 3, md: 3.5 },
+                p: { xs: 2, sm: 3, md: 3.5 },
                 display: "grid",
                 gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" },
                 gap: { xs: 2, md: 2.5 },
@@ -1283,7 +1316,7 @@ export default function LandingPage() {
                     What to expect
                   </Typography>
 
-                  <Stack spacing={1.1}>
+                  <Stack spacing={1.05}>
                     {[
                       {
                         icon: <VideocamRoundedIcon sx={{ fontSize: 18 }} />,
@@ -1307,7 +1340,7 @@ export default function LandingPage() {
                         spacing={1.2}
                         alignItems="flex-start"
                         sx={{
-                          p: 1.25,
+                          p: 1.15,
                           borderRadius: 4,
                           bgcolor: "#fff",
                           border: `1px solid ${alpha("#0f172a", 0.08)}`,
@@ -1335,7 +1368,9 @@ export default function LandingPage() {
                           <Typography sx={{ fontWeight: 950, color: alpha("#0f172a", 0.84), lineHeight: 1.25 }}>
                             {x.title}
                           </Typography>
-                          <Typography sx={{ color: alpha("#0f172a", 0.68), lineHeight: 1.6, mt: 0.25 }}>{x.sub}</Typography>
+                          <Typography sx={{ color: alpha("#0f172a", 0.68), lineHeight: 1.6, mt: 0.25 }}>
+                            {x.sub}
+                          </Typography>
                         </Box>
                       </Stack>
                     ))}
@@ -1386,7 +1421,7 @@ export default function LandingPage() {
                       sx={{
                         display: "grid",
                         gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
-                        gap: 1.4,
+                        gap: 1.35,
                         alignItems: "start",
                       }}
                     >
@@ -1401,7 +1436,7 @@ export default function LandingPage() {
                           onChange={(e) => setDemoForm((p) => ({ ...p, email: e.target.value }))}
                           error={Boolean(demoErrors.email)}
                           helperText={demoErrors.email || " "}
-                          inputProps={{ "aria-label": "Email" }}
+                          inputProps={{ "aria-label": "Email", inputMode: "email" }}
                           sx={fieldSx}
                           InputProps={{
                             startAdornment: (
@@ -1428,7 +1463,7 @@ export default function LandingPage() {
                           onChange={(e) => setDemoForm((p) => ({ ...p, phone: e.target.value }))}
                           error={Boolean(demoErrors.phone)}
                           helperText={demoErrors.phone || " "}
-                          inputProps={{ "aria-label": "Mobile number" }}
+                          inputProps={{ "aria-label": "Mobile number", inputMode: "tel" }}
                           sx={fieldSx}
                           InputProps={{
                             startAdornment: (
@@ -1444,13 +1479,15 @@ export default function LandingPage() {
 
                       {/* Note */}
                       <Box sx={{ gridColumn: "1 / -1" }}>
-                        <Typography sx={{ fontWeight: 950, color: alpha("#0f172a", 0.78), mb: 0.6 }}>Short note</Typography>
+                        <Typography sx={{ fontWeight: 950, color: alpha("#0f172a", 0.78), mb: 0.6 }}>
+                          Short note
+                        </Typography>
                         <TextField
                           variant="outlined"
                           fullWidth
                           multiline
-                          minRows={5}
-                          maxRows={8}
+                          minRows={isSmDown ? 5 : 6}
+                          maxRows={10}
                           placeholder="What are you trying to improve? (homework flow, submissions, feedback, parent updates, records)"
                           value={demoForm.message}
                           onChange={(e) => setDemoForm((p) => ({ ...p, message: e.target.value }))}
@@ -1465,26 +1502,21 @@ export default function LandingPage() {
                               "& fieldset": { borderColor: alpha("#0f172a", 0.12) },
                               "&:hover fieldset": { borderColor: alpha(BRAND, 0.28) },
                               "&.Mui-focused fieldset": { borderColor: alpha(BRAND, 0.6) },
-                              height: "auto",
                               minHeight: "unset",
-                              maxHeight: "unset",
                               alignItems: "flex-start",
-                              paddingTop: 0,
-                              paddingBottom: 0,
                             },
                             "& .MuiOutlinedInput-input": {
-                              height: "auto",
-                              lineHeight: 1.65,
-                              paddingTop: 14,
-                              paddingBottom: 14,
-                              paddingLeft: 14,
-                              paddingRight: 14,
+                              padding: "14px 14px",
                               fontWeight: 800,
+                              fontSize: 16,
+                              lineHeight: 1.65,
+                              textAlign: "left",
+                              letterSpacing: 0,
                             },
                           }}
                           InputProps={{
                             startAdornment: (
-                              <InputAdornment position="start" sx={{ alignSelf: "flex-start", mt: "10px" }}>
+                              <InputAdornment position="start" sx={{ alignSelf: "flex-start", mt: "12px" }}>
                                 <Box sx={{ color: alpha(BRAND, 0.95), display: "grid", placeItems: "center" }}>
                                   <NotesRoundedIcon fontSize="small" />
                                 </Box>
@@ -1501,7 +1533,7 @@ export default function LandingPage() {
                           display: "flex",
                           alignItems: "center",
                           gap: 1,
-                          p: 1.15,
+                          p: 1.1,
                           borderRadius: 3,
                           bgcolor: alpha("#22c55e", 0.10),
                           border: `1px solid ${alpha("#22c55e", 0.22)}`,
@@ -1512,8 +1544,14 @@ export default function LandingPage() {
                       </Box>
                     ) : null}
 
-                    <Stack direction="row" spacing={1.25} justifyContent="flex-end" sx={{ pt: 0.25 }}>
+                    <Stack
+                      direction={{ xs: "column", sm: "row" }}
+                      spacing={1.0}
+                      justifyContent="flex-end"
+                      sx={{ pt: 0.25 }}
+                    >
                       <Button
+                        fullWidth={isSmDown}
                         variant="outlined"
                         onClick={() => {
                           setDemoForm({ email: "", phone: "", message: "" });
@@ -1525,6 +1563,8 @@ export default function LandingPage() {
                           fontWeight: 950,
                           borderRadius: 999,
                           px: 2,
+                          py: 1.15,
+                          minHeight: 46,
                           borderColor: alpha("#0f172a", 0.16),
                           color: alpha("#0f172a", 0.78),
                           "&:hover": { borderColor: alpha(BRAND, 0.35), bgcolor: alpha(BRAND, 0.06) },
@@ -1534,6 +1574,7 @@ export default function LandingPage() {
                       </Button>
 
                       <Button
+                        fullWidth={isSmDown}
                         variant="contained"
                         onClick={submitDemo}
                         sx={{
@@ -1542,6 +1583,8 @@ export default function LandingPage() {
                           borderRadius: 999,
                           bgcolor: BRAND,
                           px: 2.25,
+                          py: 1.15,
+                          minHeight: 46,
                           "&:hover": { bgcolor: alpha(BRAND, 0.92) },
                           boxShadow: `0 12px 30px ${alpha(BRAND, 0.22)}`,
                         }}
@@ -1557,20 +1600,20 @@ export default function LandingPage() {
           </Paper>
 
           {/* Footer */}
-          <Box data-reveal-id="footer" sx={{ ...revealSx("footer", 80), pt: { xs: 5, md: 6 } }}>
+          <Box data-reveal-id="footer" sx={{ ...revealSx("footer", 80), pt: { xs: 4.5, md: 6 } }}>
             <Divider />
             <Stack
               direction={{ xs: "column", sm: "row" }}
               spacing={1.25}
               alignItems={{ sm: "center" }}
               justifyContent="space-between"
-              sx={{ py: 2.25 }}
+              sx={{ py: 2.1 }}
             >
               <Typography sx={{ color: alpha("#0f172a", 0.62), fontWeight: 900 }}>
                 © {new Date().getFullYear()} SkoolHarbor. All rights reserved.
               </Typography>
 
-              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+              <Stack direction="row" spacing={0.8} alignItems="center" flexWrap="wrap">
                 {navItems.map((item) => (
                   <Button
                     key={item.id}
