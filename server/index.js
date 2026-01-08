@@ -94,7 +94,6 @@ function createPool() {
     max: Number(process.env.PG_POOL_MAX || 20),
     idleTimeoutMillis: Number(process.env.PG_IDLE_TIMEOUT_MS || 30000),
 
-    // ✅ 10s can be too aggressive during bursts / DB restarts
     connectionTimeoutMillis: Number(process.env.PG_CONN_TIMEOUT_MS || 30000),
 
     keepAlive: true,
@@ -178,7 +177,6 @@ async function recreatePool(reason) {
 // --------------------------------------
 const poolShim = Object.create(Pool.prototype);
 
-// Query forwards to the current pool
 poolShim.query = async (...args) => {
   try {
     return await _pool.query(...args);
@@ -190,7 +188,6 @@ poolShim.query = async (...args) => {
   }
 };
 
-// connect forwards too (in case any route uses pool.connect())
 poolShim.connect = async (...args) => {
   try {
     return await _pool.connect(...args);
@@ -202,12 +199,10 @@ poolShim.connect = async (...args) => {
   }
 };
 
-// end forwards to current pool
 poolShim.end = async () => {
   return _pool.end();
 };
 
-// Optional helpers for debug visibility
 Object.defineProperty(poolShim, "totalCount", { get: () => _pool.totalCount });
 Object.defineProperty(poolShim, "idleCount", { get: () => _pool.idleCount });
 Object.defineProperty(poolShim, "waitingCount", { get: () => _pool.waitingCount });
@@ -218,10 +213,40 @@ Object.defineProperty(poolShim, "waitingCount", { get: () => _pool.waitingCount 
 const app = express();
 
 // --------------------------------------
-// ✅ CORS
+// ✅ CORS (FIXED for production + dev)
 // --------------------------------------
+function parseCorsOrigins() {
+  // In App Runner, set:
+  // CORS_ORIGINS=https://www.skoolharbor.com,https://skoolharbor.com
+  const raw = String(process.env.CORS_ORIGINS || "").trim();
+
+  // default allowlist for local + your prod domain
+  const defaults = [
+   // "http://localhost:3000",
+   // "http://127.0.0.1:3000",
+    "https://www.skoolharbor.com",
+    "https://skoolharbor.com",
+  ];
+
+  const fromEnv = raw
+    ? raw.split(",").map((s) => s.trim()).filter(Boolean)
+    : [];
+
+  // de-dupe
+  return Array.from(new Set([...defaults, ...fromEnv]));
+}
+
+const allowedOrigins = parseCorsOrigins();
+
 const corsOptions = {
-  origin: "http://localhost:3000",
+  origin: (origin, cb) => {
+    // allow server-to-server / curl (no Origin header)
+    if (!origin) return cb(null, true);
+
+    if (allowedOrigins.includes(origin)) return cb(null, true);
+
+    return cb(new Error(`CORS blocked for origin: ${origin}`));
+  },
   credentials: true,
   allowedHeaders: [
     "Content-Type",
@@ -319,6 +344,7 @@ app.get("/debug/env", (req, res) => {
     PG_CONN_TIMEOUT_MS: process.env.PG_CONN_TIMEOUT_MS || null,
     PG_STATEMENT_TIMEOUT_MS: process.env.PG_STATEMENT_TIMEOUT_MS || null,
     PG_IDLE_IN_TX_TIMEOUT_MS: process.env.PG_IDLE_IN_TX_TIMEOUT_MS || null,
+    CORS_ORIGINS: process.env.CORS_ORIGINS || null,
   });
 });
 
@@ -329,7 +355,6 @@ app.use("/auth", authRoutes);
 app.use("/guardian", guardianRoutes);
 app.use("/superadmin", superAdminRoutes);
 app.use("/guardian/messages", guardianMessagesRouter);
-
 
 // ✅ Reports router mounted on the correct prefix
 app.use("/schooladmin/reports", schoolAdminReportRouter);
@@ -354,7 +379,6 @@ app.use("/student", studentTimetableRouter);
 app.use("/student/reports", studentReportRouter);
 app.use("/student/messages", studentMessagesRouter);
 app.use("/api/student/messages", studentMessagesRouter);
-
 
 app.use("/api/teacher/notifications", notificationsRouter);
 app.use("/api/guardian/notifications", notificationsRouter);
@@ -422,40 +446,9 @@ app.use((err, req, res, next) => {
 });
 
 // --------------------------------------
-// STARTUP + SHUTDOWN (ROBUST)
+// STARTUP (App Runner friendly)
 // --------------------------------------
 const PORT = process.env.PORT || 3001;
-let httpServer = null;
-
-async function shutdown(signal) {
-  console.log(`🛑 Received ${signal}. Shutting down gracefully...`);
-
-  const closeServer = () =>
-    new Promise((resolve) => {
-      try {
-        if (!httpServer) return resolve();
-        httpServer.close(() => resolve());
-      } catch (_) {
-        resolve();
-      }
-    });
-
-  const closeDb = async () => {
-    try {
-      await poolShim.end();
-      console.log("✅ DB pool closed");
-    } catch (e) {
-      console.error("❌ Error closing DB pool:", e?.message || e);
-    }
-  };
-
-  try {
-    await closeServer();
-    await closeDb();
-  } finally {
-    process.exit(0);
-  }
-}
 
 (async () => {
   try {
@@ -466,12 +459,11 @@ async function shutdown(signal) {
     // still start server so you can hit /debug/env, /debug/pool, etc.
   }
 
-  httpServer = app.listen(PORT, () => {
+  // ✅ bind 0.0.0.0 for container environments
+  app.listen(PORT, "0.0.0.0", () => {
     console.log(`🔥 Server running on port ${PORT}`);
+    console.log(`✅ Allowed CORS origins:`, allowedOrigins);
   });
-
-  process.on("SIGINT", () => shutdown("SIGINT"));
-  process.on("SIGTERM", () => shutdown("SIGTERM"));
 
   process.on("unhandledRejection", (reason) => {
     console.error("🔴 Unhandled Promise Rejection:", reason);
@@ -479,6 +471,5 @@ async function shutdown(signal) {
 
   process.on("uncaughtException", (err) => {
     console.error("🔴 Uncaught Exception:", { message: err?.message, stack: err?.stack });
-    shutdown("uncaughtException");
   });
 })();
