@@ -29,6 +29,7 @@ import GroupIcon from "@mui/icons-material/Group";
 import PersonIcon from "@mui/icons-material/Person";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import { useLocation, useNavigate } from "react-router-dom";
+import { API_BASE } from "../../utils/api";
 
 function useQuery() {
   const { search } = useLocation();
@@ -77,7 +78,7 @@ const API_ORIGIN =
   process.env.REACT_APP_API_ORIGIN ||
   "http://localhost:3001";
 
-const API_BASE = `${API_ORIGIN.replace(/\/$/, "")}/teacher/messages`;
+//const API_BASE = `${API_ORIGIN.replace(/\/$/, "")}/teacher/messages`;
 
 function clog(...args) {
   // eslint-disable-next-line no-console

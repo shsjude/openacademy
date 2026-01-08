@@ -46,6 +46,7 @@ import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 
 // ✅ real gradebook view (your file)
 import { GradebookView as GradebookTermView } from "./GradebookTermView";
+import { API_BASE } from "../../utils/api";
 
 /* =========================
    SAFE DATE HELPERS (NO AUTO-LOOPING)
@@ -1825,11 +1826,6 @@ function unitsListStateKey(sectionId) {
    API BASE + TOKEN HELPERS
    ========================= */
 
-const API_BASE =
-  (typeof process !== "undefined" &&
-    process.env &&
-    (process.env.REACT_APP_API_URL || process.env.REACT_APP_API_BASE_URL)) ||
-  "http://localhost:3001";
 
 function getBearerToken(auth) {
   const u = auth?.user || null;

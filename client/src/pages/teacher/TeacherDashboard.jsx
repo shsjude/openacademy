@@ -40,9 +40,10 @@ import {
 import TeacherTopBar from "../../components/TeacherTopBar";
 import TeacherSidebar from "../../components/TeacherSidebar";
 import { useTeacherAttendance } from "./useTeacherAttendance.jsx";
+import { API_BASE } from "../../utils/api";
 
 const BRAND_NAME = "SkoolHarbor";
-const API_BASE = process.env.REACT_APP_API_URL || "http://localhost:3001";
+//const API_BASE = process.env.REACT_APP_API_URL || "http://localhost:3001";
 
 // helper to build date key for the month grid AND tasks
 const formatKey = (y, monthIndex, d) => `${y}-${monthIndex + 1}-${d}`;
@@ -144,7 +145,7 @@ useEffect(() => {
   const run = async () => {
     try {
       if (!authHeaders?.Authorization) return;
-      const res = await fetch("/api/teacher/messages/unread-count", {
+      const res = await fetch("/teacher/messages/unread-count", {
         headers: {
           "Content-Type": "application/json",
           ...authHeaders,

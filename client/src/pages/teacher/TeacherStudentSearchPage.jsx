@@ -31,12 +31,9 @@ import SchoolIcon from "@mui/icons-material/School";
 
 import TeacherTopBar from "../../components/TeacherTopBar";
 import TeacherSidebar from "../../components/TeacherSidebar";
+import { API_BASE } from "../../utils/api";
 
 const BRAND_NAME = "SkoolHarbor";
-const API_BASE =
-  process.env.REACT_APP_API_URL ||
-  process.env.REACT_APP_API_BASE_URL ||
-  "http://localhost:3001";
 
 async function readJsonSafe(res) {
   const text = await res.text();

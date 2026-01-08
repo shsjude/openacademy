@@ -1,7 +1,7 @@
 //C:\Users\otunb\openacademy\client\src\pages\teacher\useTeacherUnits.jsx
 import React from "react";
+import { API_BASE } from "../../utils/api";
 
-const API_BASE = process.env.REACT_APP_API_URL || "http://localhost:3001";
 
 function buildQuery(params = {}) {
   const sp = new URLSearchParams();

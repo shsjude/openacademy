@@ -77,20 +77,14 @@ import TeacherTopBar from "../../components/TeacherTopBar";
 import TeacherSidebar from "../../components/TeacherSidebar";
 import RichTextEditorLite from "../../components/RichTextEditorLite";
 
+import { API_BASE } from "../../utils/api";
+
 import PdfReviewCenterDialog from "./PdfReviewCenterDialog";
 
 /* =========================
    Config + shared styles
    ========================= */
 const BRAND_NAME = "SkoolHarbor";
-const API_BASE =
-  (typeof process !== "undefined" &&
-    process.env &&
-    process.env.REACT_APP_API_URL) ||
-  (typeof process !== "undefined" &&
-    process.env &&
-    process.env.REACT_APP_API_BASE_URL) ||
-  "http://localhost:3001";
 
 /**
  * ✅ Typography polish (no logic changes)

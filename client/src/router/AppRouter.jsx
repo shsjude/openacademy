@@ -2,6 +2,7 @@
 // ✅ Fix schooladmin task route mismatch:
 // - SchoolAdmin task pages MUST be nested under /schooladmin/*
 // - Keep all existing routes intact
+// ✅ Uses env: REACT_APP_API_URL (no hardcoded API base)
 
 import React from "react";
 import {
@@ -12,8 +13,10 @@ import {
   useNavigate,
 } from "react-router-dom";
 import { useAuth } from "react-oidc-context";
-// ✅ NEW: LANDING PAGE
+
+// ✅ LANDING PAGE
 import LandingPage from "../pages/LandingPage";
+
 // Pages
 import Login from "../pages/Login";
 import TeacherDashboard from "../pages/teacher/TeacherDashboard";
@@ -21,22 +24,18 @@ import GuardianDashboard from "../pages/guardian/GuardianDashboard";
 import GuardianTaskReadPage from "../pages/guardian/GuardianTaskReadPage.jsx";
 import GuardianStudentProfile from "../pages/guardian/GuardianStudentProfile";
 
-// ✅ ADD: STUDENT DASHBOARD PAGE
+// STUDENT
 import StudentDashboard from "../pages/student/StudentDashboard";
-
-// ✅ ADD: STUDENT TASK READ PAGE
 import StudentTaskReadPage from "../pages/student/StudentTaskReadPage.jsx";
-
-// ✅ ADD: STUDENT REPORTS PAGE
 import StudentReportsPage from "../pages/student/StudentReportsPage.jsx";
 import StudentMessagesView from "../pages/student/StudentMessagesView.jsx";
 
-
-// TEACHER Unit Planning page
+// TEACHER
 import TeacherUnitPlanPage from "../pages/teacher/TeacherUnitPlanPage";
-
-// ✅ NEW: Teacher Student Profile page
 import TeacherStudentProfile from "../pages/teacher/TeacherStudentProfile";
+import TeacherStudentSearchPage from "../pages/teacher/TeacherStudentSearchPage";
+import TeacherTaskCreatePage from "../pages/teacher/TeacherTaskCreatePage.jsx";
+import TeacherTaskReadPage from "../pages/teacher/TeacherTaskReadPage.jsx";
 
 // SUPERADMIN
 import SuperAdminDashboard from "../pages/superadmin/SuperAdminDashboard";
@@ -54,18 +53,12 @@ import SchoolAdminUserProfile from "../pages/schooladmin/UserProfile";
 import SchoolAdminSectionManagement from "../pages/schooladmin/SectionManagement";
 import SchoolAdminSectionStudents from "../pages/schooladmin/SectionStudents";
 import SchoolAdminStudentProfile from "../pages/schooladmin/StudentProfile";
-//import SchoolAdminCalendar from "../pages/schooladmin/SchoolAdminCalendar";
+// import SchoolAdminCalendar from "../pages/schooladmin/SchoolAdminCalendar";
 import SchoolAdminUnitPlanPage from "../pages/schooladmin/SchoolAdminUnitPlanPage";
 import SchoolAdminSectionOverview from "../pages/schooladmin/SectionOverview";
 import SchoolAdminTaskCreatePage from "../pages/schooladmin/SchoolAdminTaskCreatePage.jsx";
 import SchoolAdminReportsPage from "../pages/schooladmin/SchoolAdminReportsPage";
-
-// ✅ ADD: SCHOOLADMIN GRADEBOOK TERM VIEW PAGE
 import SchoolAdminGradebookTermView from "../pages/schooladmin/SchoolAdminGradebookTermView.jsx";
-
-import TeacherStudentSearchPage from "../pages/teacher/TeacherStudentSearchPage";
-import TeacherTaskCreatePage from "../pages/teacher/TeacherTaskCreatePage.jsx";
-import TeacherTaskReadPage from "../pages/teacher/TeacherTaskReadPage.jsx";
 
 // Guards
 import RequireSuperAdmin from "../auth/RequireSuperAdmin";
@@ -74,28 +67,41 @@ import RequireAppUser from "../auth/RequireAppUser";
 // Layout
 import SuperAdminLayout from "../layout/SuperAdminLayout";
 
+import { API_BASE } from "../utils/api";
+
 /* ---------------- CALLBACK PAGE ---------------- */
 function CallbackPage() {
   const auth = useAuth();
   const navigate = useNavigate();
+  const didRunRef = React.useRef(false);
+
+  // ✅ Extract token as a stable dependency to satisfy eslint exhaustive-deps
+  const idToken = auth.user?.id_token;
 
   React.useEffect(() => {
     async function finishLogin() {
-      if (auth.isLoading || !auth.isAuthenticated) return;
+      // wait until auth resolved
+      if (auth.isLoading) return;
+
+      // not authenticated -> let user go to login (avoid loops)
+      if (!auth.isAuthenticated) return;
+
+      // token not ready yet
+      if (!idToken) return;
+
+      // avoid double-run (React 18 StrictMode dev)
+      if (didRunRef.current) return;
+      didRunRef.current = true;
 
       try {
-        const token = auth.user?.id_token;
+        console.log("[CallbackPage] auth.isAuthenticated =", auth.isAuthenticated);
+        console.log("[CallbackPage] token present =", !!idToken);
+        console.log("[CallbackPage] API_BASE =", API_BASE);
 
-        console.log(
-          "[CallbackPage] auth.isAuthenticated =",
-          auth.isAuthenticated
-        );
-        console.log("[CallbackPage] token present =", !!token);
-
-        const res = await fetch("http://localhost:3001/auth/resolve-user", {
+        const res = await fetch(`${API_BASE}/auth/resolve-user`, {
           method: "POST",
           headers: {
-            Authorization: `Bearer ${token}`,
+            Authorization: `Bearer ${idToken}`,
             "Content-Type": "application/json",
           },
         });
@@ -104,22 +110,31 @@ function CallbackPage() {
 
         if (!res.ok) {
           console.error("[CallbackPage] resolve-user error:", data);
+          didRunRef.current = false; // allow retry
           return;
         }
 
         localStorage.setItem("app_user", JSON.stringify(data));
-        console.log("[CallbackPage] dashboard =", data.dashboard);
-        navigate(data.dashboard, { replace: true });
+
+        const dashboard = data?.dashboard || "/login";
+        console.log("[CallbackPage] dashboard =", dashboard);
+
+        navigate(dashboard, { replace: true });
       } catch (err) {
         console.error("[CallbackPage] error:", err);
+        didRunRef.current = false; // allow retry
       }
     }
 
     finishLogin();
-  }, [auth.isLoading, auth.isAuthenticated, auth.user, navigate]);
+  }, [auth.isLoading, auth.isAuthenticated, idToken, navigate]);
 
   if (auth.isLoading) return <div>Processing login...</div>;
   if (auth.error) return <div>Error: {auth.error.message}</div>;
+
+  // If you hit /callback without being authenticated, send to login
+  if (!auth.isAuthenticated) return <Navigate to="/login" replace />;
+
   return <div>Finishing login...</div>;
 }
 
@@ -158,7 +173,7 @@ export default function AppRouter() {
           <Route path="users/:userId/profile" element={<UserProfile />} />
         </Route>
 
-        {/* ✅ SCHOOLADMIN AREA */}
+        {/* SCHOOLADMIN AREA (nested under /schooladmin/*) */}
         <Route
           path="/schooladmin/*"
           element={
@@ -206,6 +221,15 @@ export default function AppRouter() {
         />
 
         <Route
+          path="/teacher/tasks/new"
+          element={
+            <RequireAppUser allowedRoles={["TEACHER"]}>
+              <TeacherTaskCreatePage />
+            </RequireAppUser>
+          }
+        />
+
+        <Route
           path="/teacher/attendance"
           element={
             <RequireAppUser allowedRoles={["TEACHER"]}>
@@ -223,7 +247,25 @@ export default function AppRouter() {
           }
         />
 
-        {/* ✅ NEW: Teacher Student Profile */}
+        {/* Teacher Unit Planning */}
+        <Route
+          path="/teacher/units/:sectionId/new"
+          element={
+            <RequireAppUser allowedRoles={["TEACHER"]}>
+              <TeacherUnitPlanPage mode="create" />
+            </RequireAppUser>
+          }
+        />
+        <Route
+          path="/teacher/units/:sectionId/:unitId"
+          element={
+            <RequireAppUser allowedRoles={["TEACHER"]}>
+              <TeacherUnitPlanPage mode="edit" />
+            </RequireAppUser>
+          }
+        />
+
+        {/* Teacher Student Profile */}
         <Route
           path="/teacher/students/:studentId"
           element={
@@ -235,52 +277,42 @@ export default function AppRouter() {
 
         <Route
           path="/teacher/students/search"
-          element={<TeacherStudentSearchPage />}
-        />
-        <Route path="/teacher/tasks/new" element={<TeacherTaskCreatePage />} />
-
-        {/* Teacher Unit Planning */}
-        <Route
-          path="/teacher/units/:sectionId/new"
           element={
             <RequireAppUser allowedRoles={["TEACHER"]}>
-              <TeacherUnitPlanPage mode="create" />
-            </RequireAppUser>
-          }
-        />
-
-        <Route
-          path="/teacher/units/:sectionId/:unitId"
-          element={
-            <RequireAppUser allowedRoles={["TEACHER"]}>
-              <TeacherUnitPlanPage mode="edit" />
+              <TeacherStudentSearchPage />
             </RequireAppUser>
           }
         />
 
         {/* GUARDIAN */}
-       <Route
-  path="/guardian/dashboard"
-  element={
-    <RequireAppUser allowedRoles={["GUARDIAN"]}>
-      <GuardianDashboard />
-    </RequireAppUser>
-  }
-/>
+        <Route
+          path="/guardian/dashboard"
+          element={
+            <RequireAppUser allowedRoles={["GUARDIAN"]}>
+              <GuardianDashboard />
+            </RequireAppUser>
+          }
+        />
 
-<Route
-  path="/guardian/students/:studentId/profile"
-  element={
-    <RequireAppUser allowedRoles={["GUARDIAN"]}>
-      <GuardianStudentProfile />
-    </RequireAppUser>
-  }
-/>
+        <Route
+          path="/guardian/students/:studentId/profile"
+          element={
+            <RequireAppUser allowedRoles={["GUARDIAN"]}>
+              <GuardianStudentProfile />
+            </RequireAppUser>
+          }
+        />
 
-        <Route path="/guardian/tasks/:taskId" element={<GuardianTaskReadPage />} />
+        <Route
+          path="/guardian/tasks/:taskId"
+          element={
+            <RequireAppUser allowedRoles={["GUARDIAN"]}>
+              <GuardianTaskReadPage />
+            </RequireAppUser>
+          }
+        />
 
-
-        {/* ✅ STUDENT AREA */}
+        {/* STUDENT */}
         <Route
           path="/student/dashboard"
           element={
@@ -289,17 +321,16 @@ export default function AppRouter() {
             </RequireAppUser>
           }
         />
-          {/* ✅ STUDENT MESSAGES ROUTE */}
-                <Route
-                  path="/student/messages"
-                  element={
-                    <RequireAppUser allowedRoles={["STUDENT"]}>
-                      <StudentMessagesView />
-                    </RequireAppUser>
-                  }
-                />
 
-        {/* ✅ STUDENT TASK READ PAGE ROUTE */}
+        <Route
+          path="/student/messages"
+          element={
+            <RequireAppUser allowedRoles={["STUDENT"]}>
+              <StudentMessagesView />
+            </RequireAppUser>
+          }
+        />
+
         <Route
           path="/student/tasks/:taskId"
           element={
@@ -309,7 +340,6 @@ export default function AppRouter() {
           }
         />
 
-        {/* ✅ STUDENT REPORTS ROUTE */}
         <Route
           path="/student/reports"
           element={
@@ -327,14 +357,15 @@ export default function AppRouter() {
 }
 
 /**
- * ✅ SCHOOLADMIN nested routes (correct)
- * ✅ IMPORTANT: Unit Editor route is /schooladmin/units/:unitId
- * ✅ FIXED: Task routes are now correctly under /schooladmin/tasks/*
+ * SCHOOLADMIN nested routes
+ * IMPORTANT: Unit Editor route is /schooladmin/units/:unitId
+ * Task pages are nested under /schooladmin/tasks/*
  */
 function SchoolAdminRoutes() {
   return (
     <Routes>
-      <Route path="" element={<Navigate to="dashboard" replace />} />
+      {/* Default -> dashboard */}
+      <Route index element={<Navigate to="dashboard" replace />} />
       <Route path="dashboard" element={<SchoolAdminDashboard />} />
 
       <Route path="users" element={<SchoolAdminUserManagement />} />
@@ -353,7 +384,7 @@ function SchoolAdminRoutes() {
         element={<SchoolAdminSectionOverview />}
       />
 
-      {/* ✅ ADD: Gradebook route (this stops the redirect loop / max update depth) */}
+      {/* Gradebook */}
       <Route
         path="sections/:sectionId/gradebook"
         element={<SchoolAdminGradebookTermView />}
@@ -361,10 +392,10 @@ function SchoolAdminRoutes() {
 
       <Route path="reports" element={<SchoolAdminReportsPage />} />
 
-      {/* ✅ FIXED: editor route */}
+      {/* Unit editor */}
       <Route path="units/:unitId" element={<SchoolAdminUnitPlanPage />} />
 
-      {/* ✅ FIXED: TASK ROUTES (THIS IS THE BUG) */}
+      {/* ✅ TASK ROUTES (nested correctly under /schooladmin/*) */}
       <Route path="tasks/new" element={<SchoolAdminTaskCreatePage />} />
       <Route path="tasks/:taskId" element={<SchoolAdminTaskCreatePage />} />
 
@@ -379,7 +410,7 @@ function SchoolAdminRoutes() {
         // <Route path="calendar" element={<SchoolAdminCalendar />} />
       }
 
-      {/* Unknown schooladmin path -> dashboard (NOT /login) */}
+      {/* Unknown schooladmin path -> dashboard */}
       <Route path="*" element={<Navigate to="dashboard" replace />} />
     </Routes>
   );

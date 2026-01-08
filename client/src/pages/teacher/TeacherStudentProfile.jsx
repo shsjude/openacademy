@@ -55,8 +55,9 @@ import DeleteIcon from "@mui/icons-material/Delete";
 import DescriptionIcon from "@mui/icons-material/Description";
 import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
 
-import {
-  PieChart,
+
+import { API_BASE } from "../../utils/api";
+ import {PieChart,
   Pie,
   Cell,
   Tooltip as RechartsTooltip,
@@ -64,7 +65,6 @@ import {
   ResponsiveContainer,
 } from "recharts";
 
-const API_BASE = process.env.REACT_APP_API_URL || "http://localhost:3001";
 
 // localStorage keys (shared with TeacherDashboard)
 const LS_SELECTED_CLASS_ID = "teacher_selected_class_id";

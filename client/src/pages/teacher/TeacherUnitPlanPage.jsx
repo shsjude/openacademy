@@ -48,9 +48,9 @@ import DeleteIcon from "@mui/icons-material/Delete";
 import TeacherTopBar from "../../components/TeacherTopBar";
 import TeacherSidebar from "../../components/TeacherSidebar";
 import { useTeacherUnits } from "./useTeacherUnits.jsx";
+import { API_BASE } from "../../utils/api";
 
 const BRAND_NAME = "SkoolHarbor";
-const API_BASE = process.env.REACT_APP_API_URL || "http://localhost:3001";
 const LS_SELECTED_CLASS_ID = "teacher_selected_class_id";
 
 function emptyPlan() {

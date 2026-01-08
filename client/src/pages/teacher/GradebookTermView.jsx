@@ -46,8 +46,9 @@ import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
 
-import {
-  ResponsiveContainer,
+
+import { API_BASE } from "../../utils/api";
+  import {ResponsiveContainer,
   ComposedChart,
   Bar,
   Line,
@@ -62,11 +63,6 @@ import {
    API Helpers
    ========================= */
 
-const API_BASE =
-  (typeof process !== "undefined" &&
-    process.env &&
-    (process.env.REACT_APP_API_URL || process.env.REACT_APP_API_BASE_URL)) ||
-  "http://localhost:3001";
 
 function getBearerToken(auth) {
   const u = auth?.user || null;

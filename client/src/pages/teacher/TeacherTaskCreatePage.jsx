@@ -30,6 +30,7 @@ import TeacherTopBar from "../../components/TeacherTopBar";
 import TeacherSidebar from "../../components/TeacherSidebar";
 import RichTextEditorLite from "../../components/RichTextEditorLite";
 import { apiGet, apiPost } from "./useTeacherTasksApi";
+import { API_BASE } from "../../utils/api";
 
 const BRAND_NAME = "SkoolHarbor";
 
@@ -217,7 +218,6 @@ export default function TeacherTaskCreatePage() {
 
       setUploadingAvatar(true);
 
-      const API_BASE = process.env.REACT_APP_API_URL || "http://localhost:3001";
       const formData = new FormData();
       formData.append("avatar", file);
 

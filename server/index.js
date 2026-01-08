@@ -371,23 +371,19 @@ app.use("/teacher", teacherUnitPlanning);
 app.use("/teacher", teacherCatalog);
 app.use("/teacher/grades", teacherGradesRouter);
 app.use("/teacher/messages", teacherMessages);
-app.use("/api/teacher/messages", teacherMessages);
+app.use("/teacher/messages", teacherMessages);
 app.use("/schooladmin", schooladminTaskSubmissions);
 
 app.use("/student", studentRouter);
 app.use("/student", studentTimetableRouter);
 app.use("/student/reports", studentReportRouter);
 app.use("/student/messages", studentMessagesRouter);
-app.use("/api/student/messages", studentMessagesRouter);
+app.use("/student/messages", studentMessagesRouter);
 
-app.use("/api/teacher/notifications", notificationsRouter);
-app.use("/api/guardian/notifications", notificationsRouter);
-app.use("/api/student/notifications", notificationsRouter);
-
-// (optional legacy aliases if you prefer)
 app.use("/teacher/notifications", notificationsRouter);
 app.use("/guardian/notifications", notificationsRouter);
 app.use("/student/notifications", notificationsRouter);
+
 
 /* Legacy alias */
 app.use("/api/teacher", teacherUnitPlanning);
