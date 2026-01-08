@@ -12,7 +12,8 @@ import {
   useNavigate,
 } from "react-router-dom";
 import { useAuth } from "react-oidc-context";
-
+// ✅ NEW: LANDING PAGE
+import LandingPage from "../pages/LandingPage";
 // Pages
 import Login from "../pages/Login";
 import TeacherDashboard from "../pages/teacher/TeacherDashboard";
@@ -128,6 +129,7 @@ export default function AppRouter() {
     <BrowserRouter>
       <Routes>
         {/* Public */}
+        <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<Login />} />
         <Route path="/callback" element={<CallbackPage />} />
 
