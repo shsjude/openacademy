@@ -2695,87 +2695,12 @@ router.get(
   }
 );
 
-router.get(
-  "/grades/admin-reports/:reportId/signed-url",
-  requireTeacherOrSchoolAdmin,
-  makeAdminReportSignedUrlHandler()
-);
 
 router.get(
   "/admin-reports/:reportId/signed-url",
   requireTeacherOrSchoolAdmin,
-  async (req, res) => {
-    const db = req.db;
-    if (!db?.query) return res.status(500).json({ error: "DB not available on req.db" });
-
-    try {
-      const tenantId = getTenantId(req);
-      const teacherUserId = getCurrentUserId(req);
-      const { reportId } = req.params;
-
-      await setRlsTenantLocal(db, tenantId);
-
-      const { rows } = await db.query(
-        `
-        SELECT
-          r.student_id,
-          r.report_id,
-          r.academic_year,
-          r.term,
-          r.data,
-          COALESCE(u.full_name, CONCAT('Student ', COALESCE(st.student_no,'—'))) AS student_name
-        FROM student_academic_reports r
-        JOIN students st ON st.tenant_id=r.tenant_id AND st.student_id=r.student_id
-        LEFT JOIN users u ON u.tenant_id=st.tenant_id AND u.user_id=st.user_id
-        WHERE r.tenant_id=$1::uuid AND r.report_id=$2::uuid
-        LIMIT 1
-        `,
-        [tenantId, reportId]
-      );
-
-      if (!rows.length) return res.status(404).json({ error: "Report not found" });
-
-      const row = rows[0];
-      await ensureTeacherCanViewStudent(db, tenantId, teacherUserId, row.student_id, req);
-
-      const data = row.data || {};
-      const key = data.key || data.s3_key || data.s3Key;
-      if (!key) {
-        return res.status(400).json({ error: "Report record missing S3 key" });
-      }
-
-      const exists = await s3ObjectExists(key);
-      if (!exists) {
-        return res.status(404).json({
-          error: "Report PDF not found in storage (S3)",
-          detail:
-            "The database still has a record, but the PDF object key no longer exists.",
-          key,
-        });
-      }
-
-      const safeName = String(row.student_name || "student")
-        .replace(/[^a-z0-9\-\s_]/gi, "")
-        .trim()
-        .replace(/\s+/g, "_")
-        .slice(0, 80);
-
-      const filename = `${safeName}_AY${row.academic_year}_T${row.term}.pdf`;
-
-      const url = await presignPdf({
-        key,
-        expiresInSeconds: 60 * 30,
-        downloadFilename: filename,
-      });
-
-      return res.json({ ok: true, url });
-    } catch (err) {
-      console.error("[teacherGrades] admin-reports signed-url error:", err);
-      return res
-        .status(err.statusCode || 500)
-        .json({ error: err.message || "Failed to create signed url" });
-    }
-  }
+  makeAdminReportSignedUrlHandler()
 );
+
 
 export default router;
