@@ -26,7 +26,7 @@ const IS_PROD = process.env.NODE_ENV === "production";
 
 // Safe defaults; tune via env if you want.
 const ORIGIN_ALLOWLIST = String(
-  process.env.STUDENT_CORS_ORIGINS || "http://localhost:3000"
+  process.env.CORS_ORIGINS || "http://localhost:3000"
 )
   .split(",")
   .map((s) => s.trim())

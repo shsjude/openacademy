@@ -25,7 +25,7 @@ const router = express.Router();
    NOTE: If your app already uses global cors(), you can remove this block.
    ========================= */
 router.use((req, res, next) => {
-  res.header("Access-Control-Allow-Origin", "http://localhost:3000");
+  res.header("Access-Control-Allow-Origin", "https://api.skoolharbor.com");
   res.header("Access-Control-Allow-Credentials", "true");
   res.header(
     "Access-Control-Allow-Headers",
