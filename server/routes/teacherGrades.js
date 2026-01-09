@@ -7,8 +7,8 @@ import "chart.js/auto";
 
 import { S3Client, GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { requireTeacherOrSchoolAdmin } from "./middleware/authMiddleware.js";
-import { makeAdminReportSignedUrlHandler } from "./adminReportSignedUrl.js";
+//import { requireTeacherOrSchoolAdmin } from "./middleware/authMiddleware.js";
+import { makeAdminReportSignedUrlHandler } from "../routes/adminReportSignedUrl.js";
 
 
 const router = express.Router();
