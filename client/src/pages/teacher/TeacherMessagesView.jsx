@@ -73,12 +73,11 @@ function pickClassLabel(c) {
   );
 }
 
-const API_ORIGIN =
-  process.env.REACT_APP_API_URL ||
-  process.env.REACT_APP_API_ORIGIN ||
-  "http://localhost:3001";
+// Canonical messaging API base.
+// - If API_BASE (origin) is set, use absolute requests.
+// - If API_BASE is empty, use relative requests (e.g. when front-end is reverse-proxied to the API).
+const MESSAGES_API_BASE = (API_BASE ? `${API_BASE}/teacher/messages` : "/teacher/messages").replace(/\/$/, "");
 
-//const API_BASE = `${API_ORIGIN.replace(/\/$/, "")}/teacher/messages`;
 
 function clog(...args) {
   // eslint-disable-next-line no-console
@@ -89,8 +88,10 @@ function toApiUrl(pathOrUrl) {
   const s = String(pathOrUrl || "");
   if (!s) return s;
   if (s.startsWith("http://") || s.startsWith("https://")) return s;
-  if (s.startsWith("/")) return `${API_ORIGIN}${s}`;
-  return `${API_ORIGIN}/${s}`;
+
+  // If we have a canonical API origin, prefix it. Otherwise keep URLs relative.
+  if (!API_BASE) return s.startsWith("/") ? s : `/${s}`;
+  return s.startsWith("/") ? `${API_BASE}${s}` : `${API_BASE}/${s}`;
 }
 
 /**
@@ -263,7 +264,7 @@ export default function TeacherMessagesView({ authHeaders, classes, onUnreadCoun
     setThreadsLoading(true);
     setThreadsError("");
     try {
-      const data = await fetchJson(`${API_BASE}/threads`);
+      const data = await fetchJson(`${MESSAGES_API_BASE}/threads`);
       setThreads(Array.isArray(data?.threads) ? data.threads : []);
       if (onUnreadCountChange) {
         const c = Number(data?.unreadCount ?? data?.count ?? data?.unread_count ?? 0);
@@ -281,10 +282,10 @@ export default function TeacherMessagesView({ authHeaders, classes, onUnreadCoun
     setMessagesLoading(true);
     setMessagesError("");
     try {
-      const data = await fetchJson(`${API_BASE}/threads/${encodeURIComponent(threadId)}`);
+      const data = await fetchJson(`${MESSAGES_API_BASE}/threads/${encodeURIComponent(threadId)}`);
       setMessages(Array.isArray(data?.messages) ? data.messages : []);
 
-      fetch(`${API_BASE}/threads/${encodeURIComponent(threadId)}/read`, {
+      fetch(`${MESSAGES_API_BASE}/threads/${encodeURIComponent(threadId)}/read`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -294,7 +295,7 @@ export default function TeacherMessagesView({ authHeaders, classes, onUnreadCoun
       }).catch(() => {});
 
       if (onUnreadCountChange) {
-        fetchJson(`${API_BASE}/unread-count`)
+        fetchJson(`${MESSAGES_API_BASE}/unread-count`)
           .then((x) => {
             const c = Number(x?.count ?? x?.unreadCount ?? x?.unread_count ?? 0);
             if (!Number.isNaN(c)) onUnreadCountChange(c);
@@ -329,7 +330,7 @@ export default function TeacherMessagesView({ authHeaders, classes, onUnreadCoun
     setMessagesError("");
 
     try {
-      await fetchJson(`${API_BASE}/threads/${encodeURIComponent(threadId)}/messages/${encodeURIComponent(messageId)}`, {
+      await fetchJson(`${MESSAGES_API_BASE}/threads/${encodeURIComponent(threadId)}/messages/${encodeURIComponent(messageId)}`, {
         method: "DELETE",
       });
 
@@ -377,7 +378,7 @@ export default function TeacherMessagesView({ authHeaders, classes, onUnreadCoun
     setThreadsError("");
 
     try {
-      await fetchJson(`${API_BASE}/threads/${encodeURIComponent(threadId)}`, {
+      await fetchJson(`${MESSAGES_API_BASE}/threads/${encodeURIComponent(threadId)}`, {
         method: "DELETE",
       });
 
@@ -454,7 +455,7 @@ export default function TeacherMessagesView({ authHeaders, classes, onUnreadCoun
     setRosterDebug(null);
 
     const rosterKind = targetIsParents ? "parents" : "students";
-    const url = `${API_BASE}/sections/${encodeURIComponent(composeSectionId)}/${rosterKind}?debug=1`;
+    const url = `${MESSAGES_API_BASE}/sections/${encodeURIComponent(composeSectionId)}/${rosterKind}?debug=1`;
 
     (async () => {
       try {
@@ -544,7 +545,7 @@ export default function TeacherMessagesView({ authHeaders, classes, onUnreadCoun
     if (!text || !activeThreadId) return;
     setDraft("");
     try {
-      await fetchJson(`${API_BASE}/threads/${encodeURIComponent(activeThreadId)}/messages`, {
+      await fetchJson(`${MESSAGES_API_BASE}/threads/${encodeURIComponent(activeThreadId)}/messages`, {
         method: "POST",
         body: JSON.stringify({ body: text, body_format: "PLAIN" }),
       });
@@ -614,7 +615,7 @@ export default function TeacherMessagesView({ authHeaders, classes, onUnreadCoun
         body_format: "PLAIN",
       };
 
-      const data = await fetchJson(`${API_BASE}/threads`, {
+      const data = await fetchJson(`${MESSAGES_API_BASE}/threads`, {
         method: "POST",
         body: JSON.stringify(payload),
       });

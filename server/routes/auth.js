@@ -74,6 +74,59 @@ async function verifyCognitoTokenFromHeader(req) {
   return decoded;
 }
 
+
+/**
+ * POST /auth/preflight-login
+ * Purpose:
+ *  - Prevent Cognito from sending OTP/passcodes to emails that are NOT in our app database.
+ *  - This endpoint intentionally returns 404 for unknown emails so the client can show "User not found"
+ *    and never redirect to Cognito.
+ *
+ * Body: { email: string }
+ */
+router.post("/preflight-login", async (req, res) => {
+  try {
+    const email = String(req.body?.email || "").trim().toLowerCase();
+
+    if (!email) {
+      return res.status(400).json({ error: "EMAIL_REQUIRED" });
+    }
+
+    if (!req.db) {
+      return res.status(500).json({ error: "DB_NOT_ATTACHED" });
+    }
+
+    // Only allow users that exist in our DB and are active (if is_active column exists / is used)
+    // NOTE: Keeping logic simple to avoid breaking anything.
+    const r = await req.db.query(
+      `
+      SELECT user_id, is_active
+      FROM users
+      WHERE lower(email) = $1
+      ORDER BY is_active DESC
+      LIMIT 1
+    `,
+      [email]
+    );
+
+    if (!r.rowCount) {
+      return res.status(404).json({ error: "USER_NOT_FOUND" });
+    }
+
+    const user = r.rows[0];
+
+    // If is_active exists and is explicitly false, treat as not found for login
+    if (user?.is_active === false) {
+      return res.status(404).json({ error: "USER_NOT_FOUND" });
+    }
+
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error("❌ /auth/preflight-login error:", err);
+    return res.status(500).json({ error: "server_error" });
+  }
+});
+
 // POST /auth/resolve-user
 router.post("/resolve-user", async (req, res) => {
   console.log("🔥 /auth/resolve-user HIT");

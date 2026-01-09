@@ -20,18 +20,11 @@ import RefreshIcon from "@mui/icons-material/Refresh";
 import StudentTopBar from "../../components/StudentTopBar";
 import StudentSidebar from "../../components/StudentSidebar";
 
+
+import { API_BASE } from "../../utils/api";
 /**
  * Keep this identical to StudentDashboard so deployments that rely on envs keep working.
  */
-const API_BASE =
-  (typeof process !== "undefined" &&
-    process &&
-    process.env &&
-    (process.env.REACT_APP_API_BASE ||
-      process.env.REACT_APP_API_URL ||
-      process.env.REACT_APP_API_BASE_URL ||
-      process.env.REACT_APP_API_URL_BASE)) ||
-  "http://localhost:3001";
 
 function safeJsonParse(s, fallback = null) {
   try {

@@ -33,6 +33,8 @@ import PersonIcon from "@mui/icons-material/Person";
 import GroupIcon from "@mui/icons-material/Group";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 
+import { API_BASE as API_ORIGIN } from "../../utils/api";
+
 function fmtTime(ts) {
   if (!ts) return "";
   const d = new Date(ts);
@@ -86,11 +88,6 @@ function threadSortKey(t) {
   const ms = raw ? new Date(raw).getTime() : 0;
   return Number.isFinite(ms) ? ms : 0;
 }
-
-const API_ORIGIN =
-  process.env.REACT_APP_API_URL ||
-  process.env.REACT_APP_API_ORIGIN ||
-  "http://localhost:3001";
 
 const API_BASE = `${API_ORIGIN.replace(/\/$/, "")}/student/messages`;
 

@@ -145,7 +145,7 @@ useEffect(() => {
   const run = async () => {
     try {
       if (!authHeaders?.Authorization) return;
-      const res = await fetch("/teacher/messages/unread-count", {
+      const res = await fetch(`${API_BASE}/teacher/messages/unread-count`, {
         headers: {
           "Content-Type": "application/json",
           ...authHeaders,

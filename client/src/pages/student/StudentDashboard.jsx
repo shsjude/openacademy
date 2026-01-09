@@ -3,6 +3,8 @@ import React from "react";
 import { useAuth } from "react-oidc-context";
 import { useNavigate, useLocation } from "react-router-dom";
 
+import { API_BASE } from "../../utils/api";
+
 import {
   Box,
   Paper,
@@ -32,11 +34,6 @@ import {
 } from "./StudentDashboardViews";
 
 const BRAND_NAME = "SkoolHarbor";
-const API_BASE =
-  (typeof process !== "undefined" &&
-    process.env &&
-    (process.env.REACT_APP_API_URL || process.env.REACT_APP_API_BASE_URL)) ||
-  "http://localhost:3001";
 
 /* =========================
    HELPERS

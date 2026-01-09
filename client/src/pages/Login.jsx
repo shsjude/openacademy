@@ -17,7 +17,7 @@ export default function Login() {
   const [email, setEmail] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleLogin = () => {
+  const handleLogin = async () => {
     const trimmedEmail = email.trim();
 
     if (!trimmedEmail) {
@@ -28,7 +28,37 @@ export default function Login() {
 
     setIsSubmitting(true);
 
-    auth
+    
+// ✅ Preflight: if email is NOT in our DB, do NOT redirect to Cognito (prevents OTP being sent)
+try {
+  const API_BASE = (process.env.REACT_APP_API_URL || "").replace(/\/$/, "");
+  const resp = await fetch(`${API_BASE}/auth/preflight-login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: trimmedEmail }),
+  });
+
+  if (resp.status === 404) {
+    setIsSubmitting(false);
+    alert("User not found. Please contact your school administrator.");
+    return;
+  }
+
+  if (!resp.ok) {
+    const text = await resp.text().catch(() => "");
+    console.error("Preflight login failed:", resp.status, text);
+    setIsSubmitting(false);
+    alert("Unable to start sign-in. Please try again.");
+    return;
+  }
+} catch (e) {
+  console.error("Preflight login error:", e);
+  setIsSubmitting(false);
+  alert("Unable to start sign-in. Please try again.");
+  return;
+}
+
+auth
       .signinRedirect({
         extraQueryParams: {
           login_hint: trimmedEmail,
