@@ -15,39 +15,25 @@ const router = express.Router();
    Keep config aligned with schooladminreport.js
 */
 
-const AWS_REGION = process.env.AWS_AVATAR_REGION ||
-  "af-south-1";
+const AWS_REGION =
+  process.env.AWS_AVATAR_REGION || process.env.AWS_REGION || "us-east-1";
 
-const AWS_ACCESS_KEY_ID =
-  process.env.AWS_ACCESS_KEY_ID || process.env.AWS_ACCESS_KEY || "";
-const AWS_SECRET_ACCESS_KEY =
-  process.env.AWS_SECRET_ACCESS_KEY || process.env.AWS_SECRET_KEY || "";
+const REPORT_PDF_BUCKET = process.env.AWS_AVATAR_BUCKET || "";
 
-const REPORT_PDF_BUCKET =
-  process.env.AWS_AVATAR_BUCKET ||
-  "";
-
-const s3 =
-  REPORT_PDF_BUCKET && AWS_ACCESS_KEY_ID && AWS_SECRET_ACCESS_KEY
-    ? new S3Client({
-        region: AWS_REGION,
-        credentials: {
-          accessKeyId: AWS_ACCESS_KEY_ID,
-          secretAccessKey: AWS_SECRET_ACCESS_KEY,
-        },
-      })
-    : null;
+// IMPORTANT:
+// Use the default AWS credential provider chain (App Runner / ECS / EC2 IAM role, env vars, etc.)
+// Do NOT require static AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY.
+const s3 = new S3Client({ region: AWS_REGION });
 
 function assertS3Configured() {
-  if (!REPORT_PDF_BUCKET)
-    throw new Error("REPORT bucket not configured. Missing AWS_AVATAR_BUCKET (report PDF bucket).");
-  if (!AWS_ACCESS_KEY_ID || !AWS_SECRET_ACCESS_KEY) {
+  if (!REPORT_PDF_BUCKET) {
     throw new Error(
-      "AWS credentials missing. Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY."
+      "REPORT bucket not configured. Missing AWS_AVATAR_BUCKET (report PDF bucket)."
     );
   }
   if (!s3) throw new Error("S3 client not initialized.");
 }
+ 
 
 function safeText(v) {
   if (v === null || v === undefined) return "";
