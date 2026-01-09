@@ -64,7 +64,7 @@ export function attachDbClient(pool) {
     };
 
     const onClientError = (err) => {
-      // Important: prevent Node crash + mark this request's client as broken
+      // Prevent Node crash + mark this request's client as broken
       clientErrored = true;
 
       console.error("🔴 PostgreSQL client error (per-request client):", {
@@ -177,25 +177,19 @@ export function attachDbClient(pool) {
             } catch (_) {}
 
             // Reconnect and retry once
-            try {
-              const newClient = await pool.connect();
-              client = newClient;
-              clientErrored = false;
-              hasBegunTx = false;
+            const newClient = await pool.connect();
+            client = newClient;
+            clientErrored = false;
+            hasBegunTx = false;
 
-              client.on("error", onClientError);
-              wrapClientQuery(client);
-              req.db = client;
+            client.on("error", onClientError);
+            wrapClientQuery(client);
+            req.db = client;
 
-              dlog(
-                `[attachDbClient] reconnected db client after retryable error | ${safeUrl}`
-              );
+            dlog(`[attachDbClient] reconnected db client after retryable error | ${safeUrl}`);
 
-              // Retry the same query once on the new connection
-              return await client.query(...args);
-            } catch (reconnectErr) {
-              throw reconnectErr;
-            }
+            // Retry the same query once on the new connection
+            return await client.query(...args);
           }
 
           throw err;
@@ -554,7 +548,7 @@ async function hydrateRoleContext(req, authUser) {
 
   // TEACHER
   if (role === "TEACHER") {
-    let teacherUserId = base.user_id;
+    const teacherUserId = base.user_id;
     let teacherId = base.user_id;
 
     const hasTeachersTable = await tableExists(db, "teachers");
@@ -680,6 +674,7 @@ function makeRoleGuard(allowedRoles = []) {
       if (role === "SCHOOLADMIN") roleAliases.add("SCHOOL_ADMIN");
       if (role === "SCHOOL_ADMIN") roleAliases.add("SCHOOLADMIN");
 
+      // ✅ FIX: spread the Set (not [ .roleAliases ])
       const ok = [...roleAliases].some((r) => allowed.includes(r));
 
       if (!ok) {

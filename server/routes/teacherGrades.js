@@ -7,6 +7,8 @@ import "chart.js/auto";
 
 import { S3Client, GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { requireTeacherOrSchoolAdmin } from "./middleware/authMiddleware.js";
+import { makeAdminReportSignedUrlHandler } from "./adminReportSignedUrl.js";
 
 
 const router = express.Router();
@@ -74,6 +76,8 @@ function clampScore0to100(n) {
   if (x > 100) return 100;
   return x;
 }
+
+
 
 /* =========================================================
    SchoolAdmin-generated report PDFs (S3)
@@ -2689,6 +2693,12 @@ router.get(
         .json({ error: err.message || "Failed to list reports" });
     }
   }
+);
+
+router.get(
+  "/grades/admin-reports/:reportId/signed-url",
+  requireTeacherOrSchoolAdmin,
+  makeAdminReportSignedUrlHandler()
 );
 
 router.get(
