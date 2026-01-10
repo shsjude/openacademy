@@ -67,16 +67,23 @@ const S3_EVENT_WEBHOOK_SECRET =
   process.env.S3_EVENT_WEBHOOK_SECRET || process.env.S3_WEBHOOK_SECRET || "";
 
 // Optional: if you use S3->SNS subscription confirmation etc (not required here)
-const s3 =
-  REPORT_PDF_BUCKET && AWS_ACCESS_KEY_ID && AWS_SECRET_ACCESS_KEY
-    ? new S3Client({
-        region: AWS_REGION,
-        credentials: {
-          accessKeyId: AWS_ACCESS_KEY_ID,
-          secretAccessKey: AWS_SECRET_ACCESS_KEY,
-        },
-      })
-    : null;
+// ✅ IMPORTANT: In production on App Runner, prefer the Instance Role (IAM) instead of static keys.
+// - If AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY exist (local dev), we use them.
+// - Otherwise, AWS SDK uses its default credential chain (App Runner role, ECS/IMDS, etc.).
+const s3 = REPORT_PDF_BUCKET
+  ? new S3Client({
+      region: AWS_REGION,
+      ...(AWS_ACCESS_KEY_ID && AWS_SECRET_ACCESS_KEY
+        ? {
+            credentials: {
+              accessKeyId: AWS_ACCESS_KEY_ID,
+              secretAccessKey: AWS_SECRET_ACCESS_KEY,
+            },
+          }
+        : {}),
+    })
+  : null;
+
 
 // Log config once on boot (helps catch region mismatches)
 console.log("🟦 [schooladminreport] S3 config:", {
@@ -87,11 +94,6 @@ console.log("🟦 [schooladminreport] S3 config:", {
 function assertS3Configured() {
   if (!REPORT_PDF_BUCKET)
     throw new Error("REPORT bucket not configured. Missing AWS_AVATAR_BUCKET.");
-  if (!AWS_ACCESS_KEY_ID || !AWS_SECRET_ACCESS_KEY) {
-    throw new Error(
-      "AWS credentials missing. Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY."
-    );
-  }
   if (!s3) throw new Error("S3 client not initialized.");
 }
 
