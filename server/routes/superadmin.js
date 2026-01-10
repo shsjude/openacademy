@@ -1943,6 +1943,7 @@ router.post(
 
         try {
           await client.query("BEGIN");
+      await client.query("SELECT set_config('app.current_tenant_id', $1, true);", [tenant_id]);
 
           for (const row of rows) {
             const emailRaw =
@@ -2058,6 +2059,7 @@ router.post(
 
         try {
           await client.query("BEGIN");
+      await client.query("SELECT set_config('app.current_tenant_id', $1, true);", [tenant_id]);
 
           for (const row of rows) {
             // student fields
