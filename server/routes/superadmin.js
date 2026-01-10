@@ -896,139 +896,277 @@ const collapseAttendanceToOneRowPerDay = (rows = []) => {
  * Works for ALL roles (TEACHER, STUDENT, GUARDIAN, ADMIN, SCHOOLADMIN, etc.)
  */
 router.patch("/users/:userId", requireSuperAdmin, async (req, res) => {
-  const db = req.db;
   const { userId } = req.params;
-  let { email, first_name, last_name, full_name, avatar_url } = req.body || {};
+  const { full_name, first_name, last_name, email, role, is_active, avatar_url } = req.body || {};
 
+  let client;
   try {
-    // Load existing user (need tenant_id for email uniqueness)
-    const existingRes = await db.query(
+    client = await getDbClient(req);
+
+    await client.query("BEGIN");
+
+    // Load existing user so we can set the correct tenant context on THIS connection.
+    const existingRes = await client.query(
       `
-        SELECT
-          user_id,
-          tenant_id,
-          email,
-          first_name,
-          last_name,
-          full_name,
-          avatar_url,
-          role,
-          is_active,
-          created_at
+        SELECT user_id, tenant_id
         FROM users
         WHERE user_id = $1
-        `,
+      `,
       [userId]
     );
 
     if (existingRes.rowCount === 0) {
+      await client.query("ROLLBACK");
       return res.status(404).json({ error: "User not found" });
     }
 
     const existing = existingRes.rows[0];
 
+    // Important: set tenant on the SAME client/connection that will run the UPDATE.
+    await setAppTenant(client, existing.tenant_id);
 
-    // ✅ Superadmin can act across tenants: switch session tenant to the target user's tenant
-    await setAppTenant(db, existing.tenant_id);
-    // --- Email handling (optional but if provided, must be non-empty & unique) ---
-    let newEmail = existing.email;
-    if (email !== undefined && email !== null) {
-      const trimmed = String(email).trim().toLowerCase();
-      if (!trimmed) {
-        return res
-          .status(400)
-          .json({ error: "Email cannot be empty when provided" });
-      }
-      newEmail = trimmed;
-    }
-
-    // If email changed, enforce uniqueness within same tenant
-    if (newEmail !== existing.email) {
-      const dupCheck = await db.query(
-        `
-          SELECT 1
-          FROM users
-          WHERE tenant_id = $1
-            AND email = $2
-            AND user_id <> $3
-          LIMIT 1
-          `,
-        [existing.tenant_id, newEmail, userId]
-      );
-
-      if (dupCheck.rowCount > 0) {
-        return res
-          .status(409)
-          .json({ error: "Email already exists for this school" });
-      }
-    }
-
-    // --- Names & avatar (optional) ---
-    let newFirstName =
-      first_name !== undefined
-        ? String(first_name || "").trim() || null
-        : existing.first_name;
-
-    let newLastName =
-      last_name !== undefined
-        ? String(last_name || "").trim() || null
-        : existing.last_name;
-
-    let newAvatarUrl =
-      avatar_url !== undefined ? avatar_url || null : existing.avatar_url;
-
-    // --- Full name logic ---
-    let newFullName;
-    if (full_name !== undefined && full_name !== null) {
-      const fullTrim = String(full_name).trim();
-      if (fullTrim) {
-        newFullName = fullTrim;
-      } else {
-        // If explicitly given but empty, fall back to first+last or email
-        const combined = `${newFirstName || ""} ${newLastName || ""}`.trim();
-        newFullName = combined || newEmail;
-      }
-    } else {
-      // Not provided: recompute from possibly updated first/last
-      const combined = `${newFirstName || ""} ${newLastName || ""}`.trim();
-      newFullName = combined || newEmail;
-    }
-
-    const updateRes = await db.query(
+    const updateRes = await client.query(
       `
         UPDATE users
         SET
-          email = $1,
-          first_name = $2,
-          last_name = $3,
-          full_name = $4,
-          avatar_url = $5
-        WHERE user_id = $6
-        RETURNING
-          user_id,
-          tenant_id,
-          email,
-          first_name,
-          last_name,
-          full_name,
-          role,
-          is_active,
-          created_at,
-          avatar_url
-        `,
-      [newEmail, newFirstName, newLastName, newFullName, newAvatarUrl, userId]
+          full_name = COALESCE($2, full_name),
+          first_name = COALESCE($3, first_name),
+          last_name = COALESCE($4, last_name),
+          email = COALESCE($5, email),
+          role = COALESCE($6, role),
+          is_active = COALESCE($7, is_active),
+          avatar_url = COALESCE($8, avatar_url)
+        WHERE user_id = $1
+        RETURNING *
+      `,
+      [userId, full_name, first_name, last_name, email, role, is_active, avatar_url]
     );
 
-    if (updateRes.rowCount === 0) {
-      return res.status(404).json({ error: "User not found after update" });
-    }
-
+    await client.query("COMMIT");
     return res.json(updateRes.rows[0]);
   } catch (err) {
+    if (client) {
+      try {
+        await client.query("ROLLBACK");
+      } catch (_) {}
+    }
+
     console.error("❌ Error updating user profile:", err);
     return res.status(500).json({ error: "Failed to update user" });
+  } finally {
+    if (client && typeof client.release === "function") client.release();
   }
 });
+
+/**
+ * Onboard an existing person (by copying their user record) into another tenant (school).
+ * This does NOT "move" the user; it creates a new user_id row under the target tenant_id
+ * because user_id is globally unique and referenced by many tenant-scoped tables.
+ *
+ * Body:
+ *  - target_tenant_id (required)
+ *  - role (optional, defaults to existing user's role)
+ *  - is_active (optional, defaults true)
+ *
+ * Notes:
+ *  - Email uniqueness is per-tenant: users_tenant_id_email_key allows same email in multiple tenants.
+ *  - Cognito user is shared (same email). We best-effort ensure the user exists and is in the requested role group.
+ */
+router.post("/users/:userId/onboard-to-tenant", requireSuperAdmin, async (req, res) => {
+  const { userId } = req.params;
+  const { target_tenant_id, role: targetRole, is_active } = req.body || {};
+
+  if (!target_tenant_id) {
+    return res.status(400).json({ error: "target_tenant_id is required" });
+  }
+
+  let client;
+  try {
+    client = await getDbClient(req);
+    await client.query("BEGIN");
+
+    // Load the source user (from their current tenant)
+    const srcRes = await client.query(
+      `
+        SELECT *
+        FROM users
+        WHERE user_id = $1
+      `,
+      [userId]
+    );
+
+    if (srcRes.rowCount === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Source user not found" });
+    }
+
+    const srcUser = srcRes.rows[0];
+
+    // Validate target tenant exists
+    const tenantRes = await client.query(
+      `
+        SELECT tenant_id
+        FROM tenants
+        WHERE tenant_id = $1
+      `,
+      [target_tenant_id]
+    );
+
+    if (tenantRes.rowCount === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Target tenant not found" });
+    }
+
+    // Prevent duplicate in the target tenant by email
+    const dupRes = await client.query(
+      `
+        SELECT user_id
+        FROM users
+        WHERE tenant_id = $1 AND lower(email) = lower($2)
+        LIMIT 1
+      `,
+      [target_tenant_id, srcUser.email]
+    );
+
+    if (dupRes.rowCount > 0) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({
+        error: "A user with this email already exists in the target tenant",
+        existing_user_id: dupRes.rows[0].user_id,
+      });
+    }
+
+    const finalRole = targetRole || srcUser.role;
+
+    // Switch tenant context to the target tenant before inserting (enforced at DB level)
+    await setAppTenant(client, target_tenant_id);
+
+    const createRes = await client.query(
+      `
+        INSERT INTO users (
+          tenant_id,
+          email,
+          role,
+          full_name,
+          first_name,
+          last_name,
+          avatar_url,
+          is_active,
+          created_at,
+          cognito_sub
+        )
+        VALUES (
+          $1,
+          $2,
+          $3,
+          $4,
+          $5,
+          $6,
+          $7,
+          COALESCE($8, true),
+          NOW(),
+          $9
+        )
+        RETURNING *
+      `,
+      [
+        target_tenant_id,
+        srcUser.email,
+        finalRole,
+        srcUser.full_name,
+        srcUser.first_name,
+        srcUser.last_name,
+        srcUser.avatar_url,
+        is_active,
+        srcUser.cognito_sub,
+      ]
+    );
+
+    const newUser = createRes.rows[0];
+
+    // Best-effort: ensure Cognito user exists + is in the role group
+    try {
+      await ensureCognitoUserAndGroup(newUser.email, finalRole);
+    } catch (cognitoErr) {
+      console.warn("⚠️ Onboarded in DB but Cognito group update failed:", cognitoErr);
+    }
+
+    // Optional: create role-specific row if the schema expects it (best-effort)
+    try {
+      if (finalRole === "STUDENT") {
+        // Copy minimal student row (if source has one, copy fields where possible)
+        const srcStudent = await client.query(
+          `SELECT * FROM students WHERE tenant_id = $1 AND user_id = $2 LIMIT 1`,
+          [srcUser.tenant_id, srcUser.user_id]
+        );
+
+        if (srcStudent.rowCount > 0) {
+          const s = srcStudent.rows[0];
+          await client.query(
+            `
+              INSERT INTO students (tenant_id, user_id, student_no, year_level, entry_year, exit_year, exit_reason, active)
+              VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8, true))
+            `,
+            [
+              target_tenant_id,
+              newUser.user_id,
+              s.student_no,
+              s.year_level,
+              s.entry_year,
+              s.exit_year,
+              s.exit_reason,
+              s.active,
+            ]
+          );
+        } else {
+          await client.query(
+            `INSERT INTO students (tenant_id, user_id, active) VALUES ($1, $2, true)`,
+            [target_tenant_id, newUser.user_id]
+          );
+        }
+      }
+
+      if (finalRole === "GUARDIAN") {
+        const srcGuardian = await client.query(
+          `SELECT * FROM guardians WHERE tenant_id = $1 AND user_id = $2 LIMIT 1`,
+          [srcUser.tenant_id, srcUser.user_id]
+        );
+
+        if (srcGuardian.rowCount > 0) {
+          const g = srcGuardian.rows[0];
+          await client.query(
+            `
+              INSERT INTO guardians (tenant_id, user_id, phone, occupation, address, created_at, updated_at)
+              VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
+            `,
+            [target_tenant_id, newUser.user_id, g.phone, g.occupation, g.address]
+          );
+        } else {
+          await client.query(
+            `INSERT INTO guardians (tenant_id, user_id, created_at, updated_at) VALUES ($1, $2, NOW(), NOW())`,
+            [target_tenant_id, newUser.user_id]
+          );
+        }
+      }
+    } catch (roleErr) {
+      console.warn("⚠️ User onboarded but role-specific row creation failed:", roleErr);
+    }
+
+    await client.query("COMMIT");
+    return res.json({ created: newUser });
+  } catch (err) {
+    if (client) {
+      try {
+        await client.query("ROLLBACK");
+      } catch (_) {}
+    }
+    console.error("❌ Error onboarding user to another tenant:", err);
+    return res.status(500).json({ error: "Failed to onboard user to another tenant" });
+  } finally {
+    if (client && typeof client.release === "function") client.release();
+  }
+});
+
 
 /**
  * PATCH /superadmin/students/:studentId
@@ -1421,12 +1559,33 @@ router.patch("/guardians/:guardianId", requireSuperAdmin, async (req, res) => {
  * Also attempts to delete the user from Cognito (and thus from any groups).
  */
 router.delete("/users/:userId", requireSuperAdmin, async (req, res) => {
-  const db = req.db;
   const { userId } = req.params;
 
+  let client;
   try {
+    client = await getDbClient(req);
+    await client.query("BEGIN");
+
+    // Load tenant so we can apply tenant context on THIS connection before delete.
+    const existingRes = await client.query(
+      `
+        SELECT user_id, tenant_id
+        FROM users
+        WHERE user_id = $1
+      `,
+      [userId]
+    );
+
+    if (existingRes.rowCount === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "User not found" });
+    }
+
+    const existing = existingRes.rows[0];
+    await setAppTenant(client, existing.tenant_id);
+
     // First delete from DB (so FK constraints are respected)
-    const result = await db.query(
+    const result = await client.query(
       `
         DELETE FROM users
         WHERE user_id = $1
@@ -1435,35 +1594,28 @@ router.delete("/users/:userId", requireSuperAdmin, async (req, res) => {
       [userId]
     );
 
-    if (result.rowCount === 0) {
-      return res.status(404).json({ error: "User not found" });
-    }
+    await client.query("COMMIT");
 
-    const { email, full_name } = result.rows[0];
-
-    // Then, best-effort delete from Cognito
-    if (email) {
+    // Then delete from Cognito (best-effort)
+    if (result.rowCount > 0) {
+      const deletedUser = result.rows[0];
       try {
-        await deleteCognitoUser(email);
-        console.log(
-          `[superadmin] Deleted Cognito user for ${email} (name: ${full_name || "N/A"})`
-        );
-      } catch (cogErr) {
-        // Don't fail the whole request if Cognito delete fails
-        console.error(
-          "[superadmin] Failed to delete Cognito user:",
-          email,
-          cogErr.name,
-          cogErr.message
-        );
+        await cognitoAdminDeleteUser(deletedUser.email);
+        console.log(`✅ Deleted user from Cognito: ${deletedUser.email}`);
+      } catch (cognitoErr) {
+        console.warn("⚠️ Deleted from DB but failed to delete from Cognito:", cognitoErr);
       }
+      return res.json({ deleted: deletedUser });
     }
 
-    return res.json({
-      success: true,
-      message: `User ${email} deleted`,
-    });
+    return res.status(404).json({ error: "User not found" });
   } catch (err) {
+    if (client) {
+      try {
+        await client.query("ROLLBACK");
+      } catch (_) {}
+    }
+
     console.error("❌ Error deleting user:", err);
 
     if (err.code === "23503") {
@@ -1475,6 +1627,8 @@ router.delete("/users/:userId", requireSuperAdmin, async (req, res) => {
     }
 
     return res.status(500).json({ error: "Failed to delete user" });
+  } finally {
+    if (client && typeof client.release === "function") client.release();
   }
 });
 
