@@ -1,4 +1,3 @@
-// C:\Users\otunb\openacademy\server\middleware\authMiddleware.js
 import dotenv from "dotenv";
 dotenv.config();
 
@@ -105,7 +104,7 @@ export function attachDbClient(pool) {
     /**
      * Final cleanup for the request (runs once).
      * - Rolls back if needed (best effort)
-     * - Resets tenant config
+     * - Resets tenant config + superadmin flag
      * - Releases or destroys
      */
     const finalCleanup = async (forceDestroy = false) => {
@@ -130,11 +129,21 @@ export function attachDbClient(pool) {
 
       // Ensure tenant context doesn't leak (only if we’re not destroying)
       if (!clientErrored && !forceDestroy) {
+        // Reset tenant pin
         try {
           await c.query("RESET app.current_tenant_id");
         } catch (_) {
           try {
             await c.query("SELECT set_config('app.current_tenant_id', '', false);");
+          } catch (_) {}
+        }
+
+        // ✅ Reset superadmin flag too
+        try {
+          await c.query("RESET app.is_superadmin");
+        } catch (_) {
+          try {
+            await c.query("SELECT set_config('app.is_superadmin', '', false);");
           } catch (_) {}
         }
       }
@@ -324,6 +333,20 @@ async function setSessionTenant(db, tenantId) {
 }
 
 /**
+ * ✅ SuperAdmin context:
+ * - clear tenant pin
+ * - set a dedicated superadmin session flag
+ *
+ * NOTE: This ONLY helps if your DB RLS policies are updated to honor app.is_superadmin.
+ */
+async function setSessionSuperAdmin(db) {
+  // Clear tenant pin
+  await db.query("SELECT set_config('app.current_tenant_id', '', false);");
+  // Mark session as superadmin
+  await db.query("SELECT set_config('app.is_superadmin', 'true', false);");
+}
+
+/**
  * Try to load user with tenant_name.
  * If tenants join is blocked by RLS, fallback to users-only.
  */
@@ -419,7 +442,14 @@ async function loadAuthUser(req) {
     role: normalizeRole(user.role),
   };
 
-  await setSessionTenant(db, user.tenant_id);
+  // ✅ IMPORTANT CHANGE:
+  // - SUPERADMIN: do NOT pin tenant_id; set superadmin session flag instead
+  // - everyone else: normal tenant pin
+  if (req.authUser.role === "SUPERADMIN") {
+    await setSessionSuperAdmin(db);
+  } else {
+    await setSessionTenant(db, user.tenant_id);
+  }
 
   console.log(
     `[authMiddleware] ✅ loadAuthUser | user_id=${req.authUser.user_id} tenant_id=${req.authUser.tenant_id} role=${req.authUser.role} email=${req.authUser.email || "n/a"}`
