@@ -14,6 +14,25 @@ const router = express.Router();
 
 const upload = multer({ storage: multer.memoryStorage() });
 
+
+// ---- DB client helper (works with Pool, PoolClient, or already-connected Client) ----
+const getDbClient = async (db) => {
+  // If middleware already attached a connected client (PoolClient) it usually has .query and .release
+  if (db && typeof db.query === "function" && typeof db.release === "function") {
+    return { client: db, shouldRelease: false };
+  }
+
+  // If db is a Pool (has .connect), grab a dedicated client for transactions
+  if (db && typeof db.connect === "function") {
+    const c = await db.connect();
+    return { client: c, shouldRelease: true };
+  }
+
+  // Fallback: treat it as a query-capable object
+  return { client: db, shouldRelease: false };
+};
+
+
 /**
  * GET /superadmin/tenants
  * List all tenant schools (excluding the SUPERADMIN tenant)
@@ -89,7 +108,7 @@ router.post("/tenants", requireSuperAdmin, async (req, res) => {
 router.delete("/tenants/:tenantId", requireSuperAdmin, async (req, res) => {
   const { tenantId } = req.params;
   const db = req.db;
-  const client = await db.connect();
+  const { client, shouldRelease } = await getDbClient(db);
 
   // We'll collect the tenant's users (email/full_name) so we can
   // delete them from Cognito AFTER the DB transaction commits.
@@ -270,7 +289,7 @@ router.delete("/tenants/:tenantId", requireSuperAdmin, async (req, res) => {
 
     return res.status(500).json({ error: "Failed to delete tenant" });
   } finally {
-    client.release();
+    if (shouldRelease) client.release();
   }
 });
 
@@ -412,7 +431,7 @@ router.post(
   requireSuperAdmin,
   async (req, res) => {
     const db = req.db;
-    const client = await db.connect();
+    const { client, shouldRelease } = await getDbClient(db);
 
     try {
       const {
@@ -495,7 +514,7 @@ router.post(
       console.error("[superadmin] /users/create error:", err);
       return res.status(500).json({ error: err.message || "Server error" });
     } finally {
-      client.release();
+      if (shouldRelease) client.release();
     }
   }
 );
@@ -552,7 +571,7 @@ router.patch("/users/:userId/active", requireSuperAdmin, async (req, res) => {
     return res.status(400).json({ error: "is_active boolean is required" });
   }
 
-  const client = await db.connect();
+  const { client, shouldRelease } = await getDbClient(db);
 
   try {
     await client.query("BEGIN");
@@ -713,7 +732,7 @@ router.patch("/users/:userId/active", requireSuperAdmin, async (req, res) => {
     console.error("❌ Error updating user active flag:", err);
     return res.status(500).json({ error: "Failed to update user" });
   } finally {
-    client.release();
+    if (shouldRelease) client.release();
   }
 });
 // --- Attendance helpers (one calendar day = one record) ---
@@ -1022,7 +1041,7 @@ router.patch("/students/:studentId", requireSuperAdmin, async (req, res) => {
     avatar_url,
   } = req.body || {};
 
-  const client = await db.connect();
+  const { client, shouldRelease } = await getDbClient(db);
 
   try {
     await client.query("BEGIN");
@@ -1186,7 +1205,7 @@ router.patch("/students/:studentId", requireSuperAdmin, async (req, res) => {
     console.error("❌ Error updating student:", err);
     return res.status(500).json({ error: "Failed to update student" });
   } finally {
-    client.release();
+    if (shouldRelease) client.release();
   }
 });
 
@@ -1212,7 +1231,7 @@ router.patch("/guardians/:guardianId", requireSuperAdmin, async (req, res) => {
   let { phone, address, email, first_name, last_name, full_name, avatar_url } =
     req.body || {};
 
-  const client = await db.connect();
+  const { client, shouldRelease } = await getDbClient(db);
 
   try {
     await client.query("BEGIN");
@@ -1374,7 +1393,7 @@ router.patch("/guardians/:guardianId", requireSuperAdmin, async (req, res) => {
     console.error("❌ Error updating guardian:", err);
     return res.status(500).json({ error: "Failed to update guardian" });
   } finally {
-    client.release();
+    if (shouldRelease) client.release();
   }
 });
 
@@ -1471,7 +1490,7 @@ router.post(
         });
       }
 
-      const client = await db.connect();
+      const { client, shouldRelease } = await getDbClient(db);
       try {
         await client.query("BEGIN");
 
@@ -1669,7 +1688,7 @@ router.post(
           .status(500)
           .json({ error: "Failed to create student/guardian records" });
       } finally {
-        client.release();
+        if (shouldRelease) client.release();
       }
     } catch (err) {
       console.error("❌ Error in /students-guardians/create:", err);
@@ -1745,7 +1764,7 @@ router.post(
 
       // TEACHER / ADMIN bulk flow
       if (roleUpper === "TEACHER" || roleUpper === "ADMIN") {
-        const client = await db.connect();
+        const { client, shouldRelease } = await getDbClient(db);
         let inserted = 0;
         let skippedExisting = 0;
         let skippedMissingEmail = 0;
@@ -1855,13 +1874,13 @@ router.post(
           );
           return res.status(500).json({ error: "Failed to import users" });
         } finally {
-          client.release();
+          if (shouldRelease) client.release();
         }
       }
 
       // STUDENT / GUARDIAN flow: each row = student + guardian combo
       if (roleUpper === "STUDENT" || roleUpper === "GUARDIAN") {
-        const client = await db.connect();
+        const { client, shouldRelease } = await getDbClient(db);
         let pairsInserted = 0;
         let skippedMissingPair = 0;
 
@@ -2144,7 +2163,7 @@ router.post(
             .status(500)
             .json({ error: "Failed to import student/guardian data" });
         } finally {
-          client.release();
+          if (shouldRelease) client.release();
         }
       }
 
@@ -2482,7 +2501,7 @@ router.post(
         .json({ error: "tenant_id and student_id are required" });
     }
 
-    const client = await db.connect();
+    const { client, shouldRelease } = await getDbClient(db);
 
     try {
       await client.query(
@@ -2596,7 +2615,7 @@ router.post(
         .status(500)
         .json({ error: "Failed to enroll student in section" });
     } finally {
-      client.release();
+      if (shouldRelease) client.release();
     }
   }
 );
@@ -3862,7 +3881,7 @@ router.put(
         .json({ error: "blocksByDay object is required in request body" });
     }
 
-    const client = await db.connect();
+    const { client, shouldRelease } = await getDbClient(db);
 
     try {
       await client.query(
@@ -3962,7 +3981,7 @@ router.put(
         .status(500)
         .json({ error: "Failed to save section timetable" });
     } finally {
-      client.release();
+      if (shouldRelease) client.release();
     }
   }
 );
@@ -4209,7 +4228,7 @@ router.post("/sections", requireSuperAdmin, async (req, res) => {
       }
     }
 
-    const client = await db.connect();
+    const { client, shouldRelease } = await getDbClient(db);
 
     try {
       await client.query(
@@ -4420,7 +4439,7 @@ router.post("/sections", requireSuperAdmin, async (req, res) => {
         error: err.message || "Failed to create section",
       });
     } finally {
-      client.release();
+      if (shouldRelease) client.release();
     }
   } catch (outerErr) {
     console.error("❌ Outer error creating section:", outerErr);
@@ -4813,7 +4832,7 @@ router.put(
         });
       }
 
-      const client = await db.connect();
+      const { client, shouldRelease } = await getDbClient(db);
 
       try {
         await client.query(
@@ -4919,7 +4938,7 @@ router.put(
           .status(500)
           .json({ error: "Failed to save period templates" });
       } finally {
-        client.release();
+        if (shouldRelease) client.release();
       }
     } catch (outerErr) {
       console.error("❌ Outer error saving period templates:", outerErr);
