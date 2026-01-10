@@ -333,6 +333,9 @@ router.get("/users", requireSuperAdmin, async (req, res) => {
         .json({ error: "tenant_id query param is required" });
     }
 
+    // SUPERADMIN can operate across tenants: set session tenant for RLS / triggers
+    await setAppTenant(db, tenant_id);
+
     const pageNum = Number(page) || 1;
     const limitNum = Number(limit) || 10;
     const offset = (pageNum - 1) * limitNum;
@@ -477,6 +480,9 @@ router.post(
       const full_name = `${first_name} ${last_name}`.trim();
 
       await client.query("BEGIN");
+
+    // SUPERADMIN can create users for any tenant; set tenant context before any writes
+    await setAppTenant(client, tenant_id);
 
       // Insert user into your DB
       const insertSql = `
@@ -1665,6 +1671,9 @@ router.post(
       const { client, shouldRelease } = await getDbClient(db);
       try {
         await client.query("BEGIN");
+
+        // SUPERADMIN can create/link records for any tenant; set tenant context before any writes
+        await setAppTenant(client, tenant_id);
 
         const studentEmail = String(student.email).trim().toLowerCase();
         const sFirst = (student.first_name || "").trim();
