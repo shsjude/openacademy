@@ -96,6 +96,16 @@ router.delete("/tenants/:tenantId", requireSuperAdmin, async (req, res) => {
   let tenantUsers = [];
   let committed = false;
 
+  // Helper: only delete from tables that actually exist (prod/local schema drift safe)
+  const getExistingTables = async () => {
+    const tRes = await client.query(
+      `SELECT table_name
+       FROM information_schema.tables
+       WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`
+    );
+    return new Set((tRes.rows || []).map((r) => r.table_name));
+  };
+
   try {
     await client.query("BEGIN");
 
@@ -137,55 +147,82 @@ router.delete("/tenants/:tenantId", requireSuperAdmin, async (req, res) => {
     );
     tenantUsers = tenantUsersRes.rows || [];
 
-    // 1) Activity/grades/submissions/enrollments/etc.
-    await client.query("DELETE FROM attendance WHERE tenant_id = $1;", [
-      tenantId,
-    ]);
-    await client.query("DELETE FROM submissions WHERE tenant_id = $1;", [
-      tenantId,
-    ]);
-    await client.query("DELETE FROM grades WHERE tenant_id = $1;", [tenantId]);
-    await client.query("DELETE FROM enrollments WHERE tenant_id = $1;", [
-      tenantId,
-    ]);
-    await client.query("DELETE FROM unit_standards WHERE tenant_id = $1;", [
-      tenantId,
-    ]);
-    await client.query("DELETE FROM units WHERE tenant_id = $1;", [tenantId]);
-    await client.query("DELETE FROM tasks WHERE tenant_id = $1;", [tenantId]);
-    await client.query("DELETE FROM student_guardians WHERE tenant_id = $1;", [
-      tenantId,
-    ]);
-    await client.query("DELETE FROM files WHERE tenant_id = $1;", [tenantId]);
+    // Load table list once so we can safely delete even if prod/local schema differs.
+    const existingTables = await getExistingTables();
 
-    // 2) Guardians/students (after join tables gone)
-    await client.query("DELETE FROM guardians WHERE tenant_id = $1;", [
-      tenantId,
-    ]);
-    await client.query("DELETE FROM students WHERE tenant_id = $1;", [
-      tenantId,
-    ]);
+    const deleteTenantRows = async (tableName) => {
+      if (!existingTables.has(tableName)) return;
+      // tableName is hard-coded from our allowlist below (NOT user input)
+      await client.query(`DELETE FROM ${tableName} WHERE tenant_id = $1;`, [
+        tenantId,
+      ]);
+    };
 
-    // 3) Class structure & curriculum
-    await client.query("DELETE FROM sections WHERE tenant_id = $1;", [
-      tenantId,
-    ]);
-    await client.query("DELETE FROM classes WHERE tenant_id = $1;", [tenantId]);
-    await client.query("DELETE FROM strands WHERE tenant_id = $1;", [tenantId]);
-    await client.query("DELETE FROM standards WHERE tenant_id = $1;", [
-      tenantId,
-    ]);
-    await client.query("DELETE FROM subjects WHERE tenant_id = $1;", [
-      tenantId,
-    ]);
-    await client.query("DELETE FROM curriculums WHERE tenant_id = $1;", [
-      tenantId,
-    ]);
+    // ✅ IMPORTANT: delete in dependency-safe order.
+    // (Messages/threads reference users; submissions/grades reference tasks/students; units/sections, etc.)
+    const deleteOrder = [
+      // Messaging / notifications
+      "messages",
+      "message_thread_participants",
+      "message_threads",
+      "guardian_notifications",
 
-    // 4) Users for that tenant (DB only, Cognito handled after COMMIT)
-    await client.query("DELETE FROM users WHERE tenant_id = $1;", [tenantId]);
+      // Submissions / grading / attendance
+      "task_submission_annotations",
+      "task_submissions", // current schema
+      "submissions", // legacy schema (safe if missing)
+      "grades",
+      "attendance",
 
-    // 5) Finally, remove tenant row
+      // Enrollments / roster joins
+      "enrollments",
+
+      // Timetable / calendar (if present)
+      "section_timetable_slots",
+      "section_timetables",
+      "school_calendar_event_year_levels",
+      "school_calendar_events",
+      "school_terms",
+      "school_period_templates",
+
+      // Unit planning artifacts
+      "unit_plan_documents",
+      "unit_standards",
+
+      // Teaching artifacts
+      "tasks",
+      "units",
+
+      // Class structure
+      "sections",
+      "classes",
+
+      // Guardian/student joins
+      "student_guardians",
+
+      // Files (often reference users)
+      "files",
+
+      // People (guardians/students usually reference users)
+      "guardians",
+      "students",
+
+      // Curriculum (may be referenced by tasks/classes)
+      "strands",
+      "standards",
+      "subjects",
+      "subject_groups",
+      "curriculums",
+
+      // Users last (Cognito cleanup happens after commit)
+      "users",
+    ];
+
+    for (const table of deleteOrder) {
+      await deleteTenantRows(table);
+    }
+
+    // Finally, remove tenant row
     await client.query("DELETE FROM tenants WHERE tenant_id = $1;", [tenantId]);
 
     await client.query("COMMIT");
@@ -224,11 +261,19 @@ router.delete("/tenants/:tenantId", requireSuperAdmin, async (req, res) => {
       await client.query("ROLLBACK");
     }
     console.error("❌ Error deleting tenant:", err);
+
+    // If this is a FK error or missing table error, log details for faster debugging.
+    // (Keeps response clean for client)
+    if (err && err.code) {
+      console.error("[superadmin] PG error code:", err.code);
+    }
+
     return res.status(500).json({ error: "Failed to delete tenant" });
   } finally {
     client.release();
   }
 });
+
 
 
 /**
