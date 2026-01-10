@@ -12,6 +12,18 @@ import {
 
 const router = express.Router();
 
+
+/**
+ * Sets the per-connection tenant context used by RLS + enforce_tenant_id().
+ * Superadmin endpoints often act on rows from OTHER tenants, so we must
+ * switch app.current_tenant_id to the target tenant before UPDATE/INSERT/DELETE.
+ * (The connection is released per-request by attachDbClient(), which resets it.)
+ */
+async function setAppTenant(db, tenantId) {
+  if (!tenantId) return;
+  await db.query("SELECT set_config('app.current_tenant_id', $1, false);", [tenantId]);
+}
+
 const upload = multer({ storage: multer.memoryStorage() });
 
 
@@ -595,6 +607,9 @@ router.patch("/users/:userId/active", requireSuperAdmin, async (req, res) => {
     const tenantId = userRow.tenant_id;
     const role = (userRow.role || "").toUpperCase();
 
+
+    // ✅ Superadmin can act across tenants: switch session tenant to the target row's tenant
+    await setAppTenant(client, tenantId);
     console.log("▶ Current user row:", userRow);
 
     // 2) Update the users table
@@ -912,6 +927,9 @@ router.patch("/users/:userId", requireSuperAdmin, async (req, res) => {
 
     const existing = existingRes.rows[0];
 
+
+    // ✅ Superadmin can act across tenants: switch session tenant to the target user's tenant
+    await setAppTenant(db, existing.tenant_id);
     // --- Email handling (optional but if provided, must be non-empty & unique) ---
     let newEmail = existing.email;
     if (email !== undefined && email !== null) {
