@@ -128,9 +128,8 @@ export function attachDbClient(pool) {
         } catch (_) {}
       }
 
-      // Ensure session context doesn't leak (only if we’re not destroying)
+      // Ensure tenant context doesn't leak (only if we’re not destroying)
       if (!clientErrored && !forceDestroy) {
-        // Tenant scope
         try {
           await c.query("RESET app.current_tenant_id");
         } catch (_) {
@@ -138,24 +137,6 @@ export function attachDbClient(pool) {
             await c.query("SELECT set_config('app.current_tenant_id', '', false);");
           } catch (_) {}
         }
-
-        // Superadmin / role flags
-        try {
-          await c.query("RESET app.is_superadmin");
-        } catch (_) {
-          try {
-            await c.query("SELECT set_config('app.is_superadmin', '', false);");
-          } catch (_) {}
-        }
-
-        try {
-          await c.query("RESET app.current_user_role");
-        } catch (_) {
-          try {
-            await c.query("SELECT set_config('app.current_user_role', '', false);");
-          } catch (_) {}
-        }
-      }
       }
 
       try {
@@ -256,6 +237,7 @@ export function attachDbClient(pool) {
         return next(err);
       });
   };
+}
 
 // -------------------- AUTH BELOW --------------------
 
@@ -342,35 +324,7 @@ async function verifyCognitoTokenFromHeader(req) {
  * Set tenant context for remainder of THIS REQUEST/CONNECTION.
  * attachDbClient() resets it on release.
  */
-async function setSessionTenant(db, tenantId, role) {
-  const normalizedRole = normalizeRole(role);
-
-  // Always stamp role/user flags for DB-side helpers (RLS/triggers)
-  // NOTE: set_config(..., false) => scoped to the current transaction/connection.
-  try {
-    await db.query("SELECT set_config('app.current_user_role', $1, false);", [normalizedRole || ""]);
-  } catch (_) {}
-
-  // SUPERADMIN: do NOT bind this connection to a specific tenant.
-  // Tenant-scoped operations that need a tenant must set it explicitly in the route.
-  if (normalizedRole === "SUPERADMIN") {
-    try {
-      await db.query("SELECT set_config('app.is_superadmin', 'true', false);");
-    } catch (_) {}
-
-    // Clear tenant context so tenant enforcement can treat this as "not scoped"
-    // (works with policies using NULLIF(current_setting(..., true),'')::uuid)
-    try {
-      await db.query("SELECT set_config('app.current_tenant_id', '', false);");
-    } catch (_) {}
-    return;
-  }
-
-  // Non-superadmin: bind to tenant
-  try {
-    await db.query("SELECT set_config('app.is_superadmin', 'false', false);");
-  } catch (_) {}
-
+async function setSessionTenant(db, tenantId) {
   if (!tenantId) return;
   await db.query("SELECT set_config('app.current_tenant_id', $1, false);", [tenantId]);
 }
@@ -471,7 +425,7 @@ async function loadAuthUser(req) {
     role: normalizeRole(user.role),
   };
 
-  await setSessionTenant(db, user.tenant_id, req.authUser.role);
+  await setSessionTenant(db, user.tenant_id);
 
   console.log(
     `[authMiddleware] ✅ loadAuthUser | user_id=${req.authUser.user_id} tenant_id=${req.authUser.tenant_id} role=${req.authUser.role} email=${req.authUser.email || "n/a"}`
