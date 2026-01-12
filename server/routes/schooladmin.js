@@ -7,6 +7,11 @@ import {
   ensureCognitoUserAndGroup,
   deleteCognitoUser,
 } from "../middleware/cognitoHelpers.js";
+import {
+  sendWelcomeEmail,
+  sendGoodbyeEmail,
+  sendAccountEmailChangedEmail,
+} from "./mailer.js";
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage() });
@@ -414,6 +419,17 @@ router.post("/users/create", requireSchoolAdmin, async (req, res) => {
 
     await db.query("COMMIT");
 
+    // Email (non-blocking)
+    try {
+      await sendWelcomeEmail({
+        to: emailLower,
+        fullName: full_name || emailLower,
+        role: normalizedRole,
+      });
+    } catch (mailErr) {
+      console.warn("[schooladmin] welcome email failed:", emailLower, mailErr?.message);
+    }
+
     return res.json({
       message: "User created successfully",
       user,
@@ -572,6 +588,27 @@ router.patch("/users/:userId/active", requireSchoolAdmin, async (req, res) => {
     }
 
     await db.query("COMMIT");
+
+    // Email (non-blocking)
+    try {
+      const oldEmail = String(existing.email || "").trim().toLowerCase();
+      const nextEmail = String(updatedUser.email || "").trim().toLowerCase();
+      if (oldEmail && nextEmail && oldEmail !== nextEmail) {
+        await sendAccountEmailChangedEmail({
+          oldEmail,
+          newEmail: nextEmail,
+          fullName: updatedUser.full_name || nextEmail,
+        });
+        await sendWelcomeEmail({
+          to: nextEmail,
+          fullName: updatedUser.full_name || nextEmail,
+          role: updatedUser.role,
+        });
+      }
+    } catch (mailErr) {
+      console.warn("[schooladmin] email change notifications failed:", mailErr?.message);
+    }
+
     return res.json(updatedUser);
   } catch (err) {
     try {
@@ -819,6 +856,15 @@ router.delete("/users/:userId", requireSchoolAdmin, async (req, res) => {
       }
     }
 
+    // Email (non-blocking)
+    try {
+      if (email) {
+        await sendGoodbyeEmail({ to: String(email).trim().toLowerCase(), fullName: full_name || email });
+      }
+    } catch (mailErr) {
+      console.warn("[schooladmin] goodbye email failed:", email, mailErr?.message);
+    }
+
     return res.json({
       success: true,
       message: `User ${email} deleted`,
@@ -1061,6 +1107,26 @@ router.patch("/students/:studentId", requireSchoolAdmin, async (req, res) => {
 
     await db.query("COMMIT");
 
+    // Email (non-blocking)
+    try {
+      const oldEmail = String(existing.email || "").trim().toLowerCase();
+      const nextEmail = String(userUpdate.rows[0]?.email || "").trim().toLowerCase();
+      if (oldEmail && nextEmail && oldEmail !== nextEmail) {
+        await sendAccountEmailChangedEmail({
+          oldEmail,
+          newEmail: nextEmail,
+          fullName: userUpdate.rows[0]?.full_name || nextEmail,
+        });
+        await sendWelcomeEmail({
+          to: nextEmail,
+          fullName: userUpdate.rows[0]?.full_name || nextEmail,
+          role: userUpdate.rows[0]?.role || existing.role,
+        });
+      }
+    } catch (mailErr) {
+      console.warn("[schooladmin] student email change notifications failed:", mailErr?.message);
+    }
+
     return res.json({
       student: studentUpdate.rows[0],
       user: userUpdate.rows[0],
@@ -1284,6 +1350,26 @@ router.patch("/guardians/:guardianId", requireSchoolAdmin, async (req, res) => {
 
     await db.query("COMMIT");
 
+    // Email (non-blocking)
+    try {
+      const oldEmail = String(existing.email || "").trim().toLowerCase();
+      const nextEmail = String(userUpdate.rows[0]?.email || "").trim().toLowerCase();
+      if (oldEmail && nextEmail && oldEmail !== nextEmail) {
+        await sendAccountEmailChangedEmail({
+          oldEmail,
+          newEmail: nextEmail,
+          fullName: userUpdate.rows[0]?.full_name || nextEmail,
+        });
+        await sendWelcomeEmail({
+          to: nextEmail,
+          fullName: userUpdate.rows[0]?.full_name || nextEmail,
+          role: userUpdate.rows[0]?.role || existing.role,
+        });
+      }
+    } catch (mailErr) {
+      console.warn("[schooladmin] guardian email change notifications failed:", mailErr?.message);
+    }
+
     return res.json({
       guardian: guardianUpdate.rows[0],
       user: userUpdate.rows[0],
@@ -1338,6 +1424,7 @@ router.post(
 
       // STUDENT USER
       let studentUserId;
+      let studentUserIsNew = false;
       const sUserExisting = await db.query(
         `
         SELECT user_id, role
@@ -1360,6 +1447,7 @@ router.post(
           [tenant_id, studentEmail, sFirst || null, sLast || null, sFull]
         );
         studentUserId = sUserIns.rows[0].user_id;
+        studentUserIsNew = true;
       }
 
       // STUDENT row
@@ -1401,6 +1489,7 @@ router.post(
 
       // GUARDIAN USER
       let guardianUserId;
+      let guardianUserIsNew = false;
       const gUserExisting = await db.query(
         `
         SELECT user_id, role
@@ -1423,6 +1512,7 @@ router.post(
           [tenant_id, guardianEmail, gFirst || null, gLast || null, gFull]
         );
         guardianUserId = gUserIns.rows[0].user_id;
+        guardianUserIsNew = true;
       }
 
       // GUARDIAN row
@@ -1484,6 +1574,18 @@ router.post(
       }
 
       await db.query("COMMIT");
+
+      // Email (non-blocking)
+      try {
+        if (studentUserIsNew) {
+          await sendWelcomeEmail({ to: studentEmail, fullName: sFull, role: "STUDENT" });
+        }
+        if (guardianUserIsNew) {
+          await sendWelcomeEmail({ to: guardianEmail, fullName: gFull, role: "GUARDIAN" });
+        }
+      } catch (mailErr) {
+        console.warn("[schooladmin] welcome emails (student/guardian create) failed:", mailErr?.message);
+      }
 
       // Cognito sync (non-blocking)
       try {
@@ -1569,6 +1671,7 @@ router.post(
         let inserted = 0;
         let skippedExisting = 0;
         let skippedMissingEmail = 0;
+        const newlyInserted = [];
 
         try {
           await db.query("BEGIN");
@@ -1640,6 +1743,7 @@ router.post(
             );
 
             inserted++;
+            newlyInserted.push({ email, fullName, role: roleUpper });
 
             try {
               await syncCognitoUser({
@@ -1657,6 +1761,17 @@ router.post(
           }
 
           await db.query("COMMIT");
+
+          // Email (non-blocking)
+          try {
+            for (const u of newlyInserted) {
+              try {
+                await sendWelcomeEmail({ to: u.email, fullName: u.fullName || u.email, role: u.role });
+              } catch (mailErr) {
+                console.warn("[schooladmin] bulk welcome email failed:", u.email, mailErr?.message);
+              }
+            }
+          } catch (_) {}
 
           return res.json({
             success: true,
@@ -1683,6 +1798,8 @@ router.post(
       if (roleUpper === "STUDENT" || roleUpper === "GUARDIAN") {
         let pairsInserted = 0;
         let skippedMissingPair = 0;
+        const newStudentUsers = [];
+        const newGuardianUsers = [];
 
         try {
           await db.query("BEGIN");
@@ -1804,6 +1921,7 @@ router.post(
                 [tenant_id, studentEmail, sFirst || null, sLast || null, sFull]
               );
               studentUserId = sUserIns.rows[0].user_id;
+              newStudentUsers.push({ email: studentEmail, fullName: sFull, role: "STUDENT" });studentUserId = sUserIns.rows[0].user_id;
             }
 
             // STUDENT row
@@ -1867,6 +1985,7 @@ router.post(
                 [tenant_id, guardianEmail, gFirst || null, gLast || null, gFull]
               );
               guardianUserId = gUserIns.rows[0].user_id;
+              newGuardianUsers.push({ email: guardianEmail, fullName: gFull, role: "GUARDIAN" });
             }
 
             // GUARDIAN row
@@ -1951,6 +2070,18 @@ router.post(
           }
 
           await db.query("COMMIT");
+
+
+          // Email (non-blocking)
+          try {
+            for (const u of [...newStudentUsers, ...newGuardianUsers]) {
+              try {
+                await sendWelcomeEmail({ to: u.email, fullName: u.fullName || u.email, role: u.role });
+              } catch (mailErr) {
+                console.warn("[schooladmin] bulk welcome email failed:", u.email, mailErr?.message);
+              }
+            }
+          } catch (_) {}
 
           return res.json({
             success: true,
