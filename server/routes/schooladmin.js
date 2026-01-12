@@ -477,7 +477,7 @@ router.patch("/users/:userId/active", requireSchoolAdmin, async (req, res) => {
 
     const userRes = await db.query(
       `
-        SELECT user_id, tenant_id, role, is_active
+        SELECT user_id, tenant_id, email, full_name, role, is_active
         FROM users
         WHERE user_id = $1
           AND tenant_id = $2
@@ -591,17 +591,17 @@ router.patch("/users/:userId/active", requireSchoolAdmin, async (req, res) => {
 
     // Email (non-blocking)
     try {
-      const oldEmail = String(existing.email || "").trim().toLowerCase();
+      const oldEmail = String(userRow?.email || "").trim().toLowerCase();
       const nextEmail = String(updatedUser.email || "").trim().toLowerCase();
       if (oldEmail && nextEmail && oldEmail !== nextEmail) {
         await sendAccountEmailChangedEmail({
           oldEmail,
           newEmail: nextEmail,
-          fullName: updatedUser.full_name || nextEmail,
+          fullName: updatedUser.full_name || userRow?.full_name || nextEmail,
         });
         await sendWelcomeEmail({
           to: nextEmail,
-          fullName: updatedUser.full_name || nextEmail,
+          fullName: updatedUser.full_name || userRow?.full_name || nextEmail,
           role: updatedUser.role,
         });
       }
@@ -803,6 +803,30 @@ router.patch("/users/:userId", requireSchoolAdmin, async (req, res) => {
     }
 
     await db.query("COMMIT");
+
+    // Email (non-blocking) + debug logs
+    try {
+      const oldEmail = String(existing.email || "").trim().toLowerCase();
+      const nextEmail = String(updatedUser.email || "").trim().toLowerCase();
+
+      console.log("[schooladmin] PATCH /users/:userId email check:", {
+        userId,
+        oldEmail,
+        nextEmail,
+        emailChanged: !!(oldEmail && nextEmail && oldEmail !== nextEmail),
+      });
+
+      if (oldEmail && nextEmail && oldEmail !== nextEmail) {
+        await sendAccountEmailChangedEmail({
+          oldEmail,
+          newEmail: nextEmail,
+          fullName: updatedUser.full_name || nextEmail,
+        });
+      }
+    } catch (mailErr) {
+      console.warn("[schooladmin] account email change notification failed:", mailErr?.message);
+    }
+
     return res.json(updatedUser);
   } catch (err) {
     try {

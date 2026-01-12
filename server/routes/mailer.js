@@ -2,6 +2,7 @@
 import nodemailer from "nodemailer";
 
 let _transporter = null;
+let _verified = false;
 
 function getBool(v) {
   if (v === true || v === false) return v;
@@ -24,6 +25,16 @@ function getTransporter() {
     );
     return null;
   }
+
+  // ✅ debug (do not print password)
+  console.log("[mailer] SMTP config:", {
+    host,
+    port,
+    secure: !!secure,
+    user,
+    from: process.env.EMAIL_FROM || "(default fromAddress())",
+    appUrl: process.env.APP_URL || "(default appUrl())",
+  });
 
   _transporter = nodemailer.createTransport({
     host,
@@ -188,19 +199,57 @@ function wrapHtml(body, opts = {}) {
 
 async function sendMail({ to, subject, html, text }) {
   const transporter = getTransporter();
-  if (!transporter) return { skipped: true };
+  if (!transporter) {
+    console.warn("[mailer] sendMail skipped: transporter not available");
+    return { skipped: true };
+  }
 
   const toAddr = String(to || "").trim();
-  if (!toAddr) return { skipped: true };
+  if (!toAddr) {
+    console.warn("[mailer] sendMail skipped: missing recipient (to)");
+    return { skipped: true };
+  }
 
-  return transporter.sendMail({
-    from: fromAddress(),
+  // ✅ verify once (helps catch network/auth issues in App Runner logs)
+  if (!_verified) {
+    try {
+      await transporter.verify();
+      _verified = true;
+      console.log("[mailer] transporter.verify() OK");
+    } catch (err) {
+      console.error("[mailer] transporter.verify() FAILED:", err?.message || err);
+      // continue to attempt send; sendMail will log failure too
+    }
+  }
+
+  console.log("[mailer] sending email:", {
     to: toAddr,
-    subject,
-    text,
-    html,
+    subject: String(subject || ""),
   });
+
+  try {
+    const info = await transporter.sendMail({
+      from: fromAddress(),
+      to: toAddr,
+      subject,
+      text,
+      html,
+    });
+
+    console.log("[mailer] sendMail OK:", {
+      messageId: info?.messageId,
+      accepted: info?.accepted,
+      rejected: info?.rejected,
+      response: info?.response,
+    });
+
+    return info;
+  } catch (err) {
+    console.error("[mailer] sendMail FAILED:", err?.message || err);
+    throw err;
+  }
 }
+
 
 export async function sendWelcomeEmail({ to, fullName, role }) {
   const name = safeName(fullName, "there");
