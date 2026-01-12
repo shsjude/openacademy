@@ -14,16 +14,35 @@ function getTransporter() {
   if (_transporter) return _transporter;
 
   const host = process.env.SMTP_HOST;
-  const port = Number(process.env.SMTP_PORT || "587");
+  // ✅ WorkMail uses 465 (SMTPS/TLS). Keep env-driven, but default to 465 to be safe.
+  const port = Number(process.env.SMTP_PORT || "465");
   const user = process.env.SMTP_USER;
   const pass = process.env.SMTP_PASS;
-  const secure = getBool(process.env.SMTP_SECURE);
+
+  // ✅ For WorkMail: secure should be true on 465 (implicit TLS). Keep env-driven, but default to true.
+  let secure = getBool(process.env.SMTP_SECURE);
+  if (process.env.SMTP_SECURE == null || String(process.env.SMTP_SECURE).trim() === "") {
+    secure = true;
+  }
 
   if (!host || !port || !user || !pass) {
     console.warn(
       "[mailer] SMTP not configured. Set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS (and optionally SMTP_SECURE). Emails will be skipped."
     );
     return null;
+  }
+
+  // Guardrail: if port is 465 but secure is false, fix it (WorkMail SMTP is implicit TLS).
+  if (port === 465 && !secure) {
+    console.warn("[mailer] SMTP_SECURE=false with port 465. For WorkMail SMTPS, forcing secure=true.");
+    secure = true;
+  }
+
+  // Guardrail: if port is 587 and secure is true, warn (usually STARTTLS; WorkMail doesn’t use STARTTLS).
+  if (port === 587 && secure) {
+    console.warn(
+      "[mailer] SMTP_SECURE=true with port 587. WorkMail SMTP is typically 465 with implicit TLS. Consider switching SMTP_PORT=465 and SMTP_SECURE=true."
+    );
   }
 
   // ✅ debug (do not print password)
@@ -39,8 +58,19 @@ function getTransporter() {
   _transporter = nodemailer.createTransport({
     host,
     port,
-    secure: !!secure,
+    secure: !!secure, // ✅ implicit TLS for 465
+
     auth: { user, pass },
+
+    // ✅ Make network issues obvious (no hanging forever)
+    connectionTimeout: 15000,
+    greetingTimeout: 15000,
+    socketTimeout: 15000,
+
+    // ✅ TLS settings for SMTPS
+    tls: {
+      servername: host,
+    },
   });
 
   return _transporter;
@@ -249,7 +279,6 @@ async function sendMail({ to, subject, html, text }) {
     throw err;
   }
 }
-
 
 export async function sendWelcomeEmail({ to, fullName, role }) {
   const name = safeName(fullName, "there");
