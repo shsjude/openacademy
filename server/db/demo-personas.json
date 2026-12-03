@@ -1,7 +1,6 @@
 {
   "school_tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e",
   "personas": {
-    "SUPERADMIN": "d1daa621-3f42-aa96-b882-182620ddbe11",
     "SCHOOLADMIN": "9157688a-03ba-4e07-dd2b-413bb452b9a3",
     "TEACHER": "87e2fb1e-d616-5ce4-98e3-b734234f1bb4",
     "STUDENT": "e04edc0d-be94-36a2-4a40-6b86214486f4",

@@ -9,7 +9,9 @@ export async function demoRequestContext(req,res,next){
   const identity=await identityForClaims(req.db,claims);
   req.authIdentity=identity;
   if(identity?.demo_visitor){
-   req.publicDemo=true;req.demoPersona=await loadDemoPersona(req,identity);
+   req.publicDemo=true;
+   if(/^\/superadmin(?:\/|$)/i.test(req.path))return res.status(403).json({error:'PRIVATE_ADMINISTRATION_ONLY',message:'Platform administration requires a privately authorized account.'});
+   req.demoPersona=await loadDemoPersona(req,identity);
    const path=req.path;
    const sessionAction=['/auth/resolve-user','/demo/session','/demo/logout'].includes(path);
    if(!['GET','HEAD','OPTIONS'].includes(req.method)&&!sessionAction)return res.status(403).json({error:'DEMO_READ_ONLY',message:'This public demonstration is read-only. Private institutional deployments support authorized editing.'});

@@ -15,12 +15,15 @@ test('federated JIT is idempotent, never email-links privilege, and binds role c
   assert.equal((await db.query('SELECT count(*)::int n FROM demo_visitors')).rows[0].n,1);
   assert.equal((await db.query("SELECT role FROM users WHERE email='admin@naiba.example'")).rows[0].role,'SCHOOLADMIN');
   const headers={};const req={db,headers:{}};const res={setHeader:(k,v)=>headers[k]=v};
-  const persona=await selectDemoPersona(req,res,second,'SUPERADMIN');assert.equal(persona.role,'SUPERADMIN');
+  const persona=await selectDemoPersona(req,res,second,'SCHOOLADMIN');assert.equal(persona.role,'SCHOOLADMIN');
   assert.match(headers['Set-Cookie'],/HttpOnly; Secure; SameSite=Lax/);
   assert.equal((await db.query('SELECT role FROM users WHERE user_id=$1',[second.user_id])).rows[0].role,'DEMO');
   const other=await identityForClaims(db,{...claims,sub:'another-stable-subject'},{provision:true});
   assert.equal(await loadDemoPersona(req,other),null);
   await assert.rejects(selectDemoPersona(req,res,second,'ROOT'),{statusCode:403});
+  await assert.rejects(selectDemoPersona(req,res,second,'SUPERADMIN'),{statusCode:403});
+  await db.query("UPDATE demo_sessions SET selected_role='SUPERADMIN'");
+  assert.equal(await loadDemoPersona(req,second),null);
  }finally{delete process.env.DEMO_AUTH_ENABLED;await engine.close();}
 });
 test('public responses remove authentication metadata and personal email addresses',()=>{

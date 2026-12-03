@@ -2,7 +2,7 @@ import { randomBytes, createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 const config=JSON.parse(readFileSync(new URL('../db/demo-personas.json',import.meta.url),'utf8'));
 export const demoEnabled=()=>process.env.DEMO_AUTH_ENABLED==='true';
-export const roleLabels={SUPERADMIN:'Super Administrator',SCHOOLADMIN:'School Administrator',TEACHER:'Teacher',STUDENT:'Student',GUARDIAN:'Parent / Guardian'};
+export const roleLabels={SCHOOLADMIN:'School Administrator',TEACHER:'Teacher',STUDENT:'Student',GUARDIAN:'Parent / Guardian'};
 export const dashboards={SUPERADMIN:'/superadmin/dashboard',SCHOOLADMIN:'/schooladmin/dashboard',TEACHER:'/teacher/dashboard',STUDENT:'/student/dashboard',GUARDIAN:'/guardian/dashboard'};
 export function isGoogleIdentity(claims){
  let identities=claims?.identities;
@@ -58,7 +58,7 @@ export async function loadDemoPersona(req,identity){
  const token=cookieToken(req);if(!token||!identity.demo_visitor)return null;
  const session=await req.db.query('SELECT selected_role FROM demo_sessions WHERE visitor_id=$1 AND token_hash=$2 AND expires_at>now()',[identity.demo_visitor.visitor_id,digestToken(token)]);
  if(!session.rowCount)return null;
- const role=session.rows[0].selected_role;const id=config.personas[role];if(!id)return null;
+ const role=session.rows[0].selected_role;if(!Object.hasOwn(roleLabels,role))return null;const id=config.personas[role];if(!id)return null;
  const persona=await req.db.query('SELECT u.*,t.name tenant_name FROM users u JOIN tenants t ON t.tenant_id=u.tenant_id WHERE u.user_id=$1 AND u.role=$2 AND u.is_active=true',[id,role]);
  const user=persona.rows[0]||null;
  if(user){
@@ -69,7 +69,7 @@ export async function loadDemoPersona(req,identity){
  return user;
 }
 export async function selectDemoPersona(req,res,identity,role){
- if(!identity.demo_visitor||!Object.hasOwn(config.personas,role))throw Object.assign(new Error('Invalid demonstration portal'),{statusCode:403});
+ if(!identity.demo_visitor||!Object.hasOwn(roleLabels,role)||!Object.hasOwn(config.personas,role))throw Object.assign(new Error('Invalid demonstration portal'),{statusCode:403});
  const token=randomBytes(32).toString('base64url');
  await req.db.query('DELETE FROM demo_sessions WHERE expires_at<=now()');
  const prior=cookieToken(req);

@@ -6,10 +6,6 @@
       "passed": true
     },
     {
-      "test": "Server-authorized SUPERADMIN portal with privacy filtering",
-      "passed": true
-    },
-    {
       "test": "Server-authorized SCHOOLADMIN portal with privacy filtering",
       "passed": true
     },

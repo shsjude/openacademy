@@ -46,6 +46,8 @@ export default function RequireSuperAdmin({ children }) {
     return <Navigate to="/login" replace state={{ from: location }} />;
   }
 
+  if (user.demo_mode) return <Navigate to="/demo" replace />;
+
   // Final role check
   if (user.role !== "SUPERADMIN") {
     console.log("[RequireSuperAdmin] User role is", user.role, "but SUPERADMIN required.");

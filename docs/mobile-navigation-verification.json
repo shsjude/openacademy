@@ -1,0 +1,8 @@
+{
+  "environment": "Live https://skoolharbor.com, 390x844 browser viewport",
+  "menuOpenClose": true,
+  "singlePrimaryHeading": true,
+  "footerReachedByScrolling": true,
+  "horizontalOverflow": false,
+  "evidence": "screenshots/homepage-mobile-footer.png"
+}

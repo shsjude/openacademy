@@ -1,8 +1,10 @@
 {
   "homepage": {
+    "fourPublicPortals": true,
+    "vendorNeutral": true,
     "title": true,
     "images": 4,
-    "footerLinks": 21,
+    "footerLinks": 20,
     "errors": []
   },
   "internalLinks": [
@@ -43,11 +45,6 @@
     {
       "label": "Parent / Guardian",
       "role": "GUARDIAN",
-      "authenticated": true
-    },
-    {
-      "label": "Super Administrator",
-      "role": "SUPERADMIN",
       "authenticated": true
     }
   ],

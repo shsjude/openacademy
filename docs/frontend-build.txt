@@ -2,16 +2,16 @@
 > client@0.1.0 build
 > react-scripts build
 
-(node:5287) [DEP0176] DeprecationWarning: fs.F_OK is deprecated, use fs.constants.F_OK instead
+(node:20604) [DEP0176] DeprecationWarning: fs.F_OK is deprecated, use fs.constants.F_OK instead
 (Use `node --trace-deprecation ...` to show where the warning was created)
 Creating an optimized production build...
 Compiled successfully.
 
 File sizes after gzip:
 
-  862.98 kB (+12 B)  build/static/js/main.bf94614b.js
-  287.38 kB          build/static/js/133.30b35005.chunk.js
-  3.66 kB            build/static/css/main.386157a5.css
+  862.81 kB (-169 B)  build/static/js/main.af518413.js
+  287.38 kB           build/static/js/133.30b35005.chunk.js
+  3.66 kB             build/static/css/main.386157a5.css
 
 The bundle size is significantly larger than recommended.
 Consider reducing it with code splitting: https://goo.gl/9VhYWB

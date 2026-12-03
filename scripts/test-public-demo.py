@@ -1,4 +1,4 @@
-import json,urllib.request,urllib.error,ssl,http.cookiejar
+import re,json,urllib.request,urllib.error,ssl,http.cookiejar
 from pathlib import Path
 root=Path(__file__).resolve().parents[1];records=json.loads((root/'credentials/public-demo-qa.json').read_text());ctx=ssl.create_default_context(cafile='/etc/ssl/cert.pem');results=[]
 def client(record):
@@ -13,17 +13,18 @@ def request(c,path,method='GET',data=None,statuses=(200,),cookie=None):
  except urllib.error.HTTPError as e:status=e.code;body=json.loads(e.read())
  assert status in statuses,f'{method} {path}: HTTP {status}, {body.get("error") if isinstance(body,dict) else "unexpected result"}'
  return body
+config=request(one,'/demo/session');assert {x['role'] for x in config['roles']}=={'SCHOOLADMIN','TEACHER','STUDENT','GUARDIAN'}
 for c in [one,two]:
  a=request(c,'/auth/resolve-user','POST',{});b=request(c,'/auth/resolve-user','POST',{});assert a['user_id']==b['user_id'] and a['role']=='DEMO'
 results.append({'test':'Repeated authenticated resolution reuses identity','passed':True})
-probes={'SUPERADMIN':'/superadmin/tenants','SCHOOLADMIN':'/schooladmin/users','TEACHER':'/teacher/classes','STUDENT':'/student/classes','GUARDIAN':'/guardian/dashboard'}
+probes={'SCHOOLADMIN':'/schooladmin/users','TEACHER':'/teacher/classes','STUDENT':'/student/classes','GUARDIAN':'/guardian/dashboard'}
 for role,path in probes.items():
  selected=request(one,'/demo/session','POST',{'role':role});assert selected['role']==role and selected['read_only'] and selected['demo_mode']
  body=request(one,path);text=json.dumps(body)
- assert 'otunbajude@gmail.com' not in text and 'jude.nuga@gmail.com' not in text and '@southpacificsoftwaresolutions.com' not in text
+ assert all(email.endswith('.example') for email in re.findall(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+',text))
  assert 'cognito_sub' not in text
  results.append({'test':'Server-authorized '+role+' portal with privacy filtering','passed':True})
-request(one,'/demo/session','POST',{'role':'SUPERADMIN'})
+request(one,'/demo/session','POST',{'role':'SUPERADMIN'},statuses=(403,))
 request(one,'/superadmin/tenants/00000000-0000-0000-0000-000000000000','DELETE',statuses=(403,))
 request(one,'/demo/session','POST',{'role':'ROOT'},statuses=(403,))
 request(one,'/demo/session','POST',{'role':'STUDENT'})
@@ -37,4 +38,4 @@ request(one,'/demo/logout','POST',{})
 request(one,'/student/classes',statuses=(403,),cookie=stolen)
 results.append({'test':'Logout revokes the server-side persona session','passed':True})
 (root/'docs/public-demo-tests.json').write_text(json.dumps({'authentication':'Real native Cognito QA fixtures; Google JIT separately tested, real interactive Google verification pending','results':results},indent=2)+'\n')
-print(f'{len(results)} public-demo access checks passed; all five portals, privacy, read-only enforcement, visitor isolation and logout.')
+print(f'{len(results)} public-demo access checks passed; all four public portals, privacy, read-only enforcement, visitor isolation and logout.')

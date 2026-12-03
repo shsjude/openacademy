@@ -8,9 +8,9 @@ Originally piloted across 15 schools in Nigeria at no cost to participating inst
 
 ## Demonstration
 
-International School of Ninja contains interconnected synthetic classes, teachers, students and guardians. Google sign-in leads to one account with five server-authorized demonstration personas: Super Administrator, School Administrator, Teacher, Student and Parent / Guardian. The shared public demonstration is read-only. Native private accounts retain authorized editing workflows.
+International School of Ninja contains interconnected synthetic classes, teachers, students and guardians. Google sign-in leads to four server-authorized demonstration personas: School Administrator, Teacher, Student and Parent / Guardian. The shared public demonstration is read-only. Native private accounts retain authorized editing workflows.
 
-Google provider configuration and direct Google redirection are deployed. Final interactive Google account authentication requires a real account holder; see [authentication verification](docs/google-authentication.md). Private credentials are never published. Release candidates remain on a deployment branch; main-branch integration requires review.
+Google provider configuration and direct Google redirection are deployed. The live database confirms a real Google identity was automatically provisioned with restricted demonstration access. Google Console audience/publishing status still requires maintainer confirmation; see [authentication verification](docs/google-authentication.md). Private credentials are never published. Release candidates remain on a deployment branch; main-branch integration requires review.
 
 ## Architecture
 
@@ -86,3 +86,5 @@ Public editing is intentionally restricted; native private accounts support auth
 ## Contributing and security
 
 Read [CONTRIBUTING](CONTRIBUTING.md), [SECURITY](SECURITY.md) and the [ownership/dependency review](docs/release/ownership-and-licenses.md). Open issues with synthetic examples only. Preserve third-party notices. Do not include credentials or private institutional data in reports. No remote history rewrite or unreviewed main-branch publication is part of this release.
+
+Public demonstration access excludes Super Administrator, including previously issued administrator-persona cookies. Platform administration remains available only to privately authorized native accounts. Institutional deployments keep distinct accounts and assigned role permissions.

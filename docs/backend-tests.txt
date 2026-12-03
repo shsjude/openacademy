@@ -2,12 +2,12 @@
 > server@1.0.0 test
 > node --test test/*.test.js
 
-✔ federated JIT is idempotent, never email-links privilege, and binds role cookies to one visitor (1317.848708ms)
-✔ public responses remove authentication metadata and personal email addresses (1.315166ms)
-✔ schema, repeatable fixtures, tenant foreign keys and row isolation (1389.711083ms)
-✔ accepts the configured Cognito app ID and access tokens (0.545041ms)
-✔ rejects another app, unknown token use and missing identity (1.102333ms)
-✔ fails closed when app ID is absent (0.054375ms)
+✔ federated JIT is idempotent, never email-links privilege, and binds role cookies to one visitor (1583.719333ms)
+✔ public responses remove authentication metadata and personal email addresses (1.413667ms)
+✔ schema, repeatable fixtures, tenant foreign keys and row isolation (1696.707709ms)
+✔ accepts the configured Cognito app ID and access tokens (0.612125ms)
+✔ rejects another app, unknown token use and missing identity (0.99075ms)
+✔ fails closed when app ID is absent (0.0585ms)
 ℹ tests 6
 ℹ suites 0
 ℹ pass 6
@@ -15,4 +15,4 @@
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 1454.120958
+ℹ duration_ms 1773.97075

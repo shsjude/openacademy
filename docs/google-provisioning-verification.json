@@ -1,0 +1,11 @@
+{
+  "environment": "Live dedicated RDS, 4 December 2026",
+  "google_visitors": 1,
+  "distinct_subjects": 1,
+  "restricted_identity": true,
+  "stable_identity_bound": true,
+  "ninja_school_bound": true,
+  "personalIdentifiersExported": false,
+  "browserAutomation": "Direct Google authorization verified; no Google password entered by automation",
+  "consoleAudiencePublishing": "External/Production cannot be verified from OAuth client credentials"
+}
