@@ -1,0 +1,272 @@
+{
+  "account": "460047018384",
+  "region": "us-east-1",
+  "scope": "Existing dedicated SkoolHarbor Terraform state; selected nonsecret identifiers only",
+  "resources": [
+    {
+      "resource": "aws_amplify_app.demo",
+      "id": "d2s1gy950w7hjc",
+      "name": "skoolharbor-demo",
+      "project": "SkoolHarbor"
+    },
+    {
+      "resource": "aws_amplify_branch.demo",
+      "id": "d2s1gy950w7hjc/demo",
+      "name": null,
+      "project": "SkoolHarbor"
+    },
+    {
+      "resource": "aws_amplify_domain_association.demo",
+      "id": "d2s1gy950w7hjc/skoolharbor.com",
+      "name": null,
+      "project": null
+    },
+    {
+      "resource": "aws_budgets_budget.demo",
+      "id": "460047018384:skoolharbor-demo-monthly",
+      "name": "skoolharbor-demo-monthly",
+      "project": "SkoolHarbor"
+    },
+    {
+      "resource": "aws_cloudwatch_log_group.api",
+      "id": "/skoolharbor/demo/api",
+      "name": "/skoolharbor/demo/api",
+      "project": "SkoolHarbor"
+    },
+    {
+      "resource": "aws_cloudwatch_log_group.rds",
+      "id": "/aws/rds/instance/skoolharbor-demo/postgresql",
+      "name": "/aws/rds/instance/skoolharbor-demo/postgresql",
+      "project": "SkoolHarbor"
+    },
+    {
+      "resource": "aws_cloudwatch_metric_alarm.db_storage",
+      "id": "skoolharbor-rds-storage-low",
+      "name": null,
+      "project": "SkoolHarbor"
+    },
+    {
+      "resource": "aws_cloudwatch_metric_alarm.db_surplus",
+      "id": "skoolharbor-rds-surplus-credit-charges",
+      "name": null,
+      "project": "SkoolHarbor"
+    },
+    {
+      "resource": "aws_cloudwatch_metric_alarm.ec2_credits",
+      "id": "skoolharbor-ec2-low-cpu-credits",
+      "name": null,
+      "project": "SkoolHarbor"
+    },
+    {
+      "resource": "aws_cloudwatch_metric_alarm.log_volume",
+      "id": "skoolharbor-api-log-volume",
+      "name": null,
+      "project": "SkoolHarbor"
+    },
+    {
+      "resource": "aws_cognito_user_group.roles",
+      "id": "us-east-1_mWPEZPfJ5/GUARDIAN",
+      "name": "GUARDIAN",
+      "project": null
+    },
+    {
+      "resource": "aws_cognito_user_group.roles",
+      "id": "us-east-1_mWPEZPfJ5/SCHOOLADMIN",
+      "name": "SCHOOLADMIN",
+      "project": null
+    },
+    {
+      "resource": "aws_cognito_user_group.roles",
+      "id": "us-east-1_mWPEZPfJ5/STUDENT",
+      "name": "STUDENT",
+      "project": null
+    },
+    {
+      "resource": "aws_cognito_user_group.roles",
+      "id": "us-east-1_mWPEZPfJ5/SUPERADMIN",
+      "name": "SUPERADMIN",
+      "project": null
+    },
+    {
+      "resource": "aws_cognito_user_group.roles",
+      "id": "us-east-1_mWPEZPfJ5/TEACHER",
+      "name": "TEACHER",
+      "project": null
+    },
+    {
+      "resource": "aws_cognito_user_pool.demo",
+      "id": "us-east-1_mWPEZPfJ5",
+      "name": "skoolharbor-demo",
+      "project": "SkoolHarbor"
+    },
+    {
+      "resource": "aws_cognito_user_pool_client.demo",
+      "id": "6omqbr26isgmkr8u2seeasdusl",
+      "name": "skoolharbor-react",
+      "project": null
+    },
+    {
+      "resource": "aws_cognito_user_pool_domain.demo",
+      "id": "skoolharbor-demo-460047018384",
+      "name": null,
+      "project": null
+    },
+    {
+      "resource": "aws_db_instance.demo",
+      "id": "db-WELUOESFOB6JWI76CMJGI5V55A",
+      "name": "skoolharbor-demo",
+      "project": "SkoolHarbor"
+    },
+    {
+      "resource": "aws_db_subnet_group.demo",
+      "id": "skoolharbor-demo",
+      "name": "skoolharbor-demo",
+      "project": "SkoolHarbor"
+    },
+    {
+      "resource": "aws_eip.api",
+      "id": "eipalloc-01c6886bfd56c7215",
+      "name": null,
+      "project": "SkoolHarbor"
+    },
+    {
+      "resource": "aws_iam_instance_profile.api",
+      "id": "skoolharbor-demo-api",
+      "name": "skoolharbor-demo-api",
+      "project": "SkoolHarbor"
+    },
+    {
+      "resource": "aws_iam_role.api",
+      "id": "skoolharbor-demo-api",
+      "name": "skoolharbor-demo-api",
+      "project": "SkoolHarbor"
+    },
+    {
+      "resource": "aws_iam_role_policy.api",
+      "id": "skoolharbor-demo-api:terraform-33444a6e6082588b1bc10f64a9",
+      "name": "terraform-33444a6e6082588b1bc10f64a9",
+      "project": null
+    },
+    {
+      "resource": "aws_iam_role_policy_attachment.ssm",
+      "id": "skoolharbor-demo-api/arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore",
+      "name": null,
+      "project": null
+    },
+    {
+      "resource": "aws_instance.api",
+      "id": "i-045ca9e1129ce97b8",
+      "name": null,
+      "project": "SkoolHarbor"
+    },
+    {
+      "resource": "aws_internet_gateway.demo",
+      "id": "igw-0892aa40bc1d0ede1",
+      "name": null,
+      "project": "SkoolHarbor"
+    },
+    {
+      "resource": "aws_route.internet",
+      "id": "r-rtb-02406132aa390c0641080289494",
+      "name": null,
+      "project": null
+    },
+    {
+      "resource": "aws_route53_record.api",
+      "id": "Z06881581YRTG4ALWAR6T_api.skoolharbor.com_A",
+      "name": "api.skoolharbor.com",
+      "project": null
+    },
+    {
+      "resource": "aws_route_table.public",
+      "id": "rtb-02406132aa390c064",
+      "name": null,
+      "project": "SkoolHarbor"
+    },
+    {
+      "resource": "aws_route_table_association.public",
+      "id": "rtbassoc-0ab4963ef89e70c27",
+      "name": null,
+      "project": null
+    },
+    {
+      "resource": "aws_s3_bucket.demo",
+      "id": "skoolharbor-demo-460047018384-us-east-1",
+      "name": null,
+      "project": "SkoolHarbor"
+    },
+    {
+      "resource": "aws_s3_bucket_cors_configuration.demo",
+      "id": "skoolharbor-demo-460047018384-us-east-1",
+      "name": null,
+      "project": null
+    },
+    {
+      "resource": "aws_s3_bucket_lifecycle_configuration.demo",
+      "id": "skoolharbor-demo-460047018384-us-east-1",
+      "name": null,
+      "project": null
+    },
+    {
+      "resource": "aws_s3_bucket_policy.tls_only",
+      "id": "skoolharbor-demo-460047018384-us-east-1",
+      "name": null,
+      "project": null
+    },
+    {
+      "resource": "aws_s3_bucket_public_access_block.demo",
+      "id": "skoolharbor-demo-460047018384-us-east-1",
+      "name": null,
+      "project": null
+    },
+    {
+      "resource": "aws_s3_bucket_server_side_encryption_configuration.demo",
+      "id": "skoolharbor-demo-460047018384-us-east-1",
+      "name": null,
+      "project": null
+    },
+    {
+      "resource": "aws_s3_bucket_versioning.demo",
+      "id": "skoolharbor-demo-460047018384-us-east-1",
+      "name": null,
+      "project": null
+    },
+    {
+      "resource": "aws_security_group.api",
+      "id": "sg-0a4d0ec6912e98e56",
+      "name": "skoolharbor-api",
+      "project": "SkoolHarbor"
+    },
+    {
+      "resource": "aws_security_group.db",
+      "id": "sg-00e47c26499920c17",
+      "name": "skoolharbor-postgres",
+      "project": "SkoolHarbor"
+    },
+    {
+      "resource": "aws_subnet.db",
+      "id": "subnet-01b7ee26a128bbffe",
+      "name": null,
+      "project": "SkoolHarbor"
+    },
+    {
+      "resource": "aws_subnet.db",
+      "id": "subnet-04142bf6261913c7c",
+      "name": null,
+      "project": "SkoolHarbor"
+    },
+    {
+      "resource": "aws_subnet.public",
+      "id": "subnet-0e548a13770f9f9d0",
+      "name": null,
+      "project": "SkoolHarbor"
+    },
+    {
+      "resource": "aws_vpc.demo",
+      "id": "vpc-069bf5e7882167cd2",
+      "name": null,
+      "project": "SkoolHarbor"
+    }
+  ],
+  "google_provider": "Google on existing Cognito pool, managed idempotently by deployment script"
+}
