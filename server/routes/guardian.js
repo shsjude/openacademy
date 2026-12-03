@@ -300,7 +300,7 @@ function parseMonthParam(month) {
   return { year, month: monthNum };
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function isUuid(v) {
   return UUID_RE.test(String(v || "").trim());
 }
@@ -596,7 +596,7 @@ router.get("/calendar", async (req, res) => {
           AND (
             e.audience_type = 'ALL_SCHOOL'
             OR (
-              e.audience_type = 'GUARDIANS_BY_YEAR_LEVEL'
+              e.audience_type IN ('GUARDIANS_BY_YEAR','GUARDIANS_BY_YEAR_LEVEL')
               AND yl.year_level = ANY($2::text[])
             )
           )
@@ -770,20 +770,20 @@ router.get("/timetable", async (req, res) => {
             ON ss.section_id = st.section_id
           WHERE st.tenant_id = $1::uuid
 
-          UNION ALL
+          UNION
 
-          -- If section_timetable_slots is used:
+          -- Legacy slots are a fallback; canonical timetable rows take precedence.
           SELECT
             sts.section_id,
             sts.weekday AS day_of_week,
-            ROW_NUMBER() OVER (
-              PARTITION BY sts.section_id, sts.weekday
-              ORDER BY sts.created_at NULLS LAST, sts.slot_id
-            ) AS block_number
+            pt.display_order AS block_number
           FROM section_timetable_slots sts
+          JOIN school_period_templates pt
+            ON pt.tenant_id = sts.tenant_id AND pt.period_template_id = sts.period_template_id
           JOIN student_sections ss
             ON ss.section_id = sts.section_id
           WHERE sts.tenant_id = $1::uuid
+            AND NOT EXISTS (SELECT 1 FROM section_timetables canonical WHERE canonical.tenant_id=sts.tenant_id AND canonical.section_id=sts.section_id)
         )
         SELECT
           b.day_of_week,

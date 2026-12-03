@@ -1,0 +1,6 @@
+{
+  "hostedPasswordLogin": true,
+  "oidcCallback": true,
+  "schoolAssociation": true,
+  "logout": true
+}

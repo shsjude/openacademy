@@ -94,35 +94,11 @@ const AWS_REGION =
   process.env.AWS_DEFAULT_REGION ||
   "af-south-1";
 
-const AWS_ACCESS_KEY_ID =
-  process.env.AWS_ACCESS_KEY_ID || process.env.AWS_ACCESS_KEY || "";
-const AWS_SECRET_ACCESS_KEY =
-  process.env.AWS_SECRET_ACCESS_KEY || process.env.AWS_SECRET_KEY || "";
-
-// Same bucket used elsewhere in app (schooladminreport.js)
 const REPORT_PDF_BUCKET = process.env.AWS_AVATAR_BUCKET || "";
-
-const s3 =
-  REPORT_PDF_BUCKET && AWS_ACCESS_KEY_ID && AWS_SECRET_ACCESS_KEY
-    ? new S3Client({
-        region: AWS_REGION,
-        credentials: {
-          accessKeyId: AWS_ACCESS_KEY_ID,
-          secretAccessKey: AWS_SECRET_ACCESS_KEY,
-        },
-      })
-    : null;
-
+// Use the AWS SDK credential chain (instance/task roles in production).
+const s3 = REPORT_PDF_BUCKET ? new S3Client({ region: AWS_REGION }) : null;
 function assertS3Configured() {
-  if (!REPORT_PDF_BUCKET)
-    throw httpError(500, "REPORT bucket not configured. Missing AWS_AVATAR_BUCKET.");
-  if (!AWS_ACCESS_KEY_ID || !AWS_SECRET_ACCESS_KEY) {
-    throw httpError(
-      500,
-      "AWS credentials missing. Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY."
-    );
-  }
-  if (!s3) throw httpError(500, "S3 client not initialized.");
+  if (!s3) throw httpError(500, "REPORT bucket not configured. Missing AWS_AVATAR_BUCKET.");
 }
 
 async function s3ObjectExists(key) {

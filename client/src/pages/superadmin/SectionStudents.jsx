@@ -1,3 +1,4 @@
+import { clearDemoSession } from "../../utils/demo";
 // src/pages/superadmin/SectionStudents.jsx
 import React, { useEffect, useMemo, useState } from "react";
 import { useAuth } from "react-oidc-context";
@@ -35,7 +36,7 @@ import SchoolIcon from "@mui/icons-material/School";
 import WorkspacePremiumIcon from "@mui/icons-material/WorkspacePremium";
 import GroupAddIcon from "@mui/icons-material/GroupAdd";
 
-const API_BASE = process.env.REACT_APP_API_URL || "http://localhost:3001";
+const API_BASE = process.env.REACT_APP_API_URL || "";
 
 function useQuery() {
   const { search } = useLocation();
@@ -100,16 +101,16 @@ export default function SectionStudents() {
 
   // -------- LOGOUT ----------
   const handleLogout = async () => {
-    const clientId = "20ona6d57d8e8u12bluk4thfhl";
+    const clientId = process.env.REACT_APP_COGNITO_CLIENT_ID;
     const logoutUri = `${window.location.origin}/login`;
     const cognitoDomain =
-      "https://af-south-1iz8novkik.auth.af-south-1.amazoncognito.com";
+      `https://${process.env.REACT_APP_COGNITO_DOMAIN}`;
 
     try {
       localStorage.removeItem("app_user");
 
       if (auth && typeof auth.removeUser === "function") {
-        await auth.removeUser();
+        await clearDemoSession(auth.user?.id_token).then(() => auth.removeUser());
       } else {
         try {
           const prefix = "oidc.user:";

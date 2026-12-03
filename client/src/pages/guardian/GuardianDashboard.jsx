@@ -1,3 +1,4 @@
+import { clearDemoSession } from "../../utils/demo";
 // C:\Users\otunb\openacademy\client\src\pages\guardian\GuardianDashboard.jsx
 import React, {
   useEffect,
@@ -70,7 +71,7 @@ import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
 import GuardianTopBar from "../../components/GuardianTopBar";
 import GuardianMessagesView from "./GuardianMessagesView";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip, Legend } from "recharts";
-const API_BASE = process.env.REACT_APP_API_URL || "http://localhost:3001";
+const API_BASE = process.env.REACT_APP_API_URL || "";
 
 // Colors for attendance statuses (match StudentProfile)
 const ATTENDANCE_COLORS = {
@@ -1248,15 +1249,15 @@ export default function GuardianDashboard() {
 
   // ---------- Logout ----------
   const handleLogout = async () => {
-    const clientId = "20ona6d57d8e8u12bluk4thfhl";
+    const clientId = process.env.REACT_APP_COGNITO_CLIENT_ID;
     const logoutUri = `${window.location.origin}/login`;
     const cognitoDomain =
-      "https://af-south-1iz8novkik.auth.af-south-1.amazoncognito.com";
+      `https://${process.env.REACT_APP_COGNITO_DOMAIN}`;
 
     try {
       localStorage.removeItem("app_user");
       if (auth && typeof auth.removeUser === "function") {
-        await auth.removeUser();
+        await clearDemoSession(auth.user?.id_token).then(() => auth.removeUser());
       } else {
         try {
           const prefix = "oidc.user:";

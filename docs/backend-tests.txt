@@ -1,0 +1,18 @@
+
+> server@1.0.0 test
+> node --test test/*.test.js
+
+✔ federated JIT is idempotent, never email-links privilege, and binds role cookies to one visitor (1317.848708ms)
+✔ public responses remove authentication metadata and personal email addresses (1.315166ms)
+✔ schema, repeatable fixtures, tenant foreign keys and row isolation (1389.711083ms)
+✔ accepts the configured Cognito app ID and access tokens (0.545041ms)
+✔ rejects another app, unknown token use and missing identity (1.102333ms)
+✔ fails closed when app ID is absent (0.054375ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1454.120958

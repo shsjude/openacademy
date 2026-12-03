@@ -34,7 +34,7 @@ import HomeIcon from "@mui/icons-material/Home";
 const DEFAULT_API_ORIGIN =
   process.env.REACT_APP_API_URL ||
   process.env.REACT_APP_API_ORIGIN ||
-  "http://localhost:3001";
+  "";
 
 function normalizeOrigin(origin) {
   const s = String(origin || DEFAULT_API_ORIGIN || "").trim();

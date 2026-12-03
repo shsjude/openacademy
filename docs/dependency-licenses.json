@@ -1,0 +1,279 @@
+{
+  "status": "MIT project license approved by owner; dependency metadata reviewed, third-party notices retained. This is not independent legal chain-of-title verification.",
+  "direct_dependencies": {
+    "server": [
+      {
+        "package": "@aws-sdk/client-cognito-identity-provider",
+        "installed_version": "3.1184.0",
+        "declared_range": "^3.943.0",
+        "license": "Apache-2.0"
+      },
+      {
+        "package": "@aws-sdk/client-s3",
+        "installed_version": "3.1184.0",
+        "declared_range": "^3.948.0",
+        "license": "Apache-2.0"
+      },
+      {
+        "package": "@aws-sdk/client-sts",
+        "installed_version": "3.1184.0",
+        "declared_range": "^3.948.0",
+        "license": "Apache-2.0"
+      },
+      {
+        "package": "@aws-sdk/s3-request-presigner",
+        "installed_version": "3.1184.0",
+        "declared_range": "^3.948.0",
+        "license": "Apache-2.0"
+      },
+      {
+        "package": "@react-pdf/renderer",
+        "installed_version": "4.3.1",
+        "declared_range": "^4.3.1",
+        "license": "MIT"
+      },
+      {
+        "package": "aws-sdk",
+        "installed_version": "2.1693.0",
+        "declared_range": "^2.1692.0",
+        "license": "Apache-2.0"
+      },
+      {
+        "package": "axios",
+        "installed_version": "1.22.0",
+        "declared_range": "^1.13.2",
+        "license": "MIT"
+      },
+      {
+        "package": "chart.js",
+        "installed_version": "4.5.1",
+        "declared_range": "^4.5.1",
+        "license": "MIT"
+      },
+      {
+        "package": "chartjs-node-canvas",
+        "installed_version": "5.0.0",
+        "declared_range": "^5.0.0",
+        "license": "MIT"
+      },
+      {
+        "package": "cors",
+        "installed_version": "2.8.5",
+        "declared_range": "^2.8.5",
+        "license": "MIT"
+      },
+      {
+        "package": "dotenv",
+        "installed_version": "17.2.3",
+        "declared_range": "^17.2.3",
+        "license": "BSD-2-Clause"
+      },
+      {
+        "package": "express",
+        "installed_version": "5.1.0",
+        "declared_range": "^5.1.0",
+        "license": "MIT"
+      },
+      {
+        "package": "jsonwebtoken",
+        "installed_version": "9.0.2",
+        "declared_range": "^9.0.2",
+        "license": "MIT"
+      },
+      {
+        "package": "jwks-rsa",
+        "installed_version": "3.2.0",
+        "declared_range": "^3.2.0",
+        "license": "MIT"
+      },
+      {
+        "package": "multer",
+        "installed_version": "2.5.0",
+        "declared_range": "^2.0.2",
+        "license": "MIT"
+      },
+      {
+        "package": "nodemailer",
+        "installed_version": "7.0.13",
+        "declared_range": "^7.0.12",
+        "license": "MIT-0"
+      },
+      {
+        "package": "pdfkit",
+        "installed_version": "0.17.2",
+        "declared_range": "^0.17.2",
+        "license": "MIT"
+      },
+      {
+        "package": "pg",
+        "installed_version": "8.16.3",
+        "declared_range": "^8.16.3",
+        "license": "MIT"
+      },
+      {
+        "package": "react",
+        "installed_version": "19.2.3",
+        "declared_range": "^19.2.3",
+        "license": "MIT"
+      },
+      {
+        "package": "xlsx",
+        "installed_version": "0.20.3",
+        "declared_range": "^0.18.5",
+        "license": "Apache-2.0"
+      }
+    ],
+    "client": [
+      {
+        "package": "@emotion/react",
+        "installed_version": "11.14.0",
+        "declared_range": "^11.14.0",
+        "license": "MIT"
+      },
+      {
+        "package": "@emotion/styled",
+        "installed_version": "11.14.1",
+        "declared_range": "^11.14.1",
+        "license": "MIT"
+      },
+      {
+        "package": "@mui/icons-material",
+        "installed_version": "7.3.5",
+        "declared_range": "^7.3.5",
+        "license": "MIT"
+      },
+      {
+        "package": "@mui/material",
+        "installed_version": "7.3.5",
+        "declared_range": "^7.3.5",
+        "license": "MIT"
+      },
+      {
+        "package": "@react-pdf-viewer/core",
+        "installed_version": "3.12.0",
+        "declared_range": "^3.12.0",
+        "license": "https://react-pdf-viewer.dev/license"
+      },
+      {
+        "package": "@react-pdf-viewer/highlight",
+        "installed_version": "3.12.0",
+        "declared_range": "^3.12.0",
+        "license": "https://react-pdf-viewer.dev/license"
+      },
+      {
+        "package": "@react-pdf-viewer/page-navigation",
+        "installed_version": "3.12.0",
+        "declared_range": "^3.12.0",
+        "license": "https://react-pdf-viewer.dev/license"
+      },
+      {
+        "package": "@react-pdf/renderer",
+        "installed_version": "4.3.1",
+        "declared_range": "^4.3.1",
+        "license": "MIT"
+      },
+      {
+        "package": "@testing-library/dom",
+        "installed_version": "10.4.1",
+        "declared_range": "^10.4.1",
+        "license": "MIT"
+      },
+      {
+        "package": "@testing-library/jest-dom",
+        "installed_version": "6.9.1",
+        "declared_range": "^6.9.1",
+        "license": "MIT"
+      },
+      {
+        "package": "@testing-library/react",
+        "installed_version": "16.3.0",
+        "declared_range": "^16.3.0",
+        "license": "MIT"
+      },
+      {
+        "package": "@testing-library/user-event",
+        "installed_version": "13.5.0",
+        "declared_range": "^13.5.0",
+        "license": "MIT"
+      },
+      {
+        "package": "axios",
+        "installed_version": "1.22.0",
+        "declared_range": "^1.13.2",
+        "license": "MIT"
+      },
+      {
+        "package": "mammoth",
+        "installed_version": "1.11.0",
+        "declared_range": "^1.11.0",
+        "license": "BSD-2-Clause"
+      },
+      {
+        "package": "pdf-lib",
+        "installed_version": "1.17.1",
+        "declared_range": "^1.17.1",
+        "license": "MIT"
+      },
+      {
+        "package": "pdfjs-dist",
+        "installed_version": "3.11.174",
+        "declared_range": "^3.11.174",
+        "license": "Apache-2.0"
+      },
+      {
+        "package": "react",
+        "installed_version": "19.2.0",
+        "declared_range": "^19.2.0",
+        "license": "MIT"
+      },
+      {
+        "package": "react-dom",
+        "installed_version": "19.2.0",
+        "declared_range": "^19.2.0",
+        "license": "MIT"
+      },
+      {
+        "package": "react-oidc-context",
+        "installed_version": "3.3.0",
+        "declared_range": "^3.3.0",
+        "license": "MIT"
+      },
+      {
+        "package": "react-pdf",
+        "installed_version": "10.2.0",
+        "declared_range": "^10.2.0",
+        "license": "MIT"
+      },
+      {
+        "package": "react-pdf-highlighter",
+        "installed_version": "8.0.0-rc.0",
+        "declared_range": "^8.0.0-rc.0",
+        "license": "MIT"
+      },
+      {
+        "package": "react-router-dom",
+        "installed_version": "7.18.7",
+        "declared_range": "^7.9.6",
+        "license": "MIT"
+      },
+      {
+        "package": "react-scripts",
+        "installed_version": "5.0.1",
+        "declared_range": "^5.0.0",
+        "license": "MIT"
+      },
+      {
+        "package": "recharts",
+        "installed_version": "3.5.1",
+        "declared_range": "^3.5.1",
+        "license": "MIT"
+      },
+      {
+        "package": "web-vitals",
+        "installed_version": "2.1.4",
+        "declared_range": "^2.1.4",
+        "license": "Apache-2.0"
+      }
+    ]
+  }
+}

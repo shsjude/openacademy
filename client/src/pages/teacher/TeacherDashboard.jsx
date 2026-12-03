@@ -1,3 +1,4 @@
+import { clearDemoSession } from "../../utils/demo";
 // C:\Users\otunb\openacademy\client\src\pages\teacher\TeacherDashboard.jsx
 import React, {
   useState,
@@ -43,7 +44,7 @@ import { useTeacherAttendance } from "./useTeacherAttendance.jsx";
 import { API_BASE } from "../../utils/api";
 
 const BRAND_NAME = "SkoolHarbor";
-//const API_BASE = process.env.REACT_APP_API_URL || "http://localhost:3001";
+//const API_BASE = process.env.REACT_APP_API_URL || "";
 
 // helper to build date key for the month grid AND tasks
 const formatKey = (y, monthIndex, d) => `${y}-${monthIndex + 1}-${d}`;
@@ -168,16 +169,16 @@ useEffect(() => {
 
   // LOGOUT
   const handleLogout = async () => {
-    const clientId = "20ona6d57d8e8u12bluk4thfhl";
+    const clientId = process.env.REACT_APP_COGNITO_CLIENT_ID;
     const logoutUri = `${window.location.origin}/login`;
     const cognitoDomain =
-      "https://af-south-1iz8novkik.auth.af-south-1.amazoncognito.com";
+      `https://${process.env.REACT_APP_COGNITO_DOMAIN}`;
 
     try {
       localStorage.removeItem("app_user");
 
       if (auth && typeof auth.removeUser === "function") {
-        await auth.removeUser();
+        await clearDemoSession(auth.user?.id_token).then(() => auth.removeUser());
       } else {
         try {
           const prefix = "oidc.user:";
@@ -1192,6 +1193,7 @@ useEffect(() => {
         <Box
           sx={{
             flexGrow: 1,
+            minWidth: 0,
             // ✅ slightly roomier on big screens, still safe on mobile
             px: { xs: 2.25, md: 4, xl: 5.5 },
             pt: { xs: 2, md: 3 },

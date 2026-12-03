@@ -611,7 +611,7 @@ function PdfAnnotator({ pdfBytes, sourceMeta, onUploadAnnotated, onError }) {
 
         const host = hostRef.current;
 
-        const loadingTask = pdfjsLib.getDocument({ data });
+        const loadingTask = pdfjsLib.getDocument({ data, isEvalSupported: false });
         const doc = await loadingTask.promise;
         if (token !== renderTokenRef.current) return;
 

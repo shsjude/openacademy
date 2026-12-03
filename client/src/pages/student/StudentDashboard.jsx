@@ -1,3 +1,4 @@
+import { clearDemoSession } from "../../utils/demo";
 // C:\Users\otunb\openacademy\client\src\pages\student\StudentDashboard.jsx
 import React from "react";
 import { useAuth } from "react-oidc-context";
@@ -1227,10 +1228,10 @@ export default function StudentDashboard() {
 
 const handleLogout = React.useCallback(async () => {
   // keep these consistent with your working logout
-  const clientId = "20ona6d57d8e8u12bluk4thfhl";
+  const clientId = process.env.REACT_APP_COGNITO_CLIENT_ID;
   const logoutUri = `${window.location.origin}/login`;
   const cognitoDomain =
-    "https://af-south-1iz8novkik.auth.af-south-1.amazoncognito.com";
+    `https://${process.env.REACT_APP_COGNITO_DOMAIN}`;
 
   try {
     console.log("[StudentDashboard] logout clicked");
@@ -1240,7 +1241,7 @@ const handleLogout = React.useCallback(async () => {
 
     // OIDC: remove from oidc-client if available; otherwise clear storage keys
     if (auth && typeof auth.removeUser === "function") {
-      await auth.removeUser();
+      await clearDemoSession(auth.user?.id_token).then(() => auth.removeUser());
     } else {
       const prefix = "oidc.user:";
       try {

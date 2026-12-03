@@ -1,0 +1,9 @@
+# Release review
+
+The repository identifies Jude A. Adenuga as founder and developer. Reachable Git history has one author identity, shsjude. The repository owner instructed MIT distribution and authorized preparing the corresponding source release. The MIT grant applies to the SkoolHarbor source; existing third-party rights and notices are retained. This provenance review is not an independent legal chain-of-title determination.
+
+Direct dependency license metadata is recorded in ../dependency-licenses.json. Production JavaScript bundle license-notice files are included in the deployment archive. Core dependencies use permissive licenses, including MIT, Apache-2.0 and BSD variants; dependency licenses are not replaced by the project MIT license. Original synthetic avatars and PDF text are generated in this repository. New product screenshots are captured from the deployed fictional school with public-demo privacy filtering. No stock or AI-generated product screenshots are used.
+
+The original local deployment/skoolharbor-demo branch is preserved. The reviewed release candidate is based on the already-cleaned origin/main history, on deployment/skoolharbor-public-demo; the old local ancestry is not published. No force-push, remote history rewrite or unreviewed main-branch merge is authorized.
+
+The refreshed backend production audit records one high advisory in the inherited Nodemailer version and two moderate advisories. SMTP is disabled in this demonstration; no invitations or messages are externally delivered. The frontend audit also includes inherited build/development dependency advisories (including tar and websocket-driver); those tools are not served as a public development server. Legacy PDF review explicitly disables PDF.js dynamic evaluation. These mitigations do not constitute a clean dependency audit; major library/toolchain replacement is outside this deployment's preservation scope.

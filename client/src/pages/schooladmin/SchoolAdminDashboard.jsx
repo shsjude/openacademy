@@ -1,3 +1,4 @@
+import { clearDemoSession } from "../../utils/demo";
 // src/pages/schooladmin/SchoolAdminDashboard.jsx
 import React from "react";
 import {
@@ -45,7 +46,7 @@ import { useAuth } from "react-oidc-context";
 import SchoolAdminSidebar from "../../components/SchoolAdminSidebar";
 import SchoolAdminTopBar from "../../components/SchoolAdminTopBar";
 
-const API_BASE = "http://localhost:3001";
+const API_BASE = "";
 
 /**
  * Canonical (ABSOLUTE) paths for sidebar navigation.
@@ -1049,16 +1050,16 @@ export default function SchoolAdminDashboard() {
   );
 
   const handleLogout = async () => {
-    const clientId = "20ona6d57d8e8u12bluk4thfhl";
+    const clientId = process.env.REACT_APP_COGNITO_CLIENT_ID;
     const logoutUri = `${window.location.origin}/login`;
     const cognitoDomain =
-      "https://af-south-1iz8novkik.auth.af-south-1.amazoncognito.com";
+      `https://${process.env.REACT_APP_COGNITO_DOMAIN}`;
 
     try {
       localStorage.removeItem("app_user");
 
       if (auth && typeof auth.removeUser === "function") {
-        await auth.removeUser();
+        await clearDemoSession(auth.user?.id_token).then(() => auth.removeUser());
       } else {
         const prefix = "oidc.user:";
         try {

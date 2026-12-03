@@ -1,0 +1,9 @@
+PASS Teacher grade persists and is visible to administrator, student and linked guardian
+PASS Attendance update persists across teacher and guardian portals
+PASS School calendar create/read/update/delete reaches student and guardian
+PASS Teacher and student exchange persistent messages
+PASS Teacher assessment create/update/delete persists and reaches enrolled student
+PASS Student PDF upload, administrator private download, teacher grading and locked-delete rejection
+PASS Student and guardian report downloads use authorized private S3 access
+PASS Missing token, wrong roles, another teacher class, another guardian child and tenant override are rejected
+8 / 8 workflow groups passed

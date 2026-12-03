@@ -6,7 +6,10 @@
   "type": "module",
   "scripts": {
     "start": "node index.js",
-    "dev": "nodemon index.js"
+    "dev": "nodemon index.js",
+    "test": "node --test test/*.test.js",
+    "db:migrate": "node db/run.js migrate",
+    "db:seed": "node db/run.js seed"
   },
   "dependencies": {
     "@aws-sdk/client-cognito-identity-provider": "^3.943.0",
@@ -28,9 +31,10 @@
     "pdfkit": "^0.17.2",
     "pg": "^8.16.3",
     "react": "^19.2.3",
-    "xlsx": "^0.18.5"
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
     "nodemon": "^3.1.11"
   }
 }

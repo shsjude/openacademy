@@ -1,3 +1,4 @@
+import { clearDemoSession } from "../../utils/demo";
 // C:\Users\otunb\openacademy\client\src\pages\schooladmin\SectionOverview.jsx
 import React, { useEffect, useMemo, useState, useRef } from "react";
 import {
@@ -47,7 +48,7 @@ import PsychologyIcon from "@mui/icons-material/Psychology";
 import SchoolIcon from "@mui/icons-material/School";
 import SearchIcon from "@mui/icons-material/Search";
 
-const API_BASE = process.env.REACT_APP_API_URL || "http://localhost:3001";
+const API_BASE = process.env.REACT_APP_API_URL || "";
 
 function fmtDate(d) {
   if (!d) return "-";
@@ -128,7 +129,7 @@ Fix: ensure REACT_APP_API_URL points to http://localhost:3001 AND your backend r
       if (typeof onError === "function") onError("Session expired. Please login again.");
 
       try {
-        if (auth?.removeUser) await auth.removeUser();
+        if (auth?.removeUser) await clearDemoSession(auth.user?.id_token).then(() => auth.removeUser());
       } catch {}
 
       navigate("/login", { replace: true });
@@ -193,7 +194,7 @@ Fix route/mount path on server or adjust client path.`;
     if (res.status === 401 || res.status === 403) {
       if (typeof onError === "function") onError("Session expired. Please login again.");
       try {
-        if (auth?.removeUser) await auth.removeUser();
+        if (auth?.removeUser) await clearDemoSession(auth.user?.id_token).then(() => auth.removeUser());
       } catch {}
       navigate("/login", { replace: true });
       return;
@@ -247,15 +248,15 @@ const isMdUp = useMediaQuery(theme.breakpoints.up("md"));
   const fileInputRef = useRef(null);
 
   const handleLogout = async () => {
-    const clientId = "20ona6d57d8e8u12bluk4thfhl";
+    const clientId = process.env.REACT_APP_COGNITO_CLIENT_ID;
     const logoutUri = `${window.location.origin}/login`;
-    const cognitoDomain = "https://af-south-1iz8novkik.auth.af-south-1.amazoncognito.com";
+    const cognitoDomain = `https://${process.env.REACT_APP_COGNITO_DOMAIN}`;
 
     try {
       localStorage.removeItem("app_user");
 
       if (auth && typeof auth.removeUser === "function") {
-        await auth.removeUser();
+        await clearDemoSession(auth.user?.id_token).then(() => auth.removeUser());
       } else {
         const prefix = "oidc.user:";
         try {

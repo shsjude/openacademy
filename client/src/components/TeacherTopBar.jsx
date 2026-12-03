@@ -38,7 +38,7 @@ import SchoolIcon from "@mui/icons-material/School";
 const API_ORIGIN =
   process.env.REACT_APP_API_URL ||
   process.env.REACT_APP_API_ORIGIN ||
-  "http://localhost:3001";
+  "";
 
 function toApiUrl(pathOrUrl) {
   const s = String(pathOrUrl || "");

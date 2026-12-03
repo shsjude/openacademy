@@ -1,0 +1,37 @@
+{
+  "environment": "Deployed AWS application, genuine Cognito authentication",
+  "results": [
+    {
+      "test": "Teacher grade persists and is visible to administrator, student and linked guardian",
+      "passed": true
+    },
+    {
+      "test": "Attendance update persists across teacher and guardian portals",
+      "passed": true
+    },
+    {
+      "test": "School calendar create/read/update/delete reaches student and guardian",
+      "passed": true
+    },
+    {
+      "test": "Teacher and student exchange persistent messages",
+      "passed": true
+    },
+    {
+      "test": "Teacher assessment create/update/delete persists and reaches enrolled student",
+      "passed": true
+    },
+    {
+      "test": "Student PDF upload, administrator private download, teacher grading and locked-delete rejection",
+      "passed": true
+    },
+    {
+      "test": "Student and guardian report downloads use authorized private S3 access",
+      "passed": true
+    },
+    {
+      "test": "Missing token, wrong roles, another teacher class, another guardian child and tenant override are rejected",
+      "passed": true
+    }
+  ]
+}

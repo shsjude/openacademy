@@ -1255,10 +1255,11 @@ export function GradebookView({ selectedClassId, classDetail, loadingDetail, det
         alignItems={{ xs: "flex-start", md: "center" }}
         sx={{ mb: 2.25 }}
       >
-        <Stack direction="row" spacing={1.75} alignItems="center" sx={{ minWidth: 0 }}>
+        <Stack direction="row" spacing={1.75} alignItems="center" sx={{ minWidth: 0, maxWidth: "100%" }}>
           <Box
             sx={{
               width: 46,
+              flexShrink: 0,
               height: 46,
               borderRadius: 2.25,
               bgcolor: "warning.main",
@@ -1284,8 +1285,8 @@ export function GradebookView({ selectedClassId, classDetail, loadingDetail, det
           </Box>
         </Stack>
 
-        <Stack direction="row" spacing={1.25} alignItems="center">
-          <FormControl size="small" sx={{ minWidth: 240 }}>
+        <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25} alignItems={{ xs: "stretch", sm: "center" }} sx={{ maxWidth: "100%", width: { xs: "100%", sm: "auto" } }}>
+          <FormControl size="small" sx={{ minWidth: { xs: 0, sm: 240 } }}>
             <InputLabel>Term</InputLabel>
             <Select value={termNumber} label="Term" onChange={(e) => setTermNumber(e.target.value)}>
               {termOptions.length === 0 ? (

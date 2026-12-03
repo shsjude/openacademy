@@ -35,7 +35,7 @@ import SchoolAdminTopBar from "../../components/SchoolAdminTopBar";
 import RichTextEditorLite from "../../components/RichTextEditorLite";
 
 // ✅ Keep consistent with the rest of the app
-const API_BASE = process.env.REACT_APP_API_URL || "http://localhost:3001";
+const API_BASE = process.env.REACT_APP_API_URL || "";
 
 function getBearerToken(auth) {
   const token = auth?.user?.id_token || auth?.user?.access_token;

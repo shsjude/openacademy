@@ -5,6 +5,8 @@
 // ✅ Uses env: REACT_APP_API_URL (no hardcoded API base)
 
 import React from "react";
+import DemoSelector, { DemoHeader } from "../pages/DemoSelector";
+import PublicInfo from "../pages/PublicInfo";
 import {
   BrowserRouter,
   Routes,
@@ -115,6 +117,7 @@ function CallbackPage() {
         }
 
         localStorage.setItem("app_user", JSON.stringify(data));
+        if(data.demo_mode)localStorage.setItem("demo_active","1");
 
         const dashboard = data?.dashboard || "/login";
         console.log("[CallbackPage] dashboard =", dashboard);
@@ -142,8 +145,16 @@ function CallbackPage() {
 export default function AppRouter() {
   return (
     <BrowserRouter>
+      <DemoHeader />
       <Routes>
         {/* Public */}
+        <Route path="/demo" element={<DemoSelector />} />
+        <Route path="/documentation" element={<PublicInfo page="documentation" />} />
+        <Route path="/self-hosting" element={<PublicInfo page="hosting" />} />
+        <Route path="/privacy" element={<PublicInfo page="privacy" />} />
+        <Route path="/terms" element={<PublicInfo page="terms" />} />
+        <Route path="/license" element={<PublicInfo page="license" />} />
+        <Route path="/support" element={<PublicInfo page="support" />} />
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<Login />} />
         <Route path="/callback" element={<CallbackPage />} />

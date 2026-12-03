@@ -949,59 +949,10 @@ let _submissionsTableReady = false;
 
 async function ensureSubmissionsTableTx(db) {
   if (_submissionsTableReady) return true;
-
-  try {
-    await db.query(`
-      CREATE TABLE IF NOT EXISTS task_submissions (
-        submission_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-        tenant_id uuid NOT NULL,
-        task_id uuid NOT NULL,
-        student_id uuid NOT NULL,
-
-        file_key text NOT NULL,
-        file_name text NOT NULL,
-        file_size bigint,
-        content_type text,
-
-        created_at timestamptz NOT NULL DEFAULT now(),
-        is_locked boolean NOT NULL DEFAULT false
-      );
-    `);
-
-    await db.query(`
-      CREATE INDEX IF NOT EXISTS idx_task_submissions_tenant_task_student_created
-      ON task_submissions (tenant_id, task_id, student_id, created_at DESC);
-    `);
-
-    try {
-      await db.query(`ALTER TABLE task_submissions ENABLE ROW LEVEL SECURITY;`);
-    } catch (_) {}
-
-    try {
-      await db.query(`
-        DO $$
-        BEGIN
-          IF NOT EXISTS (
-            SELECT 1
-            FROM pg_policies
-            WHERE schemaname = 'public'
-              AND tablename = 'task_submissions'
-              AND policyname = 'task_submissions_tenant_isolation'
-          ) THEN
-            CREATE POLICY task_submissions_tenant_isolation
-            ON task_submissions
-            USING (tenant_id = current_setting('app.current_tenant_id')::uuid)
-            WITH CHECK (tenant_id = current_setting('app.current_tenant_id')::uuid);
-          END IF;
-        END $$;
-      `);
-    } catch (_) {}
-
-    _submissionsTableReady = true;
-    return true;
-  } catch (_) {
-    return false;
-  }
+  // Schema is owned by versioned migrations; the runtime role has no DDL rights.
+  const r = await db.query("SELECT to_regclass('public.task_submissions') AS relation");
+  _submissionsTableReady = Boolean(r.rows[0]?.relation);
+  return _submissionsTableReady;
 }
 
 function sanitizeFilename(name) {
@@ -1251,6 +1202,7 @@ async function loadStudentClassesTx(db, tenantId, studentId) {
       c.class_id,
       c.name AS class_name,
       c.year_level AS class_year_level,
+      c.year_level AS year_level,
 
       sub.subject_id,
       sub.code AS subject_code,
@@ -1301,7 +1253,7 @@ async function loadStudentClassesTx(db, tenantId, studentId) {
   return out;
 }
 
-router.get("/classes", requireStudent, async (req, res) => {
+router.get(["/classes", "/my-classes"], requireStudent, async (req, res) => {
   setPrivateCache(res, 30);
 
   const db = req.db;
@@ -1327,12 +1279,6 @@ router.get("/classes", requireStudent, async (req, res) => {
   } catch (_) {
     return res.status(500).json({ error: "Failed to load student classes" });
   }
-});
-
-// ✅ alias for older frontend calls
-router.get("/my-classes", requireStudent, async (req, res) => {
-  req.url = "/classes";
-  return router.handle(req, res);
 });
 
 /* =========================
@@ -1801,7 +1747,7 @@ router.get("/events", requireStudent, async (req, res) => {
           AND (
             e.audience_type = 'ALL_SCHOOL'
             OR (
-              e.audience_type = 'GUARDIANS_BY_YEAR_LEVEL'
+              e.audience_type IN ('GUARDIANS_BY_YEAR','GUARDIANS_BY_YEAR_LEVEL')
               AND $4 <> ''
               AND EXISTS (
                 SELECT 1
@@ -1943,7 +1889,7 @@ router.get("/dashboard", requireStudent, async (req, res) => {
           AND (
             e.audience_type = 'ALL_SCHOOL'
             OR (
-              e.audience_type = 'GUARDIANS_BY_YEAR_LEVEL'
+              e.audience_type IN ('GUARDIANS_BY_YEAR','GUARDIANS_BY_YEAR_LEVEL')
               AND $4 <> ''
               AND EXISTS (
                 SELECT 1

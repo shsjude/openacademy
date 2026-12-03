@@ -1,3 +1,4 @@
+import { clearDemoSession } from "../../utils/demo";
 // C:\Users\otunb\openacademy\client\src\pages\schooladmin\SchoolAdminUnitPlanPage.jsx
 import React from "react";
 import { useAuth } from "react-oidc-context";
@@ -44,7 +45,7 @@ import SchoolAdminTopBar from "../../components/SchoolAdminTopBar";
 import SchoolAdminSidebar from "../../components/SchoolAdminSidebar";
 
 //const BRAND_NAME = "SkoolHarbor";
-const API_BASE = process.env.REACT_APP_API_URL || "http://localhost:3001";
+const API_BASE = process.env.REACT_APP_API_URL || "";
 
 /* =========================
    DEBUG HELPERS
@@ -296,7 +297,7 @@ async function openPdfViaPresign({
     if (res.status === 401 || res.status === 403) {
       if (typeof onError === "function") onError("Session expired. Please login again.");
       try {
-        if (auth?.removeUser) await auth.removeUser();
+        if (auth?.removeUser) await clearDemoSession(auth.user?.id_token).then(() => auth.removeUser());
       } catch (_) {}
       navigate("/login", { replace: true });
       return;
@@ -707,7 +708,7 @@ export default function SchoolAdminUnitPlanPage() {
         if (e?.status === 401 || e?.status === 403) {
           setSavingError("Session expired. Please login again.");
           try {
-            if (auth?.removeUser) await auth.removeUser();
+            if (auth?.removeUser) await clearDemoSession(auth.user?.id_token).then(() => auth.removeUser());
           } catch (_) {}
           navigate("/login", { replace: true });
           return;
@@ -800,7 +801,7 @@ export default function SchoolAdminUnitPlanPage() {
       if (e?.status === 401 || e?.status === 403) {
         setSavingError("Session expired. Please login again.");
         try {
-          if (auth?.removeUser) await auth.removeUser();
+          if (auth?.removeUser) await clearDemoSession(auth.user?.id_token).then(() => auth.removeUser());
         } catch (_) {}
         navigate("/login", { replace: true });
         return;
@@ -874,15 +875,15 @@ export default function SchoolAdminUnitPlanPage() {
 
    // ============ TopBar logout (re-used) ============
   const handleLogout = async () => {
-    const clientId = "20ona6d57d8e8u12bluk4thfhl";
+    const clientId = process.env.REACT_APP_COGNITO_CLIENT_ID;
     const logoutUri = `${window.location.origin}/login`;
-    const cognitoDomain = "https://af-south-1iz8novkik.auth.af-south-1.amazoncognito.com";
+    const cognitoDomain = `https://${process.env.REACT_APP_COGNITO_DOMAIN}`;
 
     try {
       localStorage.removeItem("app_user");
 
       if (auth && typeof auth.removeUser === "function") {
-        await auth.removeUser();
+        await clearDemoSession(auth.user?.id_token).then(() => auth.removeUser());
       } else {
         try {
           const prefix = "oidc.user:";

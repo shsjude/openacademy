@@ -1,8 +1,11 @@
 // C:\Users\otunb\openacademy\server\server.js
 import dotenv from "dotenv";
+import { readFileSync } from "node:fs";
 dotenv.config();
 
 import express from "express";
+import demoRoutes, { demoRequestContext } from "./routes/demo.js";
+import { privateAvatars } from "./middleware/privateAvatars.js";
 import cors from "cors";
 import pkg from "pg";
 
@@ -89,7 +92,7 @@ function createPool() {
     password: process.env.DB_PASSWORD,
     database: (process.env.DB_NAME || "").trim(),
 
-    ssl: useSsl ? { rejectUnauthorized: false } : false,
+    ssl: useSsl ? { rejectUnauthorized: true, ...(process.env.DB_SSL_CA_PATH ? { ca: readFileSync(process.env.DB_SSL_CA_PATH, "utf8") } : {}) } : false,
 
     max: Number(process.env.PG_POOL_MAX || 20),
     idleTimeoutMillis: Number(process.env.PG_IDLE_TIMEOUT_MS || 30000),
@@ -211,6 +214,7 @@ Object.defineProperty(poolShim, "waitingCount", { get: () => _pool.waitingCount 
 // Express setup
 // --------------------------------------
 const app = express();
+app.set("trust proxy", "loopback");
 
 // --------------------------------------
 // ✅ CORS (FIXED for production + dev)
@@ -293,7 +297,7 @@ app.use((req, res, next) => {
       req.originalUrl.startsWith("/api/student")
     ) {
       console.log(
-        `➡️ [${req._rid}] ${req.method} ${req.originalUrl} -> ${res.statusCode} (${ms}ms)`
+        `➡️ [${req._rid}] ${req.method} ${req.originalUrl.split("?")[0]} -> ${res.statusCode} (${ms}ms)`
       );
     }
   });
@@ -305,49 +309,13 @@ app.use((req, res, next) => {
 // Attach PG client (do NOT break routes)
 // --------------------------------------
 app.use(attachDbClient(poolShim));
+app.use(privateAvatars);
+app.use(demoRequestContext);
+app.use("/demo", demoRoutes);
 
 // --------------------------------------
 // Debug routes
 // --------------------------------------
-app.get("/debug/db", async (req, res, next) => {
-  try {
-    const r = await req.db.query("SELECT 1 AS ok, now() AS now, current_database() AS db");
-    res.json({ ok: true, ...r.rows[0] });
-  } catch (e) {
-    next(e);
-  }
-});
-
-app.get("/debug/pool", (req, res) => {
-  res.json({
-    ok: true,
-    totalCount: poolShim.totalCount,
-    idleCount: poolShim.idleCount,
-    waitingCount: poolShim.waitingCount,
-    max: Number(process.env.PG_POOL_MAX || 20),
-    connTimeoutMs: Number(process.env.PG_CONN_TIMEOUT_MS || 30000),
-  });
-});
-
-app.get("/debug/env", (req, res) => {
-  res.json({
-    ok: true,
-    DB_HOST: process.env.DB_HOST,
-    DB_PORT: process.env.DB_PORT,
-    DB_USER: process.env.DB_USER,
-    DB_NAME: process.env.DB_NAME,
-    DB_SSL: process.env.DB_SSL || "true",
-    SUPERADMIN_TENANT_ID: process.env.SUPERADMIN_TENANT_ID || null,
-    NODE_ENV: process.env.NODE_ENV || null,
-    PG_POOL_MAX: process.env.PG_POOL_MAX || null,
-    PG_IDLE_TIMEOUT_MS: process.env.PG_IDLE_TIMEOUT_MS || null,
-    PG_CONN_TIMEOUT_MS: process.env.PG_CONN_TIMEOUT_MS || null,
-    PG_STATEMENT_TIMEOUT_MS: process.env.PG_STATEMENT_TIMEOUT_MS || null,
-    PG_IDLE_IN_TX_TIMEOUT_MS: process.env.PG_IDLE_IN_TX_TIMEOUT_MS || null,
-    CORS_ORIGINS: process.env.CORS_ORIGINS || null,
-  });
-});
-
 // --------------------------------------
 // ROUTES (UNCHANGED order/prefixes)
 // --------------------------------------
@@ -371,13 +339,11 @@ app.use("/teacher", teacherUnitPlanning);
 app.use("/teacher", teacherCatalog);
 app.use("/teacher/grades", teacherGradesRouter);
 app.use("/teacher/messages", teacherMessages);
-app.use("/teacher/messages", teacherMessages);
 app.use("/schooladmin", schooladminTaskSubmissions);
 
 app.use("/student", studentRouter);
 app.use("/student", studentTimetableRouter);
 app.use("/student/reports", studentReportRouter);
-app.use("/student/messages", studentMessagesRouter);
 app.use("/student/messages", studentMessagesRouter);
 
 app.use("/teacher/notifications", notificationsRouter);
@@ -397,7 +363,7 @@ app.get("/health/db", async (req, res) => {
     await poolShim.query("SELECT 1");
     res.json({ status: "ok", db: "ok" });
   } catch (e) {
-    res.status(503).json({ status: "degraded", db: "down", message: e?.message || "db error" });
+    res.status(503).json({ status: "degraded", db: "down", message: "Database unavailable" });
   }
 });
 
@@ -410,7 +376,7 @@ app.use((err, req, res, next) => {
   if (isDbDisconnect(err) || isDbConnectTimeout(err)) {
     console.error("🔥 DB connectivity issue:", {
       rid: req?._rid,
-      url: req.originalUrl,
+      url: req.originalUrl.split("?")[0],
       method: req.method,
       message: err?.message,
       code: err?.code,
@@ -427,7 +393,7 @@ app.use((err, req, res, next) => {
 
   console.error("🔥 Unhandled error:", {
     rid: req?._rid,
-    url: req.originalUrl,
+    url: req.originalUrl.split("?")[0],
     method: req.method,
     statusCode,
     message: err?.message,
@@ -436,7 +402,7 @@ app.use((err, req, res, next) => {
 
   res.status(statusCode).json({
     error: statusCode >= 500 ? "Server error" : "Request error",
-    message: err?.message || "Server error",
+    message: statusCode >= 500 ? "Server error" : (err?.message || "Request error"),
     request_id: req?._rid || null,
   });
 });
@@ -467,5 +433,6 @@ const PORT = process.env.PORT || 3001;
 
   process.on("uncaughtException", (err) => {
     console.error("🔴 Uncaught Exception:", { message: err?.message, stack: err?.stack });
+    process.exit(1);
   });
 })();

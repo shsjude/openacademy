@@ -107,7 +107,7 @@ function threadSortKey(t) {
 
 const API_ORIGIN =
   process.env.REACT_APP_API_URL ||
-  "http://localhost:3001";
+  "";
 
 const API_BASE = `${API_ORIGIN.replace(/\/$/, "")}/guardian/messages`;
 

@@ -1,0 +1,17 @@
+{
+  "environment": "Intermediate local frontend only; not deployed portal testing",
+  "results": [
+    {
+      "label": "desktop",
+      "overflow": false,
+      "errors": [],
+      "heading": "Bridging the educational technology gap."
+    },
+    {
+      "label": "mobile",
+      "overflow": false,
+      "errors": [],
+      "heading": "Bridging the educational technology gap."
+    }
+  ]
+}

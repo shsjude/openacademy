@@ -228,6 +228,7 @@ function wrapHtml(body, opts = {}) {
 }
 
 async function sendMail({ to, subject, html, text }) {
+  if (process.env.EMAIL_DELIVERY_ENABLED !== "true") return { skipped: true, reason: "delivery-disabled" };
   const transporter = getTransporter();
   if (!transporter) {
     console.warn("[mailer] sendMail skipped: transporter not available");

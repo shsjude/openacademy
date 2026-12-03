@@ -36,3 +36,10 @@
     transform: rotate(360deg);
   }
 }
+/* Public product pages use their own restrained layout; portals retain their theme. */
+
+@media(max-width:600px){
+ .superadmin-layout .MuiToolbar-root{flex-wrap:wrap;gap:12px;padding-block:14px;}
+ .superadmin-layout .MuiToolbar-root>.MuiStack-root:first-child{flex-basis:100%;min-width:0;}
+ .superadmin-layout .MuiToolbar-root>.MuiStack-root:first-child>.MuiBox-root{min-width:0;}
+}

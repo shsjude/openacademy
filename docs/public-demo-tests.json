@@ -1,0 +1,41 @@
+{
+  "authentication": "Real native Cognito QA fixtures; Google JIT separately tested, real interactive Google verification pending",
+  "results": [
+    {
+      "test": "Repeated authenticated resolution reuses identity",
+      "passed": true
+    },
+    {
+      "test": "Server-authorized SUPERADMIN portal with privacy filtering",
+      "passed": true
+    },
+    {
+      "test": "Server-authorized SCHOOLADMIN portal with privacy filtering",
+      "passed": true
+    },
+    {
+      "test": "Server-authorized TEACHER portal with privacy filtering",
+      "passed": true
+    },
+    {
+      "test": "Server-authorized STUDENT portal with privacy filtering",
+      "passed": true
+    },
+    {
+      "test": "Server-authorized GUARDIAN portal with privacy filtering",
+      "passed": true
+    },
+    {
+      "test": "Destructive operations, unknown role and wrong-role access rejected",
+      "passed": true
+    },
+    {
+      "test": "A cookie from another visitor cannot authorize a portal",
+      "passed": true
+    },
+    {
+      "test": "Logout revokes the server-side persona session",
+      "passed": true
+    }
+  ]
+}

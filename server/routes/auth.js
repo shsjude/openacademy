@@ -1,3 +1,6 @@
+import { verifyCognitoTokenFromHeader } from "../middleware/authMiddleware.js";
+import { identityForClaims, publicUser, demoEnabled } from "../security/demoIdentity.js";
+import { assertTokenClaims } from "../security/tokenClaims.js";
 // routes/auth.js
 import dotenv from "dotenv";
 dotenv.config();
@@ -50,31 +53,6 @@ const avatarUpload = multer({
 });
 
 // Helper: verify Cognito JWT from Authorization header
-async function verifyCognitoTokenFromHeader(req) {
-  const raw = req.headers.authorization || "";
-  const token = raw.replace("Bearer ", "").trim();
-  if (!token) {
-    const err = new Error("Missing token");
-    err.statusCode = 401;
-    throw err;
-  }
-
-  const decoded = await new Promise((resolve, reject) => {
-    jwt.verify(
-      token,
-      getKey,
-      {
-        algorithms: ["RS256"],
-        issuer: `https://cognito-idp.${process.env.COGNITO_REGION}.amazonaws.com/${process.env.COGNITO_USER_POOL_ID}`,
-      },
-      (err, decodedToken) => (err ? reject(err) : resolve(decodedToken))
-    );
-  });
-
-  return decoded;
-}
-
-
 /**
  * POST /auth/preflight-login
  * Purpose:
@@ -85,6 +63,7 @@ async function verifyCognitoTokenFromHeader(req) {
  * Body: { email: string }
  */
 router.post("/preflight-login", async (req, res) => {
+  if(demoEnabled())return res.json({ok:true});
   try {
     const email = String(req.body?.email || "").trim().toLowerCase();
 
@@ -128,85 +107,17 @@ router.post("/preflight-login", async (req, res) => {
 });
 
 // POST /auth/resolve-user
-router.post("/resolve-user", async (req, res) => {
-  console.log("🔥 /auth/resolve-user HIT");
-
-  try {
-    const decoded = await verifyCognitoTokenFromHeader(req);
-
-    const email = decoded.email;
-    console.log("🔐 Decoded email:", email);
-
-    if (!email) {
-      return res.status(403).json({ error: "Invalid token (missing email)" });
-    }
-
-    // ---- MAIN USER LOOKUP ----
-    const userQuery = await req.db.query(
-      `SELECT u.*, t.name AS tenant_name
-       FROM users u
-       JOIN tenants t ON t.tenant_id = u.tenant_id
-       WHERE u.email = $1`,
-      [email]
-    );
-
-    if (userQuery.rows.length === 0) {
-      console.log("⛔ User not found:", email);
-      return res.status(404).json({ error: "User not found in DB" });
-    }
-
-    const user = userQuery.rows[0];
-    console.log(`✅ User found in DB: ${email} (${user.role})`);
-
-    let guardian_id = null;
-
-    // ---- IF ROLE = GUARDIAN, FIND guardian_id VIA JOIN ----
-    if (user.role === "GUARDIAN") {
-      const guardianQuery = await req.db.query(
-        `SELECT g.guardian_id
-         FROM guardians g
-         JOIN users u ON u.user_id = g.user_id
-         WHERE u.email = $1`,
-        [email]
-      );
-
-      if (guardianQuery.rows.length > 0) {
-        guardian_id = guardianQuery.rows[0].guardian_id;
-        console.log("🧩 Guardian ID:", guardian_id);
-      } else {
-        console.log("⚠ Guardian user exists but no guardians row found");
-      }
-    }
-
-   // ---- Dashboard Path ----
-    let dashboard = "/login";
-
-    // normalize role to uppercase just in case
-    const role = (user.role || "").toUpperCase();
-
-    if (role === "SUPERADMIN") dashboard = "/superadmin/dashboard";
-    if (role === "SCHOOLADMIN") dashboard = "/schooladmin/dashboard";
-    if (role === "TEACHER") dashboard = "/teacher/dashboard";
-    if (role === "GUARDIAN") dashboard = "/guardian/dashboard";
-    if (role === "STUDENT") dashboard = "/student/dashboard";
-
-    console.log("⭐ BACKEND SAYS DASHBOARD:", dashboard);
-
-    // ---- FINAL RESPONSE ----
-    return res.json({
-      tenant_id: user.tenant_id,
-      role: user.role,
-      full_name: user.full_name,
-      school: user.tenant_name,
-      guardian_id,
-      dashboard,
-      avatar_url: user.avatar_url || null,
-    });
-  } catch (err) {
-    console.error("resolve-user error:", err);
-    const status = err.statusCode || 500;
-    return res.status(status).json({ error: "server_error" });
-  }
+router.post("/resolve-user", async(req,res,next)=>{
+  try{
+    const claims=await verifyCognitoTokenFromHeader(req);
+    const user=await identityForClaims(req.db,claims,{provision:true});
+    if(!user)return res.status(403).json({error:"ACCOUNT_NOT_REGISTERED",message:"This account is not registered for this deployment."});
+    if(user.demo_visitor){req.publicDemo=true;return res.json({...publicUser(user),dashboard:"/demo",role:"DEMO",demo_mode:true,read_only:true});}
+    await req.db.query("SELECT set_config('app.current_tenant_id',$1,false)",[user.tenant_id]);
+    let guardian_id=null;
+    if(user.role==='GUARDIAN')guardian_id=(await req.db.query('SELECT guardian_id FROM guardians WHERE tenant_id=$1 AND user_id=$2',[user.tenant_id,user.user_id])).rows[0]?.guardian_id||null;
+    return res.json({...publicUser(user),guardian_id});
+  }catch(e){next(e);}
 });
 
 /**
@@ -214,6 +125,16 @@ router.post("/resolve-user", async (req, res) => {
  * Upload the logged-in user's avatar to S3 and store URL in users.avatar_url
  * Body: multipart/form-data with field "avatar"
  */
+router.get("/me/avatar", async (req,res,next) => {
+  try {
+    const token=await verifyCognitoTokenFromHeader(req);
+    if(req.publicDemo && req.demoPersona)return res.json({avatar_url:req.demoPersona.avatar_url||null});
+    const r=await req.db.query("SELECT avatar_url FROM users WHERE cognito_sub=$1 AND is_active=true",[token.sub]);
+    if(!r.rowCount)return res.status(404).json({error:"User not found"});
+    return res.json(r.rows[0]);
+  }catch(e){next(e);}
+});
+
 router.post(
   "/me/avatar",
   avatarUpload.single("avatar"),
@@ -236,7 +157,7 @@ router.post(
 
       // Lookup user
       const userQuery = await db.query(
-        `SELECT user_id, avatar_url FROM users WHERE email = $1`,
+        `SELECT user_id, tenant_id, avatar_url FROM users WHERE email = $1`,
         [email]
       );
 
@@ -245,6 +166,7 @@ router.post(
       }
 
       const user = userQuery.rows[0];
+    await req.db.query("SELECT set_config('app.current_tenant_id', $1, false)", [user.tenant_id]);
 
       const file = req.file;
       let ext = "jpg";
@@ -265,7 +187,7 @@ router.post(
         })
       );
 
-      const avatarUrl = `https://${AVATAR_BUCKET}.s3.${AVATAR_REGION}.amazonaws.com/${key}`;
+      const avatarUrl = `s3://${AVATAR_BUCKET}/${key}`;
 
       // Save URL to DB
       await db.query(

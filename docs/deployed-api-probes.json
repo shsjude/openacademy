@@ -1,0 +1,619 @@
+{
+  "environment": "Deployed AWS API, genuine Cognito JWTs",
+  "results": [
+    {
+      "role": "admin",
+      "path": "/schooladmin/calendar/events",
+      "status": 200
+    },
+    {
+      "role": "admin",
+      "path": "/schooladmin/classes",
+      "status": 200
+    },
+    {
+      "role": "admin",
+      "path": "/schooladmin/global-subjects",
+      "status": 200
+    },
+    {
+      "role": "admin",
+      "path": "/schooladmin/period-templates",
+      "status": 200
+    },
+    {
+      "role": "admin",
+      "path": "/schooladmin/reports/17751d5b-9430-4731-7ab9-601b04064ca7/signed-url",
+      "status": 200
+    },
+    {
+      "role": "admin",
+      "path": "/schooladmin/reports/student/737b1b52-9ef3-6804-60af-5a78a0cf1107",
+      "status": 200
+    },
+    {
+      "role": "admin",
+      "path": "/schooladmin/sections",
+      "status": 200
+    },
+    {
+      "role": "admin",
+      "path": "/schooladmin/sections/08957e49-be82-9643-1227-31a358621c01",
+      "status": 200
+    },
+    {
+      "role": "admin",
+      "path": "/schooladmin/sections/08957e49-be82-9643-1227-31a358621c01/overview",
+      "status": 200
+    },
+    {
+      "role": "admin",
+      "path": "/schooladmin/sections/08957e49-be82-9643-1227-31a358621c01/students",
+      "status": 200
+    },
+    {
+      "role": "admin",
+      "path": "/schooladmin/sections/08957e49-be82-9643-1227-31a358621c01/tasks",
+      "status": 200
+    },
+    {
+      "role": "admin",
+      "path": "/schooladmin/sections/08957e49-be82-9643-1227-31a358621c01/timetable",
+      "status": 200
+    },
+    {
+      "role": "admin",
+      "path": "/schooladmin/sections/08957e49-be82-9643-1227-31a358621c01/units",
+      "status": 200
+    },
+    {
+      "role": "admin",
+      "path": "/schooladmin/students",
+      "status": 200
+    },
+    {
+      "role": "admin",
+      "path": "/schooladmin/students/737b1b52-9ef3-6804-60af-5a78a0cf1107/health-profile",
+      "status": 200
+    },
+    {
+      "role": "admin",
+      "path": "/schooladmin/students/737b1b52-9ef3-6804-60af-5a78a0cf1107/incidents",
+      "status": 200
+    },
+    {
+      "role": "admin",
+      "path": "/schooladmin/students/737b1b52-9ef3-6804-60af-5a78a0cf1107/profile",
+      "status": 200
+    },
+    {
+      "role": "admin",
+      "path": "/schooladmin/students/737b1b52-9ef3-6804-60af-5a78a0cf1107/timetable",
+      "status": 200
+    },
+    {
+      "role": "admin",
+      "path": "/schooladmin/submissions/1ee5ecf2-8aa3-a075-8da5-abaf9175274a/file",
+      "status": 200
+    },
+    {
+      "role": "admin",
+      "path": "/schooladmin/submissions/1ee5ecf2-8aa3-a075-8da5-abaf9175274a/signed-urls",
+      "status": 200
+    },
+    {
+      "role": "admin",
+      "path": "/schooladmin/tasks/b3809720-bc34-0ffb-79f7-52167daa7d16",
+      "status": 200
+    },
+    {
+      "role": "admin",
+      "path": "/schooladmin/tasks/b3809720-bc34-0ffb-79f7-52167daa7d16/submissions/all",
+      "status": 200
+    },
+    {
+      "role": "admin",
+      "path": "/schooladmin/teachers/e04edc0d-be94-36a2-4a40-6b86214486f4/timetable",
+      "status": 200
+    },
+    {
+      "role": "admin",
+      "path": "/schooladmin/users",
+      "status": 200
+    },
+    {
+      "role": "admin",
+      "path": "/schooladmin/users/e04edc0d-be94-36a2-4a40-6b86214486f4/profile",
+      "status": 200
+    },
+    {
+      "role": "guardian0",
+      "path": "/guardian/calendar",
+      "status": 200
+    },
+    {
+      "role": "guardian0",
+      "path": "/guardian/classes/08957e49-be82-9643-1227-31a358621c01/class-workspace",
+      "status": 200
+    },
+    {
+      "role": "guardian0",
+      "path": "/guardian/classes/08957e49-be82-9643-1227-31a358621c01/tasks",
+      "status": 200
+    },
+    {
+      "role": "guardian0",
+      "path": "/guardian/classes/08957e49-be82-9643-1227-31a358621c01/unit-plan",
+      "status": 200
+    },
+    {
+      "role": "guardian0",
+      "path": "/guardian/classes/08957e49-be82-9643-1227-31a358621c01/units",
+      "status": 200
+    },
+    {
+      "role": "guardian0",
+      "path": "/guardian/classes/08957e49-be82-9643-1227-31a358621c01/workspace",
+      "status": 200
+    },
+    {
+      "role": "guardian0",
+      "path": "/guardian/dashboard",
+      "status": 200
+    },
+    {
+      "role": "guardian0",
+      "path": "/guardian/grades/admin-reports/17751d5b-9430-4731-7ab9-601b04064ca7/signed-url",
+      "status": 200
+    },
+    {
+      "role": "guardian0",
+      "path": "/guardian/grades/students/737b1b52-9ef3-6804-60af-5a78a0cf1107/admin-reports",
+      "status": 200
+    },
+    {
+      "role": "guardian0",
+      "path": "/guardian/messages/threads",
+      "status": 200
+    },
+    {
+      "role": "guardian0",
+      "path": "/guardian/messages/threads/70db9ee2-5f96-66e8-d07e-c8f47de73fbb",
+      "status": 200
+    },
+    {
+      "role": "guardian0",
+      "path": "/guardian/messages/unread-count",
+      "status": 200
+    },
+    {
+      "role": "guardian0",
+      "path": "/guardian/notifications/latest",
+      "status": 200
+    },
+    {
+      "role": "guardian0",
+      "path": "/guardian/notifications/unread-count",
+      "status": 200
+    },
+    {
+      "role": "guardian0",
+      "path": "/guardian/students/737b1b52-9ef3-6804-60af-5a78a0cf1107/admin-reports",
+      "status": 200
+    },
+    {
+      "role": "guardian0",
+      "path": "/guardian/students/737b1b52-9ef3-6804-60af-5a78a0cf1107/attendance",
+      "status": 200
+    },
+    {
+      "role": "guardian0",
+      "path": "/guardian/students/737b1b52-9ef3-6804-60af-5a78a0cf1107/health-profile",
+      "status": 200
+    },
+    {
+      "role": "guardian0",
+      "path": "/guardian/students/737b1b52-9ef3-6804-60af-5a78a0cf1107/incidents",
+      "status": 200
+    },
+    {
+      "role": "guardian0",
+      "path": "/guardian/students/737b1b52-9ef3-6804-60af-5a78a0cf1107/incidents/aa3773de-f464-3453-3e12-116d696cc53c",
+      "status": 200
+    },
+    {
+      "role": "guardian0",
+      "path": "/guardian/students/737b1b52-9ef3-6804-60af-5a78a0cf1107/profile",
+      "status": 200
+    },
+    {
+      "role": "guardian0",
+      "path": "/guardian/students/737b1b52-9ef3-6804-60af-5a78a0cf1107/timetable",
+      "status": 200
+    },
+    {
+      "role": "guardian0",
+      "path": "/guardian/tasks/b3809720-bc34-0ffb-79f7-52167daa7d16",
+      "status": 200
+    },
+    {
+      "role": "guardian0",
+      "path": "/guardian/timetable",
+      "status": 200
+    },
+    {
+      "role": "guardian0",
+      "path": "/guardian/units/df09a457-1d19-0488-827e-3b66ed5ce824/pdf",
+      "status": 200
+    },
+    {
+      "role": "guardian0",
+      "path": "/guardian/units/df09a457-1d19-0488-827e-3b66ed5ce824/standards",
+      "status": 200
+    },
+    {
+      "role": "guardian0",
+      "path": "/guardian/units/df09a457-1d19-0488-827e-3b66ed5ce824/unit-plan/pdf",
+      "status": 200
+    },
+    {
+      "role": "platform-admin",
+      "path": "/superadmin/classes",
+      "status": 200
+    },
+    {
+      "role": "platform-admin",
+      "path": "/superadmin/global-subjects",
+      "status": 200
+    },
+    {
+      "role": "platform-admin",
+      "path": "/superadmin/period-templates",
+      "status": 200
+    },
+    {
+      "role": "platform-admin",
+      "path": "/superadmin/sections",
+      "status": 200
+    },
+    {
+      "role": "platform-admin",
+      "path": "/superadmin/sections/08957e49-be82-9643-1227-31a358621c01",
+      "status": 200
+    },
+    {
+      "role": "platform-admin",
+      "path": "/superadmin/sections/08957e49-be82-9643-1227-31a358621c01/students",
+      "status": 200
+    },
+    {
+      "role": "platform-admin",
+      "path": "/superadmin/sections/08957e49-be82-9643-1227-31a358621c01/timetable",
+      "status": 200
+    },
+    {
+      "role": "platform-admin",
+      "path": "/superadmin/students",
+      "status": 200
+    },
+    {
+      "role": "platform-admin",
+      "path": "/superadmin/students/737b1b52-9ef3-6804-60af-5a78a0cf1107/profile",
+      "status": 200
+    },
+    {
+      "role": "platform-admin",
+      "path": "/superadmin/students/737b1b52-9ef3-6804-60af-5a78a0cf1107/timetable",
+      "status": 200
+    },
+    {
+      "role": "platform-admin",
+      "path": "/superadmin/teachers/e04edc0d-be94-36a2-4a40-6b86214486f4/timetable",
+      "status": 200
+    },
+    {
+      "role": "platform-admin",
+      "path": "/superadmin/tenants",
+      "status": 200
+    },
+    {
+      "role": "platform-admin",
+      "path": "/superadmin/users",
+      "status": 200
+    },
+    {
+      "role": "platform-admin",
+      "path": "/superadmin/users/e04edc0d-be94-36a2-4a40-6b86214486f4/profile",
+      "status": 200
+    },
+    {
+      "role": "student0",
+      "path": "/student/classes",
+      "status": 200
+    },
+    {
+      "role": "student0",
+      "path": "/student/classes/08957e49-be82-9643-1227-31a358621c01",
+      "status": 200
+    },
+    {
+      "role": "student0",
+      "path": "/student/classes/08957e49-be82-9643-1227-31a358621c01/resouurces",
+      "status": 200
+    },
+    {
+      "role": "student0",
+      "path": "/student/classes/08957e49-be82-9643-1227-31a358621c01/unit-plan",
+      "status": 200
+    },
+    {
+      "role": "student0",
+      "path": "/student/classes/08957e49-be82-9643-1227-31a358621c01/units",
+      "status": 200
+    },
+    {
+      "role": "student0",
+      "path": "/student/dashboard",
+      "status": 200
+    },
+    {
+      "role": "student0",
+      "path": "/student/events",
+      "status": 200
+    },
+    {
+      "role": "student0",
+      "path": "/student/me",
+      "status": 200
+    },
+    {
+      "role": "student0",
+      "path": "/student/messages/threads",
+      "status": 200
+    },
+    {
+      "role": "student0",
+      "path": "/student/messages/threads/70db9ee2-5f96-66e8-d07e-c8f47de73fbb",
+      "status": 403,
+      "expected_status": 403,
+      "error": {
+        "error": "Not a participant"
+      }
+    },
+    {
+      "role": "student0",
+      "path": "/student/messages/unread-count",
+      "status": 200
+    },
+    {
+      "role": "student0",
+      "path": "/student/my-classes",
+      "status": 200
+    },
+    {
+      "role": "student0",
+      "path": "/student/notifications/latest",
+      "status": 200
+    },
+    {
+      "role": "student0",
+      "path": "/student/notifications/unread-count",
+      "status": 200
+    },
+    {
+      "role": "student0",
+      "path": "/student/reports/",
+      "status": 200
+    },
+    {
+      "role": "student0",
+      "path": "/student/reports/17751d5b-9430-4731-7ab9-601b04064ca7",
+      "status": 200
+    },
+    {
+      "role": "student0",
+      "path": "/student/reports/17751d5b-9430-4731-7ab9-601b04064ca7/signed-url",
+      "status": 200
+    },
+    {
+      "role": "student0",
+      "path": "/student/sections/08957e49-be82-9643-1227-31a358621c01/resoources",
+      "status": 200
+    },
+    {
+      "role": "student0",
+      "path": "/student/sections/08957e49-be82-9643-1227-31a358621c01/unit-plan",
+      "status": 200
+    },
+    {
+      "role": "student0",
+      "path": "/student/tasks",
+      "status": 200
+    },
+    {
+      "role": "student0",
+      "path": "/student/tasks/b3809720-bc34-0ffb-79f7-52167daa7d16",
+      "status": 200
+    },
+    {
+      "role": "student0",
+      "path": "/student/tasks/b3809720-bc34-0ffb-79f7-52167daa7d16/feedback",
+      "status": 200
+    },
+    {
+      "role": "student0",
+      "path": "/student/tasks/b3809720-bc34-0ffb-79f7-52167daa7d16/submission",
+      "status": 200
+    },
+    {
+      "role": "student0",
+      "path": "/student/timetable",
+      "status": 200
+    },
+    {
+      "role": "student0",
+      "path": "/student/units/df09a457-1d19-0488-827e-3b66ed5ce824",
+      "status": 200
+    },
+    {
+      "role": "student0",
+      "path": "/student/units/df09a457-1d19-0488-827e-3b66ed5ce824/unit-plan/pdf",
+      "status": 200
+    },
+    {
+      "role": "student0",
+      "path": "/student/units/df09a457-1d19-0488-827e-3b66ed5ce824/unit-pllan/pdf",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/calendar/events",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/catalog/standards",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/catalog/strands",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/classes",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/classes/08957e49-be82-9643-1227-31a358621c01",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/classes/08957e49-be82-9643-1227-31a358621c01/attendance",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/classes/08957e49-be82-9643-1227-31a358621c01/roster",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/classes/08957e49-be82-9643-1227-31a358621c01/units",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/grades/admin-reports/17751d5b-9430-4731-7ab9-601b04064ca7/signed-url",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/grades/grades/admin-reports/17751d5b-9430-4731-7ab9-601b04064ca7/signed-url",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/grades/sections/08957e49-be82-9643-1227-31a358621c01/gradebook",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/grades/sections/08957e49-be82-9643-1227-31a358621c01/reports/term-report.pdf",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/grades/sections/08957e49-be82-9643-1227-31a358621c01/terms/1/comments",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/grades/sections/08957e49-be82-9643-1227-31a358621c01/terms/1/summary",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/grades/students/737b1b52-9ef3-6804-60af-5a78a0cf1107/admin-reports",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/grades/tasks/b3809720-bc34-0ffb-79f7-52167daa7d16/gradebook",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/grades/units/df09a457-1d19-0488-827e-3b66ed5ce824/gradebook",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/messages/sections/08957e49-be82-9643-1227-31a358621c01/parents",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/messages/sections/08957e49-be82-9643-1227-31a358621c01/students",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/messages/threads",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/messages/threads/70db9ee2-5f96-66e8-d07e-c8f47de73fbb",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/messages/unread-count",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/notifications/latest",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/notifications/unread-count",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/students/737b1b52-9ef3-6804-60af-5a78a0cf1107",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/students/737b1b52-9ef3-6804-60af-5a78a0cf1107/incidents",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/students/737b1b52-9ef3-6804-60af-5a78a0cf1107/profile",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/students/737b1b52-9ef3-6804-60af-5a78a0cf1107/timetable",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/students/search",
+      "status": 200
+    },
+    {
+      "role": "teacher1",
+      "path": "/teacher/timetable",
+      "status": 200
+    }
+  ]
+}

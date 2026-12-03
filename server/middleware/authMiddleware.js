@@ -1,3 +1,5 @@
+import { identityForClaims } from "../security/demoIdentity.js";
+import { assertTokenClaims } from "../security/tokenClaims.js";
 // C:\Users\otunb\openacademy\server\middleware\authMiddleware.js
 import dotenv from "dotenv";
 dotenv.config();
@@ -39,7 +41,7 @@ export function attachDbClient(pool) {
     let retriedQueryOnce = false;
     let clientErrored = false;
 
-    const safeUrl = `${req.method} ${req.originalUrl}`;
+    const safeUrl = `${req.method} ${req.originalUrl.split("?")[0]}`;
 
     const isRetryableConnError = (err) => {
       const msg = String(err?.message || "").toLowerCase();
@@ -68,7 +70,7 @@ export function attachDbClient(pool) {
       clientErrored = true;
 
       console.error("🔴 PostgreSQL client error (per-request client):", {
-        url: req.originalUrl,
+        url: req.originalUrl.split("?")[0],
         method: req.method,
         message: err?.message,
         code: err?.code,
@@ -280,7 +282,8 @@ function normalizeRole(role) {
  *  - Authorization: Bearer <token>
  *  - query param: ?token=<token>
  */
-async function verifyCognitoTokenFromHeader(req) {
+export async function verifyCognitoTokenFromHeader(req) {
+  if (req.validatedCognitoToken) return req.validatedCognitoToken;
   const raw = req.headers.authorization || "";
   const headerToken = raw.replace("Bearer ", "").trim();
   const queryToken = (req.query?.token || "").toString().trim();
@@ -289,7 +292,7 @@ async function verifyCognitoTokenFromHeader(req) {
 
   if (!token) {
     dlog(
-      `[authMiddleware] Missing token | ${req.method} ${req.originalUrl} | hasAuthHeader=${!!req.headers.authorization} hasQueryToken=${!!req.query?.token}`
+      `[authMiddleware] Missing token | ${req.method} ${req.originalUrl.split("?")[0]} | hasAuthHeader=${!!req.headers.authorization} hasQueryToken=${!!req.query?.token}`
     );
     const err = new Error("Missing token");
     err.statusCode = 401;
@@ -309,15 +312,16 @@ async function verifyCognitoTokenFromHeader(req) {
 
   const decoded = await new Promise((resolve, reject) => {
     jwt.verify(token, getKey, { algorithms: ["RS256"], issuer }, (err, decodedToken) =>
-      err ? reject(err) : resolve(decodedToken)
+      err ? reject(Object.assign(err, { statusCode: 401 })) : resolve(decodedToken)
     );
   });
 
   dlog(
-    `[authMiddleware] token ok | ${req.method} ${req.originalUrl} | sub=${decoded?.sub || "n/a"} email=${decoded?.email || "n/a"}`
+    `[authMiddleware] token ok | ${req.method} ${req.originalUrl.split("?")[0]} | sub=${decoded?.sub || "n/a"} email=${decoded?.email || "n/a"}`
   );
 
-  return decoded;
+  req.validatedCognitoToken=assertTokenClaims(decoded);
+  return req.validatedCognitoToken;
 }
 
 /**
@@ -398,20 +402,21 @@ async function loadAuthUser(req) {
     throw err;
   }
 
-  let user = null;
-
-  if (cognitoSub) {
-    user = await fetchUserRow(db, "WHERE u.cognito_sub = $1", [cognitoSub]);
-  }
-
-  if (!user && email) {
-    user = await fetchUserRow(db, "WHERE u.email = $1", [email], "ORDER BY u.is_active DESC");
-  }
+  let user;
+  const identity=req.authIdentity||await identityForClaims(db,decoded);
+  if(identity?.demo_visitor){
+    if(!req.demoPersona)throw Object.assign(new Error("Select a demonstration portal"),{statusCode:403});
+    user=req.demoPersona;
+  }else user=identity;
 
   if (!user) {
     const err = new Error("User not found in DB");
     err.statusCode = 404;
     throw err;
+  }
+
+  if (user.is_active === false) {
+    throw Object.assign(new Error("Account disabled"), { statusCode: 403 });
   }
 
   if (!user.tenant_id) {
@@ -427,7 +432,7 @@ async function loadAuthUser(req) {
 
   await setSessionTenant(db, user.tenant_id);
 
-  console.log(
+  dlog(
     `[authMiddleware] ✅ loadAuthUser | user_id=${req.authUser.user_id} tenant_id=${req.authUser.tenant_id} role=${req.authUser.role} email=${req.authUser.email || "n/a"}`
   );
 
@@ -476,7 +481,7 @@ async function hydrateRoleContext(req, authUser) {
   if (role === "STUDENT") {
     let studentId = authUser?.student_id || null;
 
-    console.log(
+    dlog(
       `[authMiddleware] hydrateRoleContext(STUDENT) start | tenant_id=${base.tenant_id} user_id=${base.user_id} authUser.student_id=${authUser?.student_id || "n/a"}`
     );
 
@@ -495,7 +500,7 @@ async function hydrateRoleContext(req, authUser) {
 
         studentId = r.rowCount ? r.rows[0].student_id : null;
 
-        console.log(
+        dlog(
           `[authMiddleware] hydrateRoleContext(STUDENT) lookup ok | rowCount=${r.rowCount} student_id=${studentId || "n/a"}`
         );
       } catch (e) {
@@ -515,7 +520,7 @@ async function hydrateRoleContext(req, authUser) {
 
     req.user = { ...base, student_id: studentId };
 
-    console.log(
+    dlog(
       `[authMiddleware] ✅ req.user hydrated (STUDENT) | tenant_id=${req.user.tenant_id} user_id=${req.user.user_id} student_id=${req.user.student_id}`
     );
 
@@ -693,7 +698,7 @@ function makeRoleGuard(allowedRoles = []) {
       await hydrateRoleContext(req, user);
 
       dlog(
-        `[authMiddleware] role ok | role=${role} url=${req.method} ${req.originalUrl} | req.user=${JSON.stringify(
+        `[authMiddleware] role ok | role=${role} url=${req.method} ${req.originalUrl.split("?")[0]} | req.user=${JSON.stringify(
           req.user || {}
         )}`
       );

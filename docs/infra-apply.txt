@@ -1,0 +1,15 @@
+aws_cognito_user_pool_client.demo: Modifying... [id=6omqbr26isgmkr8u2seeasdusl]
+aws_cognito_user_pool_client.demo: Modifications complete after 1s [id=6omqbr26isgmkr8u2seeasdusl]
+
+Apply complete! Resources: 0 added, 1 changed, 0 destroyed.
+
+Outputs:
+
+amplify_app_id = "d2s1gy950w7hjc"
+api_public_ip = "98.85.23.178"
+bucket = "skoolharbor-demo-460047018384-us-east-1"
+cognito_client_id = "6omqbr26isgmkr8u2seeasdusl"
+cognito_pool_id = "us-east-1_mWPEZPfJ5"
+database_endpoint = "skoolharbor-demo.c4tk6gmein5l.us-east-1.rds.amazonaws.com"
+database_master_secret_arn = "arn:aws:secretsmanager:us-east-1:460047018384:secret:rds!db-6cab4049-f462-44d2-b0d6-ab8bdec48a6e-8J0v5W"
+instance_id = "i-045ca9e1129ce97b8"

@@ -1,0 +1,56 @@
+{
+  "homepage": {
+    "title": true,
+    "images": 4,
+    "footerLinks": 21,
+    "errors": []
+  },
+  "internalLinks": [
+    "/",
+    "/self-hosting",
+    "/documentation",
+    "/demo",
+    "/license",
+    "/support",
+    "/privacy",
+    "/terms"
+  ],
+  "googleRedirect": {
+    "directGoogle": true,
+    "codeFlow": true,
+    "pkceS256": true,
+    "state": true,
+    "nonce": true,
+    "cognitoLoginSeen": false,
+    "interactiveGoogleSignIn": "Pending owner interactive login"
+  },
+  "switches": [
+    {
+      "label": "School Administrator",
+      "role": "SCHOOLADMIN",
+      "authenticated": true
+    },
+    {
+      "label": "Teacher",
+      "role": "TEACHER",
+      "authenticated": true
+    },
+    {
+      "label": "Student",
+      "role": "STUDENT",
+      "authenticated": true
+    },
+    {
+      "label": "Parent / Guardian",
+      "role": "GUARDIAN",
+      "authenticated": true
+    },
+    {
+      "label": "Super Administrator",
+      "role": "SUPERADMIN",
+      "authenticated": true
+    }
+  ],
+  "publicLogout": true,
+  "passed": true
+}

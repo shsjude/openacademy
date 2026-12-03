@@ -1,3 +1,4 @@
+import { clearDemoSession } from "../../utils/demo";
 // client/src/pages/teacher/TeacherStudentProfile.jsx
 import React, {useCallback, useEffect, useMemo, useState} from "react";
 import { useAuth } from "react-oidc-context";
@@ -681,7 +682,7 @@ export default function TeacherStudentProfile() {
     try {
       localStorage.removeItem("app_user");
       if (auth && typeof auth.removeUser === "function") {
-        await auth.removeUser();
+        await clearDemoSession(auth.user?.id_token).then(() => auth.removeUser());
       }
     } catch (e) {
       console.error("Logout error:", e);

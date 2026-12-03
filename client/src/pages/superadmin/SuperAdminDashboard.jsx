@@ -1,3 +1,4 @@
+import { clearDemoSession } from "../../utils/demo";
 // src/pages/superadmin/SuperAdminDashboard.jsx
 import React from "react";
 import {
@@ -41,10 +42,10 @@ export default function SuperAdminDashboard() {
 
   // 🔧 FIXED LOGOUT
   const handleLogout = async () => {
-    const clientId = "20ona6d57d8e8u12bluk4thfhl";
+    const clientId = process.env.REACT_APP_COGNITO_CLIENT_ID;
     const logoutUri = `${window.location.origin}/login`;
     const cognitoDomain =
-      "https://af-south-1iz8novkik.auth.af-south-1.amazoncognito.com";
+      `https://${process.env.REACT_APP_COGNITO_DOMAIN}`;
 
     try {
       // Remove your app-specific user
@@ -52,7 +53,7 @@ export default function SuperAdminDashboard() {
 
       // Clear OIDC user stored by react-oidc-context / oidc-client
       if (auth && typeof auth.removeUser === "function") {
-        await auth.removeUser();
+        await clearDemoSession(auth.user?.id_token).then(() => auth.removeUser());
       } else {
         // Fallback: aggressively clear OIDC storage keys without touching other data
         try {
@@ -115,7 +116,7 @@ export default function SuperAdminDashboard() {
       const formData = new FormData();
       formData.append("avatar", file);
 
-      const res = await fetch("http://localhost:3001/auth/me/avatar", {
+      const res = await fetch(`${process.env.REACT_APP_API_URL || ""}/auth/me/avatar`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${auth.user.id_token}`,
@@ -160,13 +161,13 @@ export default function SuperAdminDashboard() {
     >
       {/* TOP BAR */}
       <AppBar position="static" color="primary" elevation={3}>
-        <Toolbar>
+        <Toolbar sx={{ flexWrap: "wrap", gap: 1.5, py: 1.5 }}>
           {/* LEFT: BRAND */}
           <Stack
             direction="row"
             spacing={1.5}
             alignItems="center"
-            sx={{ flexGrow: 1 }}
+            sx={{ flexGrow: 1, flexBasis: { xs: "100%", sm: "auto" }, minWidth: 0 }}
           >
             <Avatar
               sx={{
@@ -195,8 +196,8 @@ export default function SuperAdminDashboard() {
             alignItems="center"
             sx={{ mr: { xs: 0, md: 1 } }}
           >
-            <Box sx={{ textAlign: "right" }}>
-              <Typography variant="body2">Welcome, {fullName}</Typography>
+            <Box sx={{ textAlign: "right", minWidth: 0, maxWidth: { xs: 130, sm: "none" } }}>
+              <Typography variant="body2" noWrap>Welcome, {fullName}</Typography>
               <Typography variant="caption" sx={{ opacity: 0.8 }}>
                 Super Admin
               </Typography>
@@ -206,6 +207,7 @@ export default function SuperAdminDashboard() {
               icon={<WorkspacePremiumIcon fontSize="small" />}
               label="Super Admin"
               sx={{
+                display: { xs: "none", sm: "inline-flex" },
                 bgcolor: "primary.light",
                 color: "primary.contrastText",
               }}

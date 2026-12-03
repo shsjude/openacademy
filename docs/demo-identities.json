@@ -1,0 +1,439 @@
+{
+  "synthetic": true,
+  "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e",
+  "platform_tenant_id": "2c46635b-e26a-e3f2-959f-1f6aa7ee8bc8",
+  "accounts": [
+    {
+      "key": "admin",
+      "full_name": "Jude Adenuga",
+      "email": "admin@naiba.example",
+      "role": "SCHOOLADMIN",
+      "user_id": "9157688a-03ba-4e07-dd2b-413bb452b9a3",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "platform-admin",
+      "full_name": "Amara Okonkwo",
+      "email": "platform.admin@naiba.example",
+      "role": "SUPERADMIN",
+      "user_id": "d1daa621-3f42-aa96-b882-182620ddbe11",
+      "tenant_id": "2c46635b-e26a-e3f2-959f-1f6aa7ee8bc8"
+    },
+    {
+      "key": "teacher1",
+      "full_name": "Amina Bello",
+      "email": "amina.bello@naiba.example",
+      "role": "TEACHER",
+      "user_id": "87e2fb1e-d616-5ce4-98e3-b734234f1bb4",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "teacher2",
+      "full_name": "Daniel Mensah",
+      "email": "daniel.mensah@naiba.example",
+      "role": "TEACHER",
+      "user_id": "cb201b6e-0ddc-10bc-95c2-6f5cd2d9b8d7",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "teacher3",
+      "full_name": "Linh Tran",
+      "email": "linh.tran@naiba.example",
+      "role": "TEACHER",
+      "user_id": "dabfc26d-c7db-2687-0708-6a9115b631c6",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "teacher4",
+      "full_name": "Sofia Alvarez",
+      "email": "sofia.alvarez@naiba.example",
+      "role": "TEACHER",
+      "user_id": "c12c1513-ef17-c832-dc1f-798af7e7c15b",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "student0",
+      "full_name": "Jude Adenuga",
+      "email": "student@naiba.example",
+      "role": "STUDENT",
+      "user_id": "e04edc0d-be94-36a2-4a40-6b86214486f4",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "guardian0",
+      "full_name": "Jude Adenuga",
+      "email": "guardian@naiba.example",
+      "role": "GUARDIAN",
+      "user_id": "1c93a4ff-6bd2-0c68-47af-8998a88804ec",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "student1",
+      "full_name": "Zara Okafor",
+      "email": "zara.okafor@students.naiba.example",
+      "role": "STUDENT",
+      "user_id": "50b4c9a2-671c-b5ab-3c58-e1044e098204",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "guardian1",
+      "full_name": "Ngozi Okafor",
+      "email": "guardian.02@naiba.example",
+      "role": "GUARDIAN",
+      "user_id": "014a418f-3c34-f191-6510-6bd5794020a6",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "student2",
+      "full_name": "Kwame Boateng",
+      "email": "kwame.boateng@students.naiba.example",
+      "role": "STUDENT",
+      "user_id": "22851c5b-6127-0414-7c2f-55192c69e1b4",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "guardian2",
+      "full_name": "Akosua Boateng",
+      "email": "guardian.03@naiba.example",
+      "role": "GUARDIAN",
+      "user_id": "f359eb99-ef99-32dd-d017-bd1fa6b0192c",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "student3",
+      "full_name": "Mei Chen",
+      "email": "mei.chen@students.naiba.example",
+      "role": "STUDENT",
+      "user_id": "38912d81-c47a-0e5b-b5c2-14c1b7b4eebf",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "guardian3",
+      "full_name": "Wei Chen",
+      "email": "guardian.04@naiba.example",
+      "role": "GUARDIAN",
+      "user_id": "a1c90266-23cd-d35e-b356-34aeeff18562",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "student4",
+      "full_name": "Aisha Diallo",
+      "email": "aisha.diallo@students.naiba.example",
+      "role": "STUDENT",
+      "user_id": "8e546be3-f6e5-8afc-c80e-d275d60e25dd",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "guardian4",
+      "full_name": "Mariam Diallo",
+      "email": "guardian.05@naiba.example",
+      "role": "GUARDIAN",
+      "user_id": "de917270-3951-182e-4580-4a6302e4ff50",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "student5",
+      "full_name": "Noah Williams",
+      "email": "noah.williams@students.naiba.example",
+      "role": "STUDENT",
+      "user_id": "1676a5db-c0aa-851c-ed8e-45dd93602498",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "guardian5",
+      "full_name": "Grace Williams",
+      "email": "guardian.06@naiba.example",
+      "role": "GUARDIAN",
+      "user_id": "0f33084b-0d8e-841d-f8b9-e63387f7c245",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "student6",
+      "full_name": "Anika Patel",
+      "email": "anika.patel@students.naiba.example",
+      "role": "STUDENT",
+      "user_id": "b56e876d-2a60-4d32-fc11-f8d1409c36a1",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "guardian6",
+      "full_name": "Priya Patel",
+      "email": "guardian.07@naiba.example",
+      "role": "GUARDIAN",
+      "user_id": "ca6030cc-c396-5ea6-1105-ffc376d25934",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "student7",
+      "full_name": "Mateo Silva",
+      "email": "mateo.silva@students.naiba.example",
+      "role": "STUDENT",
+      "user_id": "17200647-0c60-08bf-7258-b40adff24eb2",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "guardian7",
+      "full_name": "Ana Silva",
+      "email": "guardian.08@naiba.example",
+      "role": "GUARDIAN",
+      "user_id": "ea471e0a-2ec8-1618-9bd4-eba8cc3bbb27",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "student8",
+      "full_name": "Chiamaka Obi",
+      "email": "chiamaka.obi@students.naiba.example",
+      "role": "STUDENT",
+      "user_id": "51ead980-4260-8fe0-c74d-55637ffca76c",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "guardian8",
+      "full_name": "Ifeoma Obi",
+      "email": "guardian.09@naiba.example",
+      "role": "GUARDIAN",
+      "user_id": "6a866071-3688-7fd2-e684-e17c0a1cfe9f",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "student9",
+      "full_name": "Yusuf Hassan",
+      "email": "yusuf.hassan@students.naiba.example",
+      "role": "STUDENT",
+      "user_id": "ff43a919-d94b-8538-9dd0-02fc24e39fcd",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "guardian9",
+      "full_name": "Salma Hassan",
+      "email": "guardian.10@naiba.example",
+      "role": "GUARDIAN",
+      "user_id": "b3ca6282-d105-12fc-2dac-d5b4e1df94e6",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "student10",
+      "full_name": "Lena Schmidt",
+      "email": "lena.schmidt@students.naiba.example",
+      "role": "STUDENT",
+      "user_id": "25dcb82e-c85c-1157-8775-cbcc39325b82",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "guardian10",
+      "full_name": "Clara Schmidt",
+      "email": "guardian.11@naiba.example",
+      "role": "GUARDIAN",
+      "user_id": "8603fb8f-caf2-8ffd-8a2e-0efdc3c0a152",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "student11",
+      "full_name": "Arjun Rao",
+      "email": "arjun.rao@students.naiba.example",
+      "role": "STUDENT",
+      "user_id": "a9f3c8a1-ad20-204e-ac70-4726a3916f9d",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "guardian11",
+      "full_name": "Dev Rao",
+      "email": "guardian.12@naiba.example",
+      "role": "GUARDIAN",
+      "user_id": "7e514bb7-d664-5127-6f27-9009c678b664",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "student12",
+      "full_name": "Sade Adebayo",
+      "email": "sade.adebayo@students.naiba.example",
+      "role": "STUDENT",
+      "user_id": "402dd23a-fc1a-57ac-72cc-6e90a86c2cdd",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "guardian12",
+      "full_name": "Bisi Adebayo",
+      "email": "guardian.13@naiba.example",
+      "role": "GUARDIAN",
+      "user_id": "9fa658ef-86f2-a445-c3bb-305239a430da",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "student13",
+      "full_name": "Kojo Owusu",
+      "email": "kojo.owusu@students.naiba.example",
+      "role": "STUDENT",
+      "user_id": "69208315-1406-97fd-cc02-3d15e92eaabf",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "guardian13",
+      "full_name": "Abena Owusu",
+      "email": "guardian.14@naiba.example",
+      "role": "GUARDIAN",
+      "user_id": "341ce12f-0ede-569a-ea61-107f343eea4c",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "student14",
+      "full_name": "Hana Kim",
+      "email": "hana.kim@students.naiba.example",
+      "role": "STUDENT",
+      "user_id": "db72cbc6-14c0-0ad2-d4b0-9975381e1a92",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "guardian14",
+      "full_name": "Min Kim",
+      "email": "guardian.15@naiba.example",
+      "role": "GUARDIAN",
+      "user_id": "7ebabbce-f964-9753-56b2-063a6774758b",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "student15",
+      "full_name": "Leila Abbas",
+      "email": "leila.abbas@students.naiba.example",
+      "role": "STUDENT",
+      "user_id": "e160dc94-3f57-4d4e-5c3e-ea4bf3a2d417",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "guardian15",
+      "full_name": "Rania Abbas",
+      "email": "guardian.16@naiba.example",
+      "role": "GUARDIAN",
+      "user_id": "9c487628-afb2-3a84-ab5c-c352f64433c5",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "student16",
+      "full_name": "Tariro Moyo",
+      "email": "tariro.moyo@students.naiba.example",
+      "role": "STUDENT",
+      "user_id": "6c5b6e8a-3f49-e6c5-4df3-747c42b92a5d",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "guardian16",
+      "full_name": "Rudo Moyo",
+      "email": "guardian.17@naiba.example",
+      "role": "GUARDIAN",
+      "user_id": "81280fae-3668-41fe-81d0-3d6b117c7151",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "student17",
+      "full_name": "Emmanuel Nwosu",
+      "email": "emmanuel.nwosu@students.naiba.example",
+      "role": "STUDENT",
+      "user_id": "36157535-b37c-8323-8ce5-dee20705506b",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "guardian17",
+      "full_name": "Ada Nwosu",
+      "email": "guardian.18@naiba.example",
+      "role": "GUARDIAN",
+      "user_id": "130b23d4-ab4d-b699-6036-0739ce37da82",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "student18",
+      "full_name": "Fatima Sow",
+      "email": "fatima.sow@students.naiba.example",
+      "role": "STUDENT",
+      "user_id": "5fd4254c-778c-ec25-fc52-fbaddf95d80a",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "guardian18",
+      "full_name": "Aminata Sow",
+      "email": "guardian.19@naiba.example",
+      "role": "GUARDIAN",
+      "user_id": "9850896e-b708-ae68-feb6-391ad6eb4d63",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "student19",
+      "full_name": "Isabella Costa",
+      "email": "isabella.costa@students.naiba.example",
+      "role": "STUDENT",
+      "user_id": "53d10147-280e-0658-d9f8-e2324bf0207d",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "guardian19",
+      "full_name": "Lucia Costa",
+      "email": "guardian.20@naiba.example",
+      "role": "GUARDIAN",
+      "user_id": "7fb92a5b-4e64-46a6-4ee0-6a3f912ac1b8",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "student20",
+      "full_name": "Oluwaseun Balogun",
+      "email": "oluwaseun.balogun@students.naiba.example",
+      "role": "STUDENT",
+      "user_id": "02086545-23ab-897a-2fcf-455813fcbd71",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "guardian20",
+      "full_name": "Tola Balogun",
+      "email": "guardian.21@naiba.example",
+      "role": "GUARDIAN",
+      "user_id": "e70b7df2-e819-b207-b7ec-8f3405d7a130",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "student21",
+      "full_name": "Maya Singh",
+      "email": "maya.singh@students.naiba.example",
+      "role": "STUDENT",
+      "user_id": "a2ee7f76-9cd3-eaa1-ca86-ddfe60e13ab9",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "guardian21",
+      "full_name": "Kavita Singh",
+      "email": "guardian.22@naiba.example",
+      "role": "GUARDIAN",
+      "user_id": "6859b3d2-d5bd-8e7f-9135-80d3c496b372",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "student22",
+      "full_name": "Tenzin Dorji",
+      "email": "tenzin.dorji@students.naiba.example",
+      "role": "STUDENT",
+      "user_id": "bac7d047-b796-3e28-6fcf-5c34aada4c6b",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "guardian22",
+      "full_name": "Pema Dorji",
+      "email": "guardian.23@naiba.example",
+      "role": "GUARDIAN",
+      "user_id": "137ee90a-5f36-ad40-b8e6-7e4c0ab9e4b6",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "student23",
+      "full_name": "Nadia Ibrahim",
+      "email": "nadia.ibrahim@students.naiba.example",
+      "role": "STUDENT",
+      "user_id": "c31d82a6-b883-c3b8-d876-2becf91dbb9d",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    },
+    {
+      "key": "guardian23",
+      "full_name": "Samira Ibrahim",
+      "email": "guardian.24@naiba.example",
+      "role": "GUARDIAN",
+      "user_id": "a415a9d2-4f42-66c3-7dd5-b8e5d6b7aef1",
+      "tenant_id": "ed6d01d9-af42-0f9a-d8d9-3fada5fe265e"
+    }
+  ]
+}

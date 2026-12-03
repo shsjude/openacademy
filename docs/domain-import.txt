@@ -1,0 +1,14 @@
+[0m[1mdata.aws_ssm_parameter.ubuntu: Reading...[0m[0m
+[0m[1mdata.aws_availability_zones.available: Reading...[0m[0m
+[0m[1maws_amplify_domain_association.demo: Importing from ID "d2s1gy950w7hjc/skoolharbor.com"...[0m
+[0m[1m[32maws_amplify_domain_association.demo: Import prepared![0m
+[0m[32m  Prepared aws_amplify_domain_association for import[0m
+[0m[1maws_amplify_domain_association.demo: Refreshing state... [id=d2s1gy950w7hjc/skoolharbor.com][0m
+[0m[1mdata.aws_ssm_parameter.ubuntu: Read complete after 1s [id=/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id][0m
+[0m[1mdata.aws_availability_zones.available: Read complete after 1s [id=us-east-1][0m
+[0m[32m
+Import successful!
+
+The resources that were imported are shown above. These resources are now in
+your Terraform state and will henceforth be managed by Terraform.
+[0m

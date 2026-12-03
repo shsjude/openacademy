@@ -1,0 +1,2 @@
+The Google G logo is a Google trademark, used only to identify Sign in with Google in accordance with Google's identity branding guidelines: https://developers.google.com/identity/branding-guidelines
+Roboto is distributed under the SIL Open Font License included as Roboto-OFL.txt. Google and GitHub branding does not imply an endorsement or partnership.

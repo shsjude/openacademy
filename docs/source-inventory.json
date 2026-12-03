@@ -1,0 +1,3028 @@
+{
+  "warning": "Static candidate inventory includes SQL CTE aliases and comments; not verified database definitions.",
+  "sql_relation_candidates": {
+    "an": [
+      "server/routes/schooladminCalendar.js:325"
+    ],
+    "any": [
+      "server/routes/student.js:1998",
+      "server/routes/superadmin.js:1565"
+    ],
+    "attendance": [
+      "server/routes/guardian.js:1791",
+      "server/routes/guardian.js:2076",
+      "server/routes/guardian.js:487",
+      "server/routes/schooladmin.js:3927",
+      "server/routes/schooladmin.js:4202",
+      "server/routes/schooladminSections.js:1705",
+      "server/routes/superadmin.js:2928",
+      "server/routes/superadmin.js:3318",
+      "server/routes/superadmin.js:3599",
+      "server/routes/teacherAttendance.js:253",
+      "server/routes/teacherAttendance.js:421",
+      "server/routes/teacherAttendance.js:541",
+      "server/routes/teacherAttendance.js:857"
+    ],
+    "base": [
+      "server/routes/studentMessages.js:161",
+      "server/routes/studentMessages.js:192",
+      "server/routes/teacherCatalog.js:354",
+      "server/routes/teacherCatalog.js:368"
+    ],
+    "blocked": [
+      "server/middleware/authMiddleware.js:357"
+    ],
+    "blocks": [
+      "server/routes/guardian.js:799",
+      "server/routes/teacherAttendance.js:1098"
+    ],
+    "catalog": [
+      "server/routes/teacherCatalog.js:211"
+    ],
+    "classes": [
+      "server/routes/guardian.js:1514",
+      "server/routes/guardian.js:1762",
+      "server/routes/guardian.js:1795",
+      "server/routes/guardian.js:1838",
+      "server/routes/guardian.js:2008",
+      "server/routes/guardian.js:2080",
+      "server/routes/guardian.js:434",
+      "server/routes/guardian.js:634",
+      "server/routes/guardian.js:749",
+      "server/routes/guardian.js:950",
+      "server/routes/schoolAdminUnitPlanning.js:178",
+      "server/routes/schooladmin.js:2180",
+      "server/routes/schooladmin.js:2221",
+      "server/routes/schooladmin.js:2361",
+      "server/routes/schooladmin.js:2406",
+      "server/routes/schooladmin.js:2952",
+      "server/routes/schooladmin.js:2966",
+      "server/routes/schooladmin.js:2980",
+      "server/routes/schooladmin.js:2994",
+      "server/routes/schooladmin.js:3007",
+      "server/routes/schooladmin.js:3540",
+      "server/routes/schooladmin.js:3648",
+      "server/routes/schooladmin.js:3900",
+      "server/routes/schooladmin.js:3931",
+      "server/routes/schooladmin.js:3971",
+      "server/routes/schooladmin.js:4166",
+      "server/routes/schooladmin.js:4208",
+      "server/routes/schooladmin.js:4261",
+      "server/routes/schooladmin.js:4357",
+      "server/routes/schooladminSections.js:1003",
+      "server/routes/schooladminSections.js:1017",
+      "server/routes/schooladminSections.js:1030",
+      "server/routes/schooladminSections.js:1385",
+      "server/routes/schooladminSections.js:1485",
+      "server/routes/schooladminSections.js:1679",
+      "server/routes/schooladminSections.js:1709",
+      "server/routes/schooladminSections.js:1749",
+      "server/routes/schooladminSections.js:1876",
+      "server/routes/schooladminSections.js:409",
+      "server/routes/schooladminSections.js:450",
+      "server/routes/schooladminSections.js:497",
+      "server/routes/schooladminSections.js:540",
+      "server/routes/schooladminSections.js:975",
+      "server/routes/schooladminSections.js:989",
+      "server/routes/schooladminreport.js:287",
+      "server/routes/schooladminreport.js:350",
+      "server/routes/schooladminreport.js:368",
+      "server/routes/schooladminreport.js:386",
+      "server/routes/student.js:1268",
+      "server/routes/student.js:1401",
+      "server/routes/student.js:1505",
+      "server/routes/student.js:1837",
+      "server/routes/student.js:1987",
+      "server/routes/student.js:790",
+      "server/routes/studentTimetable.js:214",
+      "server/routes/studentTimetable.js:324",
+      "server/routes/studentTimetable.js:424",
+      "server/routes/studentTimetable.js:477",
+      "server/routes/studentTimetable.js:558",
+      "server/routes/superadmin.js:2491",
+      "server/routes/superadmin.js:2903",
+      "server/routes/superadmin.js:2932",
+      "server/routes/superadmin.js:2973",
+      "server/routes/superadmin.js:3293",
+      "server/routes/superadmin.js:3322",
+      "server/routes/superadmin.js:3363",
+      "server/routes/superadmin.js:3568",
+      "server/routes/superadmin.js:3605",
+      "server/routes/superadmin.js:3656",
+      "server/routes/superadmin.js:3798",
+      "server/routes/superadmin.js:3880",
+      "server/routes/superadmin.js:4214",
+      "server/routes/superadmin.js:4255",
+      "server/routes/superadmin.js:4489",
+      "server/routes/superadmin.js:4503",
+      "server/routes/superadmin.js:4518",
+      "server/routes/superadmin.js:4532",
+      "server/routes/superadmin.js:4546",
+      "server/routes/superadmin.js:4753",
+      "server/routes/superadmin.js:4867",
+      "server/routes/teacherAttendance.js:1051",
+      "server/routes/teacherAttendance.js:708",
+      "server/routes/teacherAttendance.js:76",
+      "server/routes/teacherAttendance.js:828",
+      "server/routes/teacherAttendance.js:863",
+      "server/routes/teacherAttendance.js:907",
+      "server/routes/teacherGrades.js:204",
+      "server/routes/teacherGrades.js:2269",
+      "server/routes/teacherMessages.js:145",
+      "server/routes/teacherTimetable.js:124",
+      "server/routes/teacherTimetable.js:233",
+      "server/routes/teacherTimetable.js:319",
+      "server/routes/teacherTimetable.js:374",
+      "server/routes/teacherTimetable.js:453",
+      "server/routes/teacherUnitPlanning.js:1879",
+      "server/routes/teacherUnitPlanning.js:189"
+    ],
+    "common": [
+      "server/routes/guardian.js:2449"
+    ],
+    "curriculums": [
+      "server/routes/schooladminSections.js:1577",
+      "server/routes/student.js:798",
+      "server/routes/superadmin.js:3931",
+      "server/routes/teacherCatalog.js:166",
+      "server/routes/teacherCatalog.js:187"
+    ],
+    "data": [
+      "server/routes/guardian.js:2368"
+    ],
+    "dedup": [
+      "server/routes/teacherAttendance.js:634"
+    ],
+    "either": [
+      "server/middleware/authMiddleware.js:280"
+    ],
+    "enrolled": [
+      "server/routes/guardian.js:948",
+      "server/routes/student.js:1091",
+      "server/routes/student.js:1394",
+      "server/routes/student.js:1498",
+      "server/routes/student.js:1982"
+    ],
+    "enrollments": [
+      "server/routes/adminReportSignedUrl.js:196",
+      "server/routes/guardian.js:1757",
+      "server/routes/guardian.js:2004",
+      "server/routes/guardian.js:266",
+      "server/routes/guardian.js:430",
+      "server/routes/guardian.js:637",
+      "server/routes/guardian.js:744",
+      "server/routes/guardian.js:926",
+      "server/routes/guardianMessages.js:143",
+      "server/routes/schooladmin.js:2186",
+      "server/routes/schooladmin.js:2412",
+      "server/routes/schooladmin.js:2504",
+      "server/routes/schooladmin.js:2526",
+      "server/routes/schooladmin.js:2628",
+      "server/routes/schooladmin.js:2647",
+      "server/routes/schooladmin.js:2664",
+      "server/routes/schooladmin.js:2751",
+      "server/routes/schooladmin.js:3641",
+      "server/routes/schooladmin.js:3896",
+      "server/routes/schooladmin.js:4159",
+      "server/routes/schooladmin.js:4366",
+      "server/routes/schooladminSections.js:1478",
+      "server/routes/schooladminSections.js:1675",
+      "server/routes/schooladminSections.js:1883",
+      "server/routes/schooladminSections.js:2415",
+      "server/routes/schooladminSections.js:415",
+      "server/routes/schooladminSections.js:546",
+      "server/routes/schooladminSections.js:610",
+      "server/routes/schooladminSections.js:632",
+      "server/routes/schooladminSections.js:714",
+      "server/routes/schooladminSections.js:731",
+      "server/routes/schooladminSections.js:745",
+      "server/routes/schooladminSections.js:813",
+      "server/routes/schooladminTaskSubmissions.js:421",
+      "server/routes/schooladminreport.js:406",
+      "server/routes/student.js:1078",
+      "server/routes/student.js:1263",
+      "server/routes/student.js:1367",
+      "server/routes/student.js:1468",
+      "server/routes/student.js:1829",
+      "server/routes/student.js:1964",
+      "server/routes/student.js:2492",
+      "server/routes/student.js:573",
+      "server/routes/student.js:625",
+      "server/routes/studentMessages.js:135",
+      "server/routes/superadmin.js:2497",
+      "server/routes/superadmin.js:2597",
+      "server/routes/superadmin.js:2619",
+      "server/routes/superadmin.js:2737",
+      "server/routes/superadmin.js:2756",
+      "server/routes/superadmin.js:2774",
+      "server/routes/superadmin.js:2899",
+      "server/routes/superadmin.js:3289",
+      "server/routes/superadmin.js:3562",
+      "server/routes/superadmin.js:3802",
+      "server/routes/superadmin.js:4220",
+      "server/routes/superadmin.js:4860",
+      "server/routes/teacherAttendance.js:1046",
+      "server/routes/teacherAttendance.js:112",
+      "server/routes/teacherAttendance.js:303",
+      "server/routes/teacherAttendance.js:414",
+      "server/routes/teacherAttendance.js:617",
+      "server/routes/teacherAttendance.js:702",
+      "server/routes/teacherAttendance.js:822",
+      "server/routes/teacherGrades.js:1013",
+      "server/routes/teacherGrades.js:1144",
+      "server/routes/teacherGrades.js:1275",
+      "server/routes/teacherGrades.js:162",
+      "server/routes/teacherGrades.js:2371",
+      "server/routes/teacherGrades.js:280",
+      "server/routes/teacherGrades.js:694",
+      "server/routes/teacherMessages.js:159",
+      "server/routes/teacherMessages.js:174",
+      "server/routes/teacherMessages.js:197",
+      "server/routes/teacherMessages.js:221",
+      "server/routes/teacherMessages.js:255",
+      "server/routes/teacherMessages.js:275",
+      "server/routes/teacherMessages.js:299",
+      "server/routes/teacherMessages.js:584",
+      "server/routes/teacherMessages.js:593",
+      "server/routes/teacherMessages.js:608",
+      "server/routes/teacherMessages.js:621",
+      "server/routes/teacherMessages.js:637",
+      "server/routes/teacherMessages.js:660",
+      "server/routes/teacherMessages.js:683",
+      "server/routes/teacherUnitPlanning.js:228",
+      "server/routes/teacherUnitPlanning.js:3106",
+      "server/routes/teacherUnitPlanning.js:3402"
+    ],
+    "error": [
+      "server/routes/teacherUnitPlanning.js:2963"
+    ],
+    "event": [
+      "server/routes/schooladminCalendar.js:497"
+    ],
+    "existing": [
+      "server/routes/schooladminreport.js:1819"
+    ],
+    "failed": [
+      "server/routes/superadmin.js:1097"
+    ],
+    "failed.": [
+      "server/routes/teacherUnitPlanning.js:2953"
+    ],
+    "files": [
+      "server/routes/notifications.js:851"
+    ],
+    "first": [
+      "server/routes/schooladminreport.js:1103"
+    ],
+    "full_name": [
+      "server/middleware/cognitoHelpers.js:222"
+    ],
+    "g": [
+      "server/routes/schooladminSections.js:2458",
+      "server/routes/schooladminTaskSubmissions.js:470",
+      "server/routes/teacherGrades.js:728",
+      "server/routes/teacherUnitPlanning.js:3440"
+    ],
+    "general": [
+      "server/routes/superadmin.js:899"
+    ],
+    "grades": [
+      "server/routes/guardian.js:1034",
+      "server/routes/guardian.js:1264",
+      "server/routes/guardian.js:1585",
+      "server/routes/guardian.js:1830",
+      "server/routes/schooladmin.js:3964",
+      "server/routes/schooladmin.js:4252",
+      "server/routes/schooladminSections.js:1742",
+      "server/routes/schooladminSections.js:2375",
+      "server/routes/schooladminSections.js:2443",
+      "server/routes/schooladminTaskSubmissions.js:456",
+      "server/routes/schooladminTaskSubmissions.js:766",
+      "server/routes/schooladminTaskSubmissions.js:885",
+      "server/routes/schooladminreport.js:455",
+      "server/routes/student.js:2567",
+      "server/routes/superadmin.js:2966",
+      "server/routes/superadmin.js:3356",
+      "server/routes/superadmin.js:3647",
+      "server/routes/teacherAttendance.js:898",
+      "server/routes/teacherGrades.js:1036",
+      "server/routes/teacherGrades.js:2413",
+      "server/routes/teacherGrades.js:463",
+      "server/routes/teacherGrades.js:605",
+      "server/routes/teacherGrades.js:712",
+      "server/routes/teacherGrades.js:818",
+      "server/routes/teacherGrades.js:929",
+      "server/routes/teacherUnitPlanning.js:3425",
+      "server/routes/teacherUnitPlanning.js:3677",
+      "server/routes/teacherUnitPlanning.js:3779",
+      "server/routes/teacherUnitPlanning.js:4099",
+      "server/routes/teacherUnitPlanning.js:4230"
+    ],
+    "grades_for_term": [
+      "server/routes/teacherGrades.js:1048"
+    ],
+    "guardian": [
+      "server/routes/schooladmin.js:1406",
+      "server/routes/superadmin.js:1556"
+    ],
+    "guardian.js.": [
+      "server/routes/adminReportSignedUrl.js:10"
+    ],
+    "guardians": [
+      "server/middleware/authMiddleware.js:535",
+      "server/routes/adminReportSignedUrl.js:148",
+      "server/routes/auth.js:168",
+      "server/routes/guardian.js:1730",
+      "server/routes/guardian.js:218",
+      "server/routes/guardian.js:362",
+      "server/routes/guardianMessages.js:116",
+      "server/routes/notifications.js:231",
+      "server/routes/notifications.js:785",
+      "server/routes/notifications.js:819",
+      "server/routes/schooladmin.js:1194",
+      "server/routes/schooladmin.js:1282",
+      "server/routes/schooladmin.js:1547",
+      "server/routes/schooladmin.js:1558",
+      "server/routes/schooladmin.js:1569",
+      "server/routes/schooladmin.js:2020",
+      "server/routes/schooladmin.js:2031",
+      "server/routes/schooladmin.js:2042",
+      "server/routes/schooladmin.js:3870",
+      "server/routes/schooladmin.js:4086",
+      "server/routes/schooladmin.js:536",
+      "server/routes/schooladmin.js:578",
+      "server/routes/schooladminSections.js:1649",
+      "server/routes/superadmin.js:1137",
+      "server/routes/superadmin.js:1145",
+      "server/routes/superadmin.js:1152",
+      "server/routes/superadmin.js:1415",
+      "server/routes/superadmin.js:1500",
+      "server/routes/superadmin.js:1503",
+      "server/routes/superadmin.js:1786",
+      "server/routes/superadmin.js:1797",
+      "server/routes/superadmin.js:1808",
+      "server/routes/superadmin.js:2254",
+      "server/routes/superadmin.js:2265",
+      "server/routes/superadmin.js:2276",
+      "server/routes/superadmin.js:2869",
+      "server/routes/superadmin.js:3259",
+      "server/routes/superadmin.js:3487",
+      "server/routes/superadmin.js:679",
+      "server/routes/superadmin.js:731",
+      "server/routes/teacherAttendance.js:795",
+      "server/routes/teacherMessages.js:178",
+      "server/routes/teacherMessages.js:201",
+      "server/routes/teacherMessages.js:225",
+      "server/routes/teacherMessages.js:279"
+    ],
+    "incident": [
+      "server/routes/schooladmin.js:4795",
+      "server/routes/teacherAttendance.js:1469"
+    ],
+    "information_schema.columns": [
+      "server/routes/adminReportSignedUrl.js:69",
+      "server/routes/guardian.js:194",
+      "server/routes/schooladminSections.js:328",
+      "server/routes/schooladminTaskSubmissions.js:323"
+    ],
+    "information_schema.tables": [
+      "server/routes/adminReportSignedUrl.js:104",
+      "server/routes/adminReportSignedUrl.js:88",
+      "server/routes/guardian.js:2286",
+      "server/routes/guardian.js:2302",
+      "server/routes/superadmin.js:134"
+    ],
+    "is": [
+      "server/middleware/authMiddleware.js:335"
+    ],
+    "latest": [
+      "server/routes/teacherGrades.js:2549"
+    ],
+    "latest_sub": [
+      "server/routes/teacherGrades.js:727"
+    ],
+    "let": [
+      "server/routes/schoolAdminUnitPlanning.js:1331",
+      "server/routes/teacherUnitPlanning.js:2336"
+    ],
+    "linked": [
+      "server/routes/notifications.js:326"
+    ],
+    "list": [
+      "server/routes/teacherUnitPlanning.js:1896"
+    ],
+    "matches": [
+      "server/routes/teacherCatalog.js:125"
+    ],
+    "message_thread_participants": [
+      "server/routes/guardianMessages.js:100",
+      "server/routes/guardianMessages.js:191",
+      "server/routes/guardianMessages.js:245",
+      "server/routes/guardianMessages.js:255",
+      "server/routes/guardianMessages.js:286",
+      "server/routes/guardianMessages.js:400",
+      "server/routes/guardianMessages.js:514",
+      "server/routes/guardianMessages.js:699",
+      "server/routes/guardianMessages.js:783",
+      "server/routes/studentMessages.js:110",
+      "server/routes/studentMessages.js:165",
+      "server/routes/studentMessages.js:218",
+      "server/routes/studentMessages.js:228",
+      "server/routes/studentMessages.js:262",
+      "server/routes/studentMessages.js:376",
+      "server/routes/studentMessages.js:474",
+      "server/routes/studentMessages.js:487",
+      "server/routes/studentMessages.js:565",
+      "server/routes/studentMessages.js:705",
+      "server/routes/teacherMessages.js:1020",
+      "server/routes/teacherMessages.js:320",
+      "server/routes/teacherMessages.js:347",
+      "server/routes/teacherMessages.js:390",
+      "server/routes/teacherMessages.js:412",
+      "server/routes/teacherMessages.js:466",
+      "server/routes/teacherMessages.js:870"
+    ],
+    "message_threads": [
+      "server/routes/guardianMessages.js:190",
+      "server/routes/guardianMessages.js:244",
+      "server/routes/guardianMessages.js:285",
+      "server/routes/guardianMessages.js:363",
+      "server/routes/guardianMessages.js:376",
+      "server/routes/guardianMessages.js:388",
+      "server/routes/guardianMessages.js:481",
+      "server/routes/guardianMessages.js:492",
+      "server/routes/guardianMessages.js:502",
+      "server/routes/guardianMessages.js:535",
+      "server/routes/guardianMessages.js:578",
+      "server/routes/guardianMessages.js:658",
+      "server/routes/guardianMessages.js:791",
+      "server/routes/studentMessages.js:164",
+      "server/routes/studentMessages.js:217",
+      "server/routes/studentMessages.js:261",
+      "server/routes/studentMessages.js:338",
+      "server/routes/studentMessages.js:352",
+      "server/routes/studentMessages.js:364",
+      "server/routes/studentMessages.js:452",
+      "server/routes/studentMessages.js:464",
+      "server/routes/studentMessages.js:509",
+      "server/routes/studentMessages.js:574",
+      "server/routes/studentMessages.js:669",
+      "server/routes/teacherMessages.js:346",
+      "server/routes/teacherMessages.js:389",
+      "server/routes/teacherMessages.js:411",
+      "server/routes/teacherMessages.js:475",
+      "server/routes/teacherMessages.js:846",
+      "server/routes/teacherMessages.js:855",
+      "server/routes/teacherMessages.js:889",
+      "server/routes/teacherMessages.js:984"
+    ],
+    "messages": [
+      "server/routes/guardianMessages.js:271",
+      "server/routes/guardianMessages.js:526",
+      "server/routes/guardianMessages.js:597",
+      "server/routes/guardianMessages.js:649",
+      "server/routes/guardianMessages.js:732",
+      "server/routes/guardianMessages.js:775",
+      "server/routes/studentMessages.js:245",
+      "server/routes/studentMessages.js:500",
+      "server/routes/studentMessages.js:557",
+      "server/routes/studentMessages.js:619",
+      "server/routes/studentMessages.js:660",
+      "server/routes/teacherMessages.js:397",
+      "server/routes/teacherMessages.js:458",
+      "server/routes/teacherMessages.js:880",
+      "server/routes/teacherMessages.js:934",
+      "server/routes/teacherMessages.js:975"
+    ],
+    "multiple": [
+      "server/routes/schooladmin.js:44",
+      "server/routes/superadmin.js:543"
+    ],
+    "name": [
+      "server/middleware/cognitoHelpers.js:207"
+    ],
+    "notifications": [
+      "server/routes/notifications.js:317",
+      "server/routes/notifications.js:335",
+      "server/routes/notifications.js:412",
+      "server/routes/notifications.js:453",
+      "server/routes/notifications.js:614",
+      "server/routes/notifications.js:640",
+      "server/routes/notifications.js:685",
+      "server/routes/notifications.js:703"
+    ],
+    "only": [
+      "server/routes/schooladminreport.js:1867"
+    ],
+    "our": [
+      "server/routes/superadmin.js:186"
+    ],
+    "pairs": [
+      "server/routes/schoolAdminUnitPlanning.js:293",
+      "server/routes/teacherUnitPlanning.js:312"
+    ],
+    "payload": [
+      "server/routes/superadmin.js:1890"
+    ],
+    "pg_policies": [
+      "server/routes/student.js:986"
+    ],
+    "query": [
+      "server/routes/superadmin.js:3163"
+    ],
+    "recorded_by_user_id": [
+      "server/routes/guardian.js:2157"
+    ],
+    "roster": [
+      "server/routes/schooladminSections.js:2455",
+      "server/routes/schooladminTaskSubmissions.js:468",
+      "server/routes/teacherGrades.js:1046",
+      "server/routes/teacherGrades.js:1157",
+      "server/routes/teacherGrades.js:726",
+      "server/routes/teacherUnitPlanning.js:3437"
+    ],
+    "samples": [
+      "server/routes/teacherMessages.js:633"
+    ],
+    "school_calendar_event_year_levels": [
+      "server/routes/guardian.js:592",
+      "server/routes/schooladminCalendar.js:104",
+      "server/routes/schooladminCalendar.js:288",
+      "server/routes/schooladminCalendar.js:465",
+      "server/routes/schooladminCalendar.js:481",
+      "server/routes/student.js:1808",
+      "server/routes/student.js:1950",
+      "server/routes/teacherCalendar.js:89"
+    ],
+    "school_calendar_events": [
+      "server/routes/guardian.js:591",
+      "server/routes/schooladminCalendar.js:103",
+      "server/routes/schooladminCalendar.js:238",
+      "server/routes/schooladminCalendar.js:410",
+      "server/routes/schooladminCalendar.js:428",
+      "server/routes/schooladminCalendar.js:517",
+      "server/routes/student.js:1797",
+      "server/routes/student.js:1939",
+      "server/routes/teacherCalendar.js:88"
+    ],
+    "school_period_templates": [
+      "server/routes/guardian.js:2017",
+      "server/routes/schooladmin.js:3299",
+      "server/routes/schooladmin.js:3402",
+      "server/routes/schooladmin.js:3431",
+      "server/routes/schooladmin.js:3459",
+      "server/routes/schooladminSections.js:1196",
+      "server/routes/schooladminSections.js:1269",
+      "server/routes/schooladminSections.js:1288",
+      "server/routes/schooladminSections.js:1316",
+      "server/routes/studentTimetable.js:333",
+      "server/routes/studentTimetable.js:483",
+      "server/routes/superadmin.js:4678",
+      "server/routes/superadmin.js:5030",
+      "server/routes/superadmin.js:5059",
+      "server/routes/superadmin.js:5088",
+      "server/routes/teacherTimetable.js:242",
+      "server/routes/teacherTimetable.js:380"
+    ],
+    "school_terms": [
+      "server/routes/guardian.js:1965",
+      "server/routes/studentTimetable.js:179",
+      "server/routes/studentTimetable.js:34",
+      "server/routes/studentTimetable.js:593",
+      "server/routes/teacherGrades.js:1564",
+      "server/routes/teacherGrades.js:1577",
+      "server/routes/teacherGrades.js:1609",
+      "server/routes/teacherGrades.js:311",
+      "server/routes/teacherGrades.js:349",
+      "server/routes/teacherTimetable.js:38",
+      "server/routes/teacherTimetable.js:489",
+      "server/routes/teacherTimetable.js:85",
+      "server/routes/teacherTimetable.js:89"
+    ],
+    "section": [
+      "server/routes/schooladmin.js:2773",
+      "server/routes/schooladmin.js:2781",
+      "server/routes/schooladmin.js:2786",
+      "server/routes/schooladminSections.js:835",
+      "server/routes/schooladminSections.js:840",
+      "server/routes/schooladminSections.js:841"
+    ],
+    "section_term_gradebook": [
+      "server/routes/schooladminreport.js:471",
+      "server/routes/teacherGrades.js:1158",
+      "server/routes/teacherGrades.js:1298",
+      "server/routes/teacherGrades.js:1318",
+      "server/routes/teacherGrades.js:2428"
+    ],
+    "section_timetable_slots": [
+      "server/routes/guardian.js:783",
+      "server/routes/teacherAttendance.js:1083",
+      "server/routes/teacherAttendance.js:233"
+    ],
+    "section_timetables": [
+      "server/routes/guardian.js:2014",
+      "server/routes/guardian.js:768",
+      "server/routes/schooladmin.js:3049",
+      "server/routes/schooladmin.js:3120",
+      "server/routes/schooladmin.js:3193",
+      "server/routes/schooladmin.js:3234",
+      "server/routes/schooladmin.js:3544",
+      "server/routes/schooladmin.js:3652",
+      "server/routes/schooladminSections.js:1089",
+      "server/routes/schooladminSections.js:1135",
+      "server/routes/schooladminSections.js:116",
+      "server/routes/schooladminSections.js:1389",
+      "server/routes/schooladminSections.js:1489",
+      "server/routes/studentTimetable.js:330",
+      "server/routes/studentTimetable.js:473",
+      "server/routes/superadmin.js:4006",
+      "server/routes/superadmin.js:4097",
+      "server/routes/superadmin.js:4139",
+      "server/routes/superadmin.js:4593",
+      "server/routes/superadmin.js:4757",
+      "server/routes/superadmin.js:4871",
+      "server/routes/teacherAttendance.js:1069",
+      "server/routes/teacherAttendance.js:225",
+      "server/routes/teacherTimetable.js:239",
+      "server/routes/teacherTimetable.js:278",
+      "server/routes/teacherTimetable.js:345",
+      "server/routes/teacherTimetable.js:370"
+    ],
+    "sections": [
+      "server/routes/adminReportSignedUrl.js:195",
+      "server/routes/guardian.js:1513",
+      "server/routes/guardian.js:1758",
+      "server/routes/guardian.js:1792",
+      "server/routes/guardian.js:1834",
+      "server/routes/guardian.js:2005",
+      "server/routes/guardian.js:2077",
+      "server/routes/guardian.js:431",
+      "server/routes/guardian.js:631",
+      "server/routes/guardian.js:745",
+      "server/routes/guardian.js:949",
+      "server/routes/guardianMessages.js:334",
+      "server/routes/guardianMessages.js:452",
+      "server/routes/notifications.js:770",
+      "server/routes/schoolAdminUnitPlanning.js:177",
+      "server/routes/schoolAdminUnitPlanning.js:208",
+      "server/routes/schooladmin.js:2179",
+      "server/routes/schooladmin.js:2220",
+      "server/routes/schooladmin.js:2405",
+      "server/routes/schooladmin.js:2469",
+      "server/routes/schooladmin.js:2594",
+      "server/routes/schooladmin.js:2718",
+      "server/routes/schooladmin.js:2915",
+      "server/routes/schooladmin.js:3024",
+      "server/routes/schooladmin.js:3104",
+      "server/routes/schooladmin.js:3177",
+      "server/routes/schooladmin.js:3537",
+      "server/routes/schooladmin.js:3645",
+      "server/routes/schooladmin.js:3897",
+      "server/routes/schooladmin.js:3928",
+      "server/routes/schooladmin.js:3968",
+      "server/routes/schooladmin.js:4163",
+      "server/routes/schooladmin.js:4205",
+      "server/routes/schooladmin.js:4258",
+      "server/routes/schooladmin.js:4356",
+      "server/routes/schooladmin.js:4847",
+      "server/routes/schooladminSections.js:1045",
+      "server/routes/schooladminSections.js:1382",
+      "server/routes/schooladminSections.js:1482",
+      "server/routes/schooladminSections.js:1521",
+      "server/routes/schooladminSections.js:1676",
+      "server/routes/schooladminSections.js:1706",
+      "server/routes/schooladminSections.js:1746",
+      "server/routes/schooladminSections.js:1875",
+      "server/routes/schooladminSections.js:408",
+      "server/routes/schooladminSections.js:449",
+      "server/routes/schooladminSections.js:539",
+      "server/routes/schooladminSections.js:684",
+      "server/routes/schooladminSections.js:784",
+      "server/routes/schooladminSections.js:82",
+      "server/routes/schooladminSections.js:940",
+      "server/routes/schooladminreport.js:286",
+      "server/routes/schooladminreport.js:312",
+      "server/routes/schooladminreport.js:349",
+      "server/routes/schooladminreport.js:367",
+      "server/routes/schooladminreport.js:385",
+      "server/routes/student.js:1264",
+      "server/routes/student.js:1397",
+      "server/routes/student.js:1501",
+      "server/routes/student.js:1834",
+      "server/routes/student.js:1984",
+      "server/routes/student.js:786",
+      "server/routes/studentMessages.js:309",
+      "server/routes/studentMessages.js:422",
+      "server/routes/studentTimetable.js:211",
+      "server/routes/studentTimetable.js:321",
+      "server/routes/studentTimetable.js:421",
+      "server/routes/studentTimetable.js:474",
+      "server/routes/studentTimetable.js:555",
+      "server/routes/superadmin.js:2490",
+      "server/routes/superadmin.js:2562",
+      "server/routes/superadmin.js:2701",
+      "server/routes/superadmin.js:2900",
+      "server/routes/superadmin.js:2929",
+      "server/routes/superadmin.js:2970",
+      "server/routes/superadmin.js:3290",
+      "server/routes/superadmin.js:3319",
+      "server/routes/superadmin.js:3360",
+      "server/routes/superadmin.js:3565",
+      "server/routes/superadmin.js:3602",
+      "server/routes/superadmin.js:3653",
+      "server/routes/superadmin.js:3797",
+      "server/routes/superadmin.js:3990",
+      "server/routes/superadmin.js:4080",
+      "server/routes/superadmin.js:4213",
+      "server/routes/superadmin.js:4254",
+      "server/routes/superadmin.js:4452",
+      "server/routes/superadmin.js:4565",
+      "server/routes/superadmin.js:4750",
+      "server/routes/superadmin.js:4864",
+      "server/routes/superadmin.js:5149",
+      "server/routes/teacherAttendance.js:1047",
+      "server/routes/teacherAttendance.js:113",
+      "server/routes/teacherAttendance.js:621",
+      "server/routes/teacherAttendance.js:703",
+      "server/routes/teacherAttendance.js:75",
+      "server/routes/teacherAttendance.js:823",
+      "server/routes/teacherAttendance.js:858",
+      "server/routes/teacherAttendance.js:902",
+      "server/routes/teacherGrades.js:163",
+      "server/routes/teacherGrades.js:203",
+      "server/routes/teacherGrades.js:225",
+      "server/routes/teacherGrades.js:251",
+      "server/routes/teacherGrades.js:427",
+      "server/routes/teacherMessages.js:130",
+      "server/routes/teacherMessages.js:144",
+      "server/routes/teacherMessages.js:562",
+      "server/routes/teacherTimetable.js:123",
+      "server/routes/teacherTimetable.js:232",
+      "server/routes/teacherTimetable.js:318",
+      "server/routes/teacherTimetable.js:371",
+      "server/routes/teacherTimetable.js:452",
+      "server/routes/teacherUnitPlanning.js:1878",
+      "server/routes/teacherUnitPlanning.js:188",
+      "server/routes/teacherUnitPlanning.js:208",
+      "server/routes/teacherUnitPlanning.js:231",
+      "server/routes/teacherUnitPlanning.js:3159",
+      "server/routes/teacherUnitPlanning.js:3252",
+      "server/routes/teacherUnitPlanning.js:3656",
+      "server/routes/teacherUnitPlanning.js:3756",
+      "server/routes/teacherUnitPlanning.js:4066",
+      "server/routes/teacherUnitPlanning.js:4206"
+    ],
+    "sending": [
+      "server/routes/auth.js:82"
+    ],
+    "standards": [
+      "server/routes/guardian.js:869",
+      "server/routes/teacherCatalog.js:381",
+      "server/routes/teacherGrades.js:2305",
+      "server/routes/teacherGrades.js:2327",
+      "server/routes/teacherUnitPlanning.js:2554",
+      "server/routes/teacherUnitPlanning.js:2600",
+      "server/routes/teacherUnitPlanning.js:2645",
+      "server/routes/teacherUnitPlanning.js:2699",
+      "server/routes/teacherUnitPlanning.js:3056"
+    ],
+    "std_catalog": [
+      "server/routes/student.js:896"
+    ],
+    "strand_catalog": [
+      "server/routes/student.js:898"
+    ],
+    "strands": [
+      "server/routes/guardian.js:872",
+      "server/routes/teacherCatalog.js:382",
+      "server/routes/teacherGrades.js:2326",
+      "server/routes/teacherUnitPlanning.js:2555",
+      "server/routes/teacherUnitPlanning.js:2601",
+      "server/routes/teacherUnitPlanning.js:2657",
+      "server/routes/teacherUnitPlanning.js:2700",
+      "server/routes/teacherUnitPlanning.js:3057"
+    ],
+    "student": [
+      "server/routes/schooladmin.js:1163",
+      "server/routes/superadmin.js:1368"
+    ],
+    "student_academic_reports": [
+      "server/routes/schooladminreport.js:1106",
+      "server/routes/schooladminreport.js:1139",
+      "server/routes/schooladminreport.js:1545",
+      "server/routes/schooladminreport.js:1578",
+      "server/routes/schooladminreport.js:1700",
+      "server/routes/schooladminreport.js:1745",
+      "server/routes/schooladminreport.js:1849",
+      "server/routes/schooladminreport.js:1870",
+      "server/routes/studentreport.js:253",
+      "server/routes/studentreport.js:296",
+      "server/routes/studentreport.js:333",
+      "server/routes/teacherGrades.js:2681",
+      "server/routes/teacherGrades.js:2727"
+    ],
+    "student_guardians": [
+      "server/routes/adminReportSignedUrl.js:175",
+      "server/routes/guardian.js:1729",
+      "server/routes/guardian.js:244",
+      "server/routes/guardian.js:392",
+      "server/routes/guardian.js:566",
+      "server/routes/guardian.js:647",
+      "server/routes/guardian.js:710",
+      "server/routes/guardianMessages.js:129",
+      "server/routes/guardianMessages.js:144",
+      "server/routes/notifications.js:232",
+      "server/routes/notifications.js:786",
+      "server/routes/notifications.js:820",
+      "server/routes/schooladmin.js:1582",
+      "server/routes/schooladmin.js:1593",
+      "server/routes/schooladmin.js:2055",
+      "server/routes/schooladmin.js:2066",
+      "server/routes/schooladmin.js:3869",
+      "server/routes/schooladmin.js:4111",
+      "server/routes/schooladmin.js:4152",
+      "server/routes/schooladmin.js:4195",
+      "server/routes/schooladmin.js:4245",
+      "server/routes/schooladmin.js:4297",
+      "server/routes/schooladmin.js:535",
+      "server/routes/schooladmin.js:551",
+      "server/routes/schooladminSections.js:1648",
+      "server/routes/superadmin.js:1821",
+      "server/routes/superadmin.js:1832",
+      "server/routes/superadmin.js:2289",
+      "server/routes/superadmin.js:2300",
+      "server/routes/superadmin.js:2868",
+      "server/routes/superadmin.js:3258",
+      "server/routes/superadmin.js:3526",
+      "server/routes/superadmin.js:3555",
+      "server/routes/superadmin.js:3592",
+      "server/routes/superadmin.js:3640",
+      "server/routes/superadmin.js:3686",
+      "server/routes/superadmin.js:3723",
+      "server/routes/superadmin.js:678",
+      "server/routes/superadmin.js:698",
+      "server/routes/teacherAttendance.js:794",
+      "server/routes/teacherMessages.js:175",
+      "server/routes/teacherMessages.js:198",
+      "server/routes/teacherMessages.js:222",
+      "server/routes/teacherMessages.js:276"
+    ],
+    "student_health_profiles": [
+      "server/routes/guardian.js:1870",
+      "server/routes/guardian.js:2134",
+      "server/routes/schooladmin.js:4000",
+      "server/routes/schooladmin.js:4434",
+      "server/routes/schooladmin.js:4481",
+      "server/routes/schooladmin.js:4550",
+      "server/routes/schooladminSections.js:1778",
+      "server/routes/superadmin.js:3002",
+      "server/routes/superadmin.js:3392",
+      "server/routes/superadmin.js:3687",
+      "server/routes/teacherAttendance.js:1154",
+      "server/routes/teacherAttendance.js:939"
+    ],
+    "student_incident_reports": [
+      "server/routes/guardian.js:1898",
+      "server/routes/guardian.js:2192",
+      "server/routes/guardian.js:2245",
+      "server/routes/schooladmin.js:4027",
+      "server/routes/schooladmin.js:4304",
+      "server/routes/schooladmin.js:4603",
+      "server/routes/schooladmin.js:4655",
+      "server/routes/schooladmin.js:4739",
+      "server/routes/schooladmin.js:4811",
+      "server/routes/schooladminSections.js:1805",
+      "server/routes/superadmin.js:3030",
+      "server/routes/superadmin.js:3420",
+      "server/routes/superadmin.js:3730",
+      "server/routes/teacherAttendance.js:1253",
+      "server/routes/teacherAttendance.js:1316",
+      "server/routes/teacherAttendance.js:1411",
+      "server/routes/teacherAttendance.js:1495",
+      "server/routes/teacherAttendance.js:967"
+    ],
+    "student_sections": [
+      "server/routes/guardian.js:769",
+      "server/routes/guardian.js:784",
+      "server/routes/guardian.js:800",
+      "server/routes/teacherAttendance.js:1070",
+      "server/routes/teacherAttendance.js:1084",
+      "server/routes/teacherAttendance.js:1099"
+    ],
+    "students": [
+      "server/middleware/authMiddleware.js:489",
+      "server/routes/guardian.js:1702",
+      "server/routes/guardian.js:393",
+      "server/routes/guardian.js:567",
+      "server/routes/guardian.js:641",
+      "server/routes/guardian.js:711",
+      "server/routes/notifications.js:235",
+      "server/routes/notifications.js:799",
+      "server/routes/notifications.js:835",
+      "server/routes/schooladmin.js:1040",
+      "server/routes/schooladmin.js:1482",
+      "server/routes/schooladmin.js:1493",
+      "server/routes/schooladmin.js:1505",
+      "server/routes/schooladmin.js:1956",
+      "server/routes/schooladmin.js:196",
+      "server/routes/schooladmin.js:1967",
+      "server/routes/schooladmin.js:1979",
+      "server/routes/schooladmin.js:221",
+      "server/routes/schooladmin.js:2290",
+      "server/routes/schooladmin.js:2308",
+      "server/routes/schooladmin.js:248",
+      "server/routes/schooladmin.js:2505",
+      "server/routes/schooladmin.js:2527",
+      "server/routes/schooladmin.js:2611",
+      "server/routes/schooladmin.js:265",
+      "server/routes/schooladmin.js:2735",
+      "server/routes/schooladmin.js:3602",
+      "server/routes/schooladmin.js:3640",
+      "server/routes/schooladmin.js:3834",
+      "server/routes/schooladmin.js:4112",
+      "server/routes/schooladmin.js:4153",
+      "server/routes/schooladmin.js:4196",
+      "server/routes/schooladmin.js:4246",
+      "server/routes/schooladmin.js:4298",
+      "server/routes/schooladmin.js:518",
+      "server/routes/schooladmin.js:552",
+      "server/routes/schooladmin.js:950",
+      "server/routes/schooladminSections.js:1439",
+      "server/routes/schooladminSections.js:1477",
+      "server/routes/schooladminSections.js:1622",
+      "server/routes/schooladminSections.js:2416",
+      "server/routes/schooladminSections.js:611",
+      "server/routes/schooladminSections.js:633",
+      "server/routes/schooladminSections.js:699",
+      "server/routes/schooladminSections.js:799",
+      "server/routes/schooladminTaskSubmissions.js:422",
+      "server/routes/schooladminreport.js:407",
+      "server/routes/student.js:717",
+      "server/routes/student.js:746",
+      "server/routes/studentMessages.js:122",
+      "server/routes/studentTimetable.js:48",
+      "server/routes/studentTimetable.js:58",
+      "server/routes/studentreport.js:75",
+      "server/routes/studentreport.js:97",
+      "server/routes/superadmin.js:1105",
+      "server/routes/superadmin.js:1113",
+      "server/routes/superadmin.js:1129",
+      "server/routes/superadmin.js:1226",
+      "server/routes/superadmin.js:1313",
+      "server/routes/superadmin.js:1316",
+      "server/routes/superadmin.js:1723",
+      "server/routes/superadmin.js:1734",
+      "server/routes/superadmin.js:1746",
+      "server/routes/superadmin.js:2191",
+      "server/routes/superadmin.js:2202",
+      "server/routes/superadmin.js:2214",
+      "server/routes/superadmin.js:2400",
+      "server/routes/superadmin.js:2418",
+      "server/routes/superadmin.js:2598",
+      "server/routes/superadmin.js:2620",
+      "server/routes/superadmin.js:2719",
+      "server/routes/superadmin.js:2841",
+      "server/routes/superadmin.js:3220",
+      "server/routes/superadmin.js:3527",
+      "server/routes/superadmin.js:3556",
+      "server/routes/superadmin.js:3593",
+      "server/routes/superadmin.js:3641",
+      "server/routes/superadmin.js:3690",
+      "server/routes/superadmin.js:3724",
+      "server/routes/superadmin.js:4820",
+      "server/routes/superadmin.js:4859",
+      "server/routes/superadmin.js:647",
+      "server/routes/superadmin.js:699",
+      "server/routes/teacherAttendance.js:304",
+      "server/routes/teacherAttendance.js:415",
+      "server/routes/teacherAttendance.js:613",
+      "server/routes/teacherAttendance.js:674",
+      "server/routes/teacherAttendance.js:765",
+      "server/routes/teacherGrades.js:1014",
+      "server/routes/teacherGrades.js:1145",
+      "server/routes/teacherGrades.js:2372",
+      "server/routes/teacherGrades.js:2728",
+      "server/routes/teacherGrades.js:281",
+      "server/routes/teacherGrades.js:695",
+      "server/routes/teacherMessages.js:160",
+      "server/routes/teacherMessages.js:256",
+      "server/routes/teacherMessages.js:300",
+      "server/routes/teacherMessages.js:617",
+      "server/routes/teacherMessages.js:622",
+      "server/routes/teacherMessages.js:638",
+      "server/routes/teacherMessages.js:661",
+      "server/routes/teacherMessages.js:684",
+      "server/routes/teacherUnitPlanning.js:3107",
+      "server/routes/teacherUnitPlanning.js:3403"
+    ],
+    "subjects": [
+      "server/routes/guardian.js:1517",
+      "server/routes/guardian.js:1765",
+      "server/routes/guardian.js:1841",
+      "server/routes/guardian.js:2011",
+      "server/routes/guardian.js:437",
+      "server/routes/guardian.js:752",
+      "server/routes/guardian.js:951",
+      "server/routes/schooladmin.js:2182",
+      "server/routes/schooladmin.js:2223",
+      "server/routes/schooladmin.js:2362",
+      "server/routes/schooladmin.js:2408",
+      "server/routes/schooladmin.js:2935",
+      "server/routes/schooladmin.js:3542",
+      "server/routes/schooladmin.js:3650",
+      "server/routes/schooladmin.js:3902",
+      "server/routes/schooladmin.js:3973",
+      "server/routes/schooladmin.js:4168",
+      "server/routes/schooladmin.js:4263",
+      "server/routes/schooladmin.js:4359",
+      "server/routes/schooladminSections.js:1387",
+      "server/routes/schooladminSections.js:145",
+      "server/routes/schooladminSections.js:1487",
+      "server/routes/schooladminSections.js:1576",
+      "server/routes/schooladminSections.js:1681",
+      "server/routes/schooladminSections.js:1751",
+      "server/routes/schooladminSections.js:1878",
+      "server/routes/schooladminSections.js:411",
+      "server/routes/schooladminSections.js:452",
+      "server/routes/schooladminSections.js:498",
+      "server/routes/schooladminSections.js:542",
+      "server/routes/schooladminSections.js:958",
+      "server/routes/student.js:1272",
+      "server/routes/student.js:1405",
+      "server/routes/student.js:1509",
+      "server/routes/student.js:1840",
+      "server/routes/student.js:1990",
+      "server/routes/student.js:794",
+      "server/routes/studentTimetable.js:217",
+      "server/routes/studentTimetable.js:327",
+      "server/routes/studentTimetable.js:427",
+      "server/routes/studentTimetable.js:480",
+      "server/routes/studentTimetable.js:561",
+      "server/routes/superadmin.js:2493",
+      "server/routes/superadmin.js:2905",
+      "server/routes/superadmin.js:2975",
+      "server/routes/superadmin.js:3295",
+      "server/routes/superadmin.js:3365",
+      "server/routes/superadmin.js:3570",
+      "server/routes/superadmin.js:3658",
+      "server/routes/superadmin.js:3800",
+      "server/routes/superadmin.js:3881",
+      "server/routes/superadmin.js:3900",
+      "server/routes/superadmin.js:3930",
+      "server/routes/superadmin.js:4216",
+      "server/routes/superadmin.js:4257",
+      "server/routes/superadmin.js:4474",
+      "server/routes/superadmin.js:4755",
+      "server/routes/superadmin.js:4869",
+      "server/routes/teacherAttendance.js:1054",
+      "server/routes/teacherAttendance.js:711",
+      "server/routes/teacherAttendance.js:79",
+      "server/routes/teacherAttendance.js:831",
+      "server/routes/teacherAttendance.js:910",
+      "server/routes/teacherCatalog.js:165",
+      "server/routes/teacherCatalog.js:186",
+      "server/routes/teacherGrades.js:2285",
+      "server/routes/teacherGrades.js:2306",
+      "server/routes/teacherGrades.js:2328",
+      "server/routes/teacherTimetable.js:127",
+      "server/routes/teacherTimetable.js:236",
+      "server/routes/teacherTimetable.js:322",
+      "server/routes/teacherTimetable.js:377",
+      "server/routes/teacherTimetable.js:456"
+    ],
+    "submission": [
+      "server/routes/teacherUnitPlanning.js:4127"
+    ],
+    "subs": [
+      "server/routes/guardian.js:1268",
+      "server/routes/guardian.js:1589",
+      "server/routes/schooladminSections.js:2456",
+      "server/routes/schooladminTaskSubmissions.js:469",
+      "server/routes/teacherUnitPlanning.js:3438"
+    ],
+    "tables": [
+      "server/routes/superadmin.js:130"
+    ],
+    "task": [
+      "server/routes/schooladminSections.js:2330",
+      "server/routes/teacherUnitPlanning.js:2966"
+    ],
+    "task_submissions": [
+      "server/routes/guardian.js:1235",
+      "server/routes/guardian.js:1559",
+      "server/routes/guardian.js:978",
+      "server/routes/notifications.js:506",
+      "server/routes/notifications.js:766",
+      "server/routes/schooladminSections.js:2437",
+      "server/routes/schooladminSections.js:2575",
+      "server/routes/schooladminTaskSubmissions.js:443",
+      "server/routes/schooladminTaskSubmissions.js:593",
+      "server/routes/schooladminTaskSubmissions.js:661",
+      "server/routes/schooladminTaskSubmissions.js:748",
+      "server/routes/schooladminTaskSubmissions.js:804",
+      "server/routes/student.js:1145",
+      "server/routes/student.js:1692",
+      "server/routes/student.js:2368",
+      "server/routes/student.js:2399",
+      "server/routes/teacherGrades.js:425",
+      "server/routes/teacherGrades.js:503",
+      "server/routes/teacherGrades.js:706",
+      "server/routes/teacherUnitPlanning.js:3157",
+      "server/routes/teacherUnitPlanning.js:3250",
+      "server/routes/teacherUnitPlanning.js:3317",
+      "server/routes/teacherUnitPlanning.js:3419",
+      "server/routes/teacherUnitPlanning.js:3654",
+      "server/routes/teacherUnitPlanning.js:3704",
+      "server/routes/teacherUnitPlanning.js:3753",
+      "server/routes/teacherUnitPlanning.js:4063",
+      "server/routes/teacherUnitPlanning.js:4130",
+      "server/routes/teacherUnitPlanning.js:4254"
+    ],
+    "tasks": [
+      "server/routes/guardian.js:1260",
+      "server/routes/guardian.js:1581",
+      "server/routes/guardian.js:1831",
+      "server/routes/guardian.js:630",
+      "server/routes/guardian.js:947",
+      "server/routes/notifications.js:767",
+      "server/routes/schooladmin.js:3965",
+      "server/routes/schooladmin.js:4255",
+      "server/routes/schooladminSections.js:1743",
+      "server/routes/schooladminSections.js:1920",
+      "server/routes/schooladminSections.js:1984",
+      "server/routes/schooladminSections.js:2002",
+      "server/routes/schooladminSections.js:2157",
+      "server/routes/schooladminSections.js:2207",
+      "server/routes/schooladminSections.js:2241",
+      "server/routes/schooladminSections.js:2288",
+      "server/routes/schooladminSections.js:2349",
+      "server/routes/schooladminSections.js:2391",
+      "server/routes/schooladminTaskSubmissions.js:398",
+      "server/routes/schooladminTaskSubmissions.js:749",
+      "server/routes/schooladminTaskSubmissions.js:861",
+      "server/routes/schooladminreport.js:430",
+      "server/routes/student.js:1090",
+      "server/routes/student.js:1393",
+      "server/routes/student.js:1497",
+      "server/routes/student.js:1828",
+      "server/routes/student.js:1981",
+      "server/routes/student.js:594",
+      "server/routes/superadmin.js:2967",
+      "server/routes/superadmin.js:3357",
+      "server/routes/superadmin.js:3650",
+      "server/routes/teacherAttendance.js:899",
+      "server/routes/teacherGrades.js:1024",
+      "server/routes/teacherGrades.js:1059",
+      "server/routes/teacherGrades.js:2303",
+      "server/routes/teacherGrades.js:2324",
+      "server/routes/teacherGrades.js:2394",
+      "server/routes/teacherGrades.js:250",
+      "server/routes/teacherGrades.js:426",
+      "server/routes/teacherGrades.js:808",
+      "server/routes/teacherGrades.js:819",
+      "server/routes/teacherGrades.js:913",
+      "server/routes/teacherUnitPlanning.js:1935",
+      "server/routes/teacherUnitPlanning.js:1955",
+      "server/routes/teacherUnitPlanning.js:2698",
+      "server/routes/teacherUnitPlanning.js:2794",
+      "server/routes/teacherUnitPlanning.js:2854",
+      "server/routes/teacherUnitPlanning.js:2921",
+      "server/routes/teacherUnitPlanning.js:2994",
+      "server/routes/teacherUnitPlanning.js:3032",
+      "server/routes/teacherUnitPlanning.js:3054",
+      "server/routes/teacherUnitPlanning.js:3158",
+      "server/routes/teacherUnitPlanning.js:3251",
+      "server/routes/teacherUnitPlanning.js:3379",
+      "server/routes/teacherUnitPlanning.js:3655",
+      "server/routes/teacherUnitPlanning.js:3754",
+      "server/routes/teacherUnitPlanning.js:4064",
+      "server/routes/teacherUnitPlanning.js:4205"
+    ],
+    "tasks.standard_id": [
+      "server/routes/teacherGrades.js:2297"
+    ],
+    "tasks.strand_id": [
+      "server/routes/teacherGrades.js:2319"
+    ],
+    "teachers": [
+      "server/middleware/authMiddleware.js:567"
+    ],
+    "tenants": [
+      "server/middleware/authMiddleware.js:346",
+      "server/routes/auth.js:149",
+      "server/routes/schoolAdminUnitPlanning.js:142",
+      "server/routes/schooladminreport.js:226",
+      "server/routes/student.js:155",
+      "server/routes/superadmin.js:101",
+      "server/routes/superadmin.js:1015",
+      "server/routes/superadmin.js:145",
+      "server/routes/superadmin.js:1930",
+      "server/routes/superadmin.js:257",
+      "server/routes/superadmin.js:59",
+      "server/routes/superadmin.js:90",
+      "server/routes/teacherCatalog.js:60",
+      "server/routes/teacherGrades.js:2253",
+      "server/routes/teacherUnitPlanning.js:157",
+      "server/routes/teacherUnitPlanning.js:651"
+    ],
+    "term_tasks": [
+      "server/routes/teacherGrades.js:1038",
+      "server/routes/teacherGrades.js:1047"
+    ],
+    "that": [
+      "server/routes/superadmin.js:838"
+    ],
+    "their": [
+      "server/routes/superadmin.js:994"
+    ],
+    "unit": [
+      "server/routes/schoolAdminUnitPlanning.js:1354",
+      "server/routes/teacherUnitPlanning.js:2360"
+    ],
+    "unit_plan_documents": [
+      "server/routes/guardian.js:1080",
+      "server/routes/schoolAdminUnitPlanning.js:898",
+      "server/routes/schoolAdminUnitPlanning.js:911",
+      "server/routes/teacherUnitPlanning.js:1054",
+      "server/routes/teacherUnitPlanning.js:1066"
+    ],
+    "unit_standards": [
+      "server/routes/guardian.js:868",
+      "server/routes/schoolAdminUnitPlanning.js:1000",
+      "server/routes/schoolAdminUnitPlanning.js:1294",
+      "server/routes/schoolAdminUnitPlanning.js:1308",
+      "server/routes/schoolAdminUnitPlanning.js:1321",
+      "server/routes/student.js:841",
+      "server/routes/teacherUnitPlanning.js:1340",
+      "server/routes/teacherUnitPlanning.js:1434",
+      "server/routes/teacherUnitPlanning.js:1914",
+      "server/routes/teacherUnitPlanning.js:1916",
+      "server/routes/teacherUnitPlanning.js:2180",
+      "server/routes/teacherUnitPlanning.js:2192",
+      "server/routes/teacherUnitPlanning.js:2286",
+      "server/routes/teacherUnitPlanning.js:2302",
+      "server/routes/teacherUnitPlanning.js:2314",
+      "server/routes/teacherUnitPlanning.js:2553",
+      "server/routes/teacherUnitPlanning.js:2599"
+    ],
+    "units": [
+      "server/routes/guardian.js:1189",
+      "server/routes/guardian.js:1261",
+      "server/routes/guardian.js:1312",
+      "server/routes/guardian.js:1393",
+      "server/routes/guardian.js:1545",
+      "server/routes/guardian.js:1582",
+      "server/routes/guardian.js:1602",
+      "server/routes/guardian.js:840",
+      "server/routes/guardian.js:952",
+      "server/routes/schoolAdminUnitPlanning.js:1185",
+      "server/routes/schoolAdminUnitPlanning.js:1246",
+      "server/routes/schoolAdminUnitPlanning.js:207",
+      "server/routes/schooladminSections.js:1911",
+      "server/routes/schooladminSections.js:2066",
+      "server/routes/schooladminSections.js:2081",
+      "server/routes/schooladminSections.js:2117",
+      "server/routes/schooladminreport.js:431",
+      "server/routes/student.js:1409",
+      "server/routes/student.js:1513",
+      "server/routes/student.js:2491",
+      "server/routes/student.js:593",
+      "server/routes/student.js:624",
+      "server/routes/student.js:785",
+      "server/routes/studentTimetable.js:592",
+      "server/routes/teacherGrades.js:1025",
+      "server/routes/teacherGrades.js:1060",
+      "server/routes/teacherGrades.js:1244",
+      "server/routes/teacherGrades.js:1593",
+      "server/routes/teacherGrades.js:224",
+      "server/routes/teacherGrades.js:2304",
+      "server/routes/teacherGrades.js:2325",
+      "server/routes/teacherGrades.js:2395",
+      "server/routes/teacherGrades.js:303",
+      "server/routes/teacherGrades.js:321",
+      "server/routes/teacherGrades.js:327",
+      "server/routes/teacherGrades.js:899",
+      "server/routes/teacherGrades.js:914",
+      "server/routes/teacherTimetable.js:488",
+      "server/routes/teacherUnitPlanning.js:1688",
+      "server/routes/teacherUnitPlanning.js:1966",
+      "server/routes/teacherUnitPlanning.js:1996",
+      "server/routes/teacherUnitPlanning.js:207",
+      "server/routes/teacherUnitPlanning.js:2123",
+      "server/routes/teacherUnitPlanning.js:2246",
+      "server/routes/teacherUnitPlanning.js:227",
+      "server/routes/teacherUnitPlanning.js:3055"
+    ],
+    "units.": [
+      "server/routes/teacherGrades.js:342"
+    ],
+    "unnest": [
+      "server/routes/schoolAdminUnitPlanning.js:290",
+      "server/routes/teacherUnitPlanning.js:309"
+    ],
+    "us_norm": [
+      "server/routes/student.js:895"
+    ],
+    "user": [
+      "server/routes/schooladmin.js:618",
+      "server/routes/schooladmin.js:836",
+      "server/routes/superadmin.js:1326",
+      "server/routes/superadmin.js:1514",
+      "server/routes/superadmin.js:754",
+      "server/routes/superadmin.js:961"
+    ],
+    "user_id": [
+      "server/routes/superadmin.js:3211"
+    ],
+    "users": [
+      "server/middleware/authMiddleware.js:345",
+      "server/middleware/authMiddleware.js:366",
+      "server/routes/auth.js:105",
+      "server/routes/auth.js:148",
+      "server/routes/auth.js:169",
+      "server/routes/auth.js:240",
+      "server/routes/auth.js:273",
+      "server/routes/guardian.js:1520",
+      "server/routes/guardian.js:1703",
+      "server/routes/guardian.js:1733",
+      "server/routes/guardian.js:1768",
+      "server/routes/guardian.js:1844",
+      "server/routes/guardian.js:1899",
+      "server/routes/guardian.js:2193",
+      "server/routes/guardian.js:2246",
+      "server/routes/guardian.js:363",
+      "server/routes/guardian.js:396",
+      "server/routes/guardian.js:440",
+      "server/routes/guardian.js:568",
+      "server/routes/guardian.js:644",
+      "server/routes/guardian.js:755",
+      "server/routes/guardianMessages.js:256",
+      "server/routes/guardianMessages.js:346",
+      "server/routes/guardianMessages.js:464",
+      "server/routes/guardianMessages.js:598",
+      "server/routes/notifications.js:239",
+      "server/routes/schooladmin.js:1053",
+      "server/routes/schooladmin.js:1195",
+      "server/routes/schooladmin.js:1236",
+      "server/routes/schooladmin.js:1296",
+      "server/routes/schooladmin.js:1455",
+      "server/routes/schooladmin.js:1467",
+      "server/routes/schooladmin.js:1520",
+      "server/routes/schooladmin.js:1532",
+      "server/routes/schooladmin.js:159",
+      "server/routes/schooladmin.js:172",
+      "server/routes/schooladmin.js:1731",
+      "server/routes/schooladmin.js:1756",
+      "server/routes/schooladmin.js:1929",
+      "server/routes/schooladmin.js:1941",
+      "server/routes/schooladmin.js:195",
+      "server/routes/schooladmin.js:1993",
+      "server/routes/schooladmin.js:2005",
+      "server/routes/schooladmin.js:2184",
+      "server/routes/schooladmin.js:220",
+      "server/routes/schooladmin.js:2225",
+      "server/routes/schooladmin.js:2291",
+      "server/routes/schooladmin.js:2309",
+      "server/routes/schooladmin.js:2410",
+      "server/routes/schooladmin.js:247",
+      "server/routes/schooladmin.js:2508",
+      "server/routes/schooladmin.js:2530",
+      "server/routes/schooladmin.js:264",
+      "server/routes/schooladmin.js:2889",
+      "server/routes/schooladmin.js:290",
+      "server/routes/schooladmin.js:304",
+      "server/routes/schooladmin.js:3536",
+      "server/routes/schooladmin.js:3603",
+      "server/routes/schooladmin.js:372",
+      "server/routes/schooladmin.js:3792",
+      "server/routes/schooladmin.js:3873",
+      "server/routes/schooladmin.js:388",
+      "server/routes/schooladmin.js:3904",
+      "server/routes/schooladmin.js:3975",
+      "server/routes/schooladmin.js:4028",
+      "server/routes/schooladmin.js:4115",
+      "server/routes/schooladmin.js:4156",
+      "server/routes/schooladmin.js:4170",
+      "server/routes/schooladmin.js:4199",
+      "server/routes/schooladmin.js:4249",
+      "server/routes/schooladmin.js:4265",
+      "server/routes/schooladmin.js:4301",
+      "server/routes/schooladmin.js:4307",
+      "server/routes/schooladmin.js:4604",
+      "server/routes/schooladmin.js:481",
+      "server/routes/schooladmin.js:498",
+      "server/routes/schooladmin.js:568",
+      "server/routes/schooladmin.js:646",
+      "server/routes/schooladmin.js:674",
+      "server/routes/schooladmin.js:722",
+      "server/routes/schooladmin.js:851",
+      "server/routes/schooladmin.js:951",
+      "server/routes/schooladmin.js:994",
+      "server/routes/schooladminSections.js:1381",
+      "server/routes/schooladminSections.js:1440",
+      "server/routes/schooladminSections.js:1623",
+      "server/routes/schooladminSections.js:1652",
+      "server/routes/schooladminSections.js:1683",
+      "server/routes/schooladminSections.js:1753",
+      "server/routes/schooladminSections.js:1806",
+      "server/routes/schooladminSections.js:1880",
+      "server/routes/schooladminSections.js:2419",
+      "server/routes/schooladminSections.js:413",
+      "server/routes/schooladminSections.js:454",
+      "server/routes/schooladminSections.js:544",
+      "server/routes/schooladminSections.js:614",
+      "server/routes/schooladminSections.js:636",
+      "server/routes/schooladminSections.js:918",
+      "server/routes/schooladminTaskSubmissions.js:425",
+      "server/routes/schooladminreport.js:408",
+      "server/routes/student.js:1276",
+      "server/routes/student.js:668",
+      "server/routes/student.js:671",
+      "server/routes/studentMessages.js:229",
+      "server/routes/studentMessages.js:321",
+      "server/routes/studentMessages.js:434",
+      "server/routes/studentMessages.js:620",
+      "server/routes/superadmin.js:1030",
+      "server/routes/superadmin.js:1052",
+      "server/routes/superadmin.js:1227",
+      "server/routes/superadmin.js:1269",
+      "server/routes/superadmin.js:1329",
+      "server/routes/superadmin.js:1416",
+      "server/routes/superadmin.js:1456",
+      "server/routes/superadmin.js:1517",
+      "server/routes/superadmin.js:1579",
+      "server/routes/superadmin.js:1596",
+      "server/routes/superadmin.js:1697",
+      "server/routes/superadmin.js:1709",
+      "server/routes/superadmin.js:174",
+      "server/routes/superadmin.js:1760",
+      "server/routes/superadmin.js:1772",
+      "server/routes/superadmin.js:1985",
+      "server/routes/superadmin.js:2010",
+      "server/routes/superadmin.js:2165",
+      "server/routes/superadmin.js:2177",
+      "server/routes/superadmin.js:2228",
+      "server/routes/superadmin.js:2240",
+      "server/routes/superadmin.js:2401",
+      "server/routes/superadmin.js:2419",
+      "server/routes/superadmin.js:2495",
+      "server/routes/superadmin.js:2601",
+      "server/routes/superadmin.js:2623",
+      "server/routes/superadmin.js:2842",
+      "server/routes/superadmin.js:2872",
+      "server/routes/superadmin.js:2907",
+      "server/routes/superadmin.js:2977",
+      "server/routes/superadmin.js:3031",
+      "server/routes/superadmin.js:3191",
+      "server/routes/superadmin.js:3262",
+      "server/routes/superadmin.js:3297",
+      "server/routes/superadmin.js:3367",
+      "server/routes/superadmin.js:3421",
+      "server/routes/superadmin.js:3530",
+      "server/routes/superadmin.js:3559",
+      "server/routes/superadmin.js:3572",
+      "server/routes/superadmin.js:3596",
+      "server/routes/superadmin.js:364",
+      "server/routes/superadmin.js:3644",
+      "server/routes/superadmin.js:3660",
+      "server/routes/superadmin.js:3693",
+      "server/routes/superadmin.js:3727",
+      "server/routes/superadmin.js:3733",
+      "server/routes/superadmin.js:377",
+      "server/routes/superadmin.js:399",
+      "server/routes/superadmin.js:413",
+      "server/routes/superadmin.js:4218",
+      "server/routes/superadmin.js:4259",
+      "server/routes/superadmin.js:4427",
+      "server/routes/superadmin.js:4749",
+      "server/routes/superadmin.js:4821",
+      "server/routes/superadmin.js:489",
+      "server/routes/superadmin.js:601",
+      "server/routes/superadmin.js:624",
+      "server/routes/superadmin.js:721",
+      "server/routes/superadmin.js:918",
+      "server/routes/superadmin.js:936",
+      "server/routes/superadmin.js:998",
+      "server/routes/teacherAttendance.js:1057",
+      "server/routes/teacherAttendance.js:1254",
+      "server/routes/teacherAttendance.js:307",
+      "server/routes/teacherAttendance.js:418",
+      "server/routes/teacherAttendance.js:614",
+      "server/routes/teacherAttendance.js:675",
+      "server/routes/teacherAttendance.js:766",
+      "server/routes/teacherAttendance.js:798",
+      "server/routes/teacherAttendance.js:834",
+      "server/routes/teacherAttendance.js:913",
+      "server/routes/teacherAttendance.js:968",
+      "server/routes/teacherGrades.js:1015",
+      "server/routes/teacherGrades.js:1146",
+      "server/routes/teacherGrades.js:2355",
+      "server/routes/teacherGrades.js:2373",
+      "server/routes/teacherGrades.js:2729",
+      "server/routes/teacherGrades.js:282",
+      "server/routes/teacherGrades.js:696",
+      "server/routes/teacherMessages.js:204",
+      "server/routes/teacherMessages.js:241",
+      "server/routes/teacherMessages.js:303",
+      "server/routes/teacherMessages.js:664",
+      "server/routes/teacherMessages.js:687",
+      "server/routes/teacherMessages.js:935",
+      "server/routes/teacherUnitPlanning.js:3108",
+      "server/routes/teacherUnitPlanning.js:3406"
+    ],
+    "v_admin_catalog_standards_strands": [
+      "server/routes/schoolAdminUnitPlanning.js:1026",
+      "server/routes/schoolAdminUnitPlanning.js:1045",
+      "server/routes/schoolAdminUnitPlanning.js:265",
+      "server/routes/schoolAdminUnitPlanning.js:294",
+      "server/routes/student.js:853",
+      "server/routes/student.js:864",
+      "server/routes/teacherCatalog.js:100",
+      "server/routes/teacherCatalog.js:342",
+      "server/routes/teacherCatalog.js:402",
+      "server/routes/teacherCatalog.js:443",
+      "server/routes/teacherUnitPlanning.js:1364",
+      "server/routes/teacherUnitPlanning.js:1378",
+      "server/routes/teacherUnitPlanning.js:1458",
+      "server/routes/teacherUnitPlanning.js:1472",
+      "server/routes/teacherUnitPlanning.js:286",
+      "server/routes/teacherUnitPlanning.js:313"
+    ],
+    "visibility": [
+      "server/routes/teacherMessages.js:676"
+    ],
+    "weighted": [
+      "server/routes/teacherGrades.js:1995"
+    ],
+    "your": [
+      "server/routes/notifications.js:848"
+    ]
+  },
+  "routes": [
+    {
+      "file": "server/routes/schooladminreport.js",
+      "method": "POST",
+      "path": "/preview-pdf",
+      "line": 1166
+    },
+    {
+      "file": "server/routes/schooladminreport.js",
+      "method": "POST",
+      "path": "/generate",
+      "line": 1303
+    },
+    {
+      "file": "server/routes/schooladminreport.js",
+      "method": "GET",
+      "path": "/student/:studentId",
+      "line": 1536
+    },
+    {
+      "file": "server/routes/schooladminreport.js",
+      "method": "GET",
+      "path": "/:reportId/signed-url",
+      "line": 1569
+    },
+    {
+      "file": "server/routes/schooladminreport.js",
+      "method": "POST",
+      "path": "/s3-events",
+      "line": 1650
+    },
+    {
+      "file": "server/routes/schooladminreport.js",
+      "method": "POST",
+      "path": "/reconcile-prefix",
+      "line": 1725
+    },
+    {
+      "file": "server/routes/schooladminreport.js",
+      "method": "POST",
+      "path": "/s3-events",
+      "line": 1821
+    },
+    {
+      "file": "server/routes/teacherUnitPlanning.js",
+      "method": "GET",
+      "path": "/units/:unitId/tasks",
+      "line": 2672
+    },
+    {
+      "file": "server/routes/teacherUnitPlanning.js",
+      "method": "POST",
+      "path": "/units/:unitId/tasks",
+      "line": 2723
+    },
+    {
+      "file": "server/routes/teacherUnitPlanning.js",
+      "method": "PUT",
+      "path": "/units/:unitId/tasks/:taskId",
+      "line": 2829
+    },
+    {
+      "file": "server/routes/teacherUnitPlanning.js",
+      "method": "DELETE",
+      "path": "/units/:unitId/tasks/:taskId",
+      "line": 2971
+    },
+    {
+      "file": "server/routes/teacherUnitPlanning.js",
+      "method": "GET",
+      "path": "/tasks/:taskId",
+      "line": 3015
+    },
+    {
+      "file": "server/routes/teacherUnitPlanning.js",
+      "method": "GET",
+      "path": "/classes/:sectionId/roster",
+      "line": 3079
+    },
+    {
+      "file": "server/routes/teacherUnitPlanning.js",
+      "method": "GET",
+      "path": "/submissions/:submissionId/file",
+      "line": 3132
+    },
+    {
+      "file": "server/routes/teacherUnitPlanning.js",
+      "method": "PUT",
+      "path": "/submissions/:submissionId/file",
+      "line": 3219
+    },
+    {
+      "file": "server/routes/teacherUnitPlanning.js",
+      "method": "GET",
+      "path": "/tasks/:taskId/submissions/all",
+      "line": 3360
+    },
+    {
+      "file": "server/routes/teacherUnitPlanning.js",
+      "method": "PUT",
+      "path": "/submissions/:submissionId",
+      "line": 3605
+    },
+    {
+      "file": "server/routes/teacherUnitPlanning.js",
+      "method": "GET",
+      "path": "/submissions/:submissionId/feedback",
+      "line": 3728
+    },
+    {
+      "file": "server/routes/teacherUnitPlanning.js",
+      "method": "GET",
+      "path": "/units/:unitId/share/candidates",
+      "line": 3936
+    },
+    {
+      "file": "server/routes/teacherUnitPlanning.js",
+      "method": "PUT",
+      "path": "/submissions/:submissionId",
+      "line": 4013
+    },
+    {
+      "file": "server/routes/teacherUnitPlanning.js",
+      "method": "PUT",
+      "path": "/tasks/:taskId/grades/:studentId",
+      "line": 4170
+    },
+    {
+      "file": "server/routes/studentTimetable.js",
+      "method": "GET",
+      "path": "/classes",
+      "line": 149
+    },
+    {
+      "file": "server/routes/studentTimetable.js",
+      "method": "GET",
+      "path": "/timetable",
+      "line": 262
+    },
+    {
+      "file": "server/routes/studentTimetable.js",
+      "method": "GET",
+      "path": "/classes/:sectionId",
+      "line": 378
+    },
+    {
+      "file": "server/routes/studentTimetable.js",
+      "method": "GET",
+      "path": "/classes/:sectionId/units",
+      "line": 512
+    },
+    {
+      "file": "server/routes/teacherTimetable.js",
+      "method": "GET",
+      "path": "/classes",
+      "line": 75
+    },
+    {
+      "file": "server/routes/teacherTimetable.js",
+      "method": "GET",
+      "path": "/timetable",
+      "line": 192
+    },
+    {
+      "file": "server/routes/teacherTimetable.js",
+      "method": "GET",
+      "path": "/classes/:sectionId",
+      "line": 295
+    },
+    {
+      "file": "server/routes/teacherTimetable.js",
+      "method": "GET",
+      "path": "/classes/:sectionId/units",
+      "line": 429
+    },
+    {
+      "file": "server/routes/auth.js",
+      "method": "POST",
+      "path": "/preflight-login",
+      "line": 88
+    },
+    {
+      "file": "server/routes/auth.js",
+      "method": "POST",
+      "path": "/resolve-user",
+      "line": 132
+    },
+    {
+      "file": "server/routes/auth.js",
+      "method": "POST",
+      "path": "/me/avatar",
+      "line": 218
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "GET",
+      "path": "/tenants",
+      "line": 52
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "POST",
+      "path": "/tenants",
+      "line": 77
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "DELETE",
+      "path": "/tenants/:tenantId",
+      "line": 120
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "POST",
+      "path": "/onboard/upload",
+      "line": 313
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "GET",
+      "path": "/users",
+      "line": 325
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "POST",
+      "path": "/users/create",
+      "line": 444
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "PATCH",
+      "path": "/users/:userId/active",
+      "line": 569
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "PATCH",
+      "path": "/users/:userId",
+      "line": 904
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "POST",
+      "path": "/users/:userId/onboard-to-tenant",
+      "line": 981
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "PATCH",
+      "path": "/students/:studentId",
+      "line": 1193
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "PATCH",
+      "path": "/guardians/:guardianId",
+      "line": 1390
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "DELETE",
+      "path": "/users/:userId",
+      "line": 1567
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "POST",
+      "path": "/students-guardians/create",
+      "line": 1656
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "POST",
+      "path": "/users/upload",
+      "line": 1898
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "GET",
+      "path": "/students",
+      "line": 2368
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "GET",
+      "path": "/sections/:sectionId",
+      "line": 2461
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "GET",
+      "path": "/sections/:sectionId/students",
+      "line": 2540
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "POST",
+      "path": "/sections/:sectionId/students",
+      "line": 2673
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "GET",
+      "path": "/students/:studentId/profile",
+      "line": 2807
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "GET",
+      "path": "/users/:userId/profile",
+      "line": 3156
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "GET",
+      "path": "/classes",
+      "line": 3861
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "GET",
+      "path": "/global-subjects",
+      "line": 3905
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "GET",
+      "path": "/sections/:sectionId/timetable",
+      "line": 3967
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "PUT",
+      "path": "/sections/:sectionId/timetable",
+      "line": 4049
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "GET",
+      "path": "/sections",
+      "line": 4179
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "POST",
+      "path": "/sections",
+      "line": 4325
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "GET",
+      "path": "/period-templates",
+      "line": 4642
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "GET",
+      "path": "/teachers/:userId/timetable",
+      "line": 4706
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "GET",
+      "path": "/students/:studentId/timetable",
+      "line": 4789
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "PUT",
+      "path": "/period-templates",
+      "line": 4922
+    },
+    {
+      "file": "server/routes/superadmin.js",
+      "method": "DELETE",
+      "path": "/sections/:sectionId",
+      "line": 5142
+    },
+    {
+      "file": "server/routes/teacherCatalog.js",
+      "method": "GET",
+      "path": "/catalog/standards",
+      "line": 251
+    },
+    {
+      "file": "server/routes/teacherCatalog.js",
+      "method": "GET",
+      "path": "/catalog/strands",
+      "line": 424
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "GET",
+      "path": "/users",
+      "line": 127
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "POST",
+      "path": "/users/create",
+      "line": 339
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "PATCH",
+      "path": "/users/:userId/active",
+      "line": 452
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "PATCH",
+      "path": "/users/:userId",
+      "line": 626
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "DELETE",
+      "path": "/users/:userId",
+      "line": 843
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "PATCH",
+      "path": "/students/:studentId",
+      "line": 918
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "PATCH",
+      "path": "/guardians/:guardianId",
+      "line": 1170
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "POST",
+      "path": "/students-guardians/create",
+      "line": 1417
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "POST",
+      "path": "/users/upload",
+      "line": 1660
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "GET",
+      "path": "/sections",
+      "line": 2147
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "GET",
+      "path": "/students",
+      "line": 2261
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "GET",
+      "path": "/classes",
+      "line": 2346
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "GET",
+      "path": "/sections/:sectionId",
+      "line": 2380
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "GET",
+      "path": "/sections/:sectionId/students",
+      "line": 2452
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "POST",
+      "path": "/sections/:sectionId/students",
+      "line": 2572
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "DELETE",
+      "path": "/sections/:sectionId/students/:studentId",
+      "line": 2701
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "POST",
+      "path": "/sections",
+      "line": 2794
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "GET",
+      "path": "/sections/:sectionId/timetable",
+      "line": 3088
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "PUT",
+      "path": "/sections/:sectionId/timetable",
+      "line": 3153
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "GET",
+      "path": "/period-templates",
+      "line": 3270
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "PUT",
+      "path": "/period-templates",
+      "line": 3323
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "GET",
+      "path": "/teachers/:userId/timetable",
+      "line": 3499
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "GET",
+      "path": "/students/:studentId/timetable",
+      "line": 3580
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "GET",
+      "path": "/users/:userId/profile",
+      "line": 3769
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "GET",
+      "path": "/students/:studentId/health-profile",
+      "line": 4411
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "PUT",
+      "path": "/students/:studentId/health-profile",
+      "line": 4461
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "DELETE",
+      "path": "/students/:studentId/health-profile",
+      "line": 4539
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "GET",
+      "path": "/students/:studentId/incidents",
+      "line": 4576
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "POST",
+      "path": "/students/:studentId/incidents",
+      "line": 4626
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "PUT",
+      "path": "/students/:studentId/incidents/:incidentId",
+      "line": 4710
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "DELETE",
+      "path": "/students/:studentId/incidents/:incidentId",
+      "line": 4800
+    },
+    {
+      "file": "server/routes/schooladmin.js",
+      "method": "DELETE",
+      "path": "/sections/:sectionId",
+      "line": 4839
+    },
+    {
+      "file": "server/routes/studentMessages.js",
+      "method": "GET",
+      "path": "/__ping",
+      "line": 44
+    },
+    {
+      "file": "server/routes/studentMessages.js",
+      "method": "GET",
+      "path": "/unread-count",
+      "line": 151
+    },
+    {
+      "file": "server/routes/studentMessages.js",
+      "method": "GET",
+      "path": "/threads",
+      "line": 182
+    },
+    {
+      "file": "server/routes/studentMessages.js",
+      "method": "POST",
+      "path": "/threads/ensure",
+      "line": 287
+    },
+    {
+      "file": "server/routes/studentMessages.js",
+      "method": "POST",
+      "path": "/threads",
+      "line": 395
+    },
+    {
+      "file": "server/routes/studentMessages.js",
+      "method": "DELETE",
+      "path": "/threads/:threadId",
+      "line": 538
+    },
+    {
+      "file": "server/routes/studentMessages.js",
+      "method": "GET",
+      "path": "/threads/:threadId",
+      "line": 595
+    },
+    {
+      "file": "server/routes/studentMessages.js",
+      "method": "POST",
+      "path": "/threads/:threadId/messages",
+      "line": 636
+    },
+    {
+      "file": "server/routes/studentMessages.js",
+      "method": "POST",
+      "path": "/threads/:threadId/read",
+      "line": 689
+    },
+    {
+      "file": "server/routes/schooladminSections.js",
+      "method": "GET",
+      "path": "/sections",
+      "line": 384
+    },
+    {
+      "file": "server/routes/schooladminSections.js",
+      "method": "GET",
+      "path": "/classes",
+      "line": 482
+    },
+    {
+      "file": "server/routes/schooladminSections.js",
+      "method": "GET",
+      "path": "/sections/:sectionId",
+      "line": 516
+    },
+    {
+      "file": "server/routes/schooladminSections.js",
+      "method": "GET",
+      "path": "/sections/:sectionId/students",
+      "line": 582
+    },
+    {
+      "file": "server/routes/schooladminSections.js",
+      "method": "POST",
+      "path": "/sections/:sectionId/students",
+      "line": 667
+    },
+    {
+      "file": "server/routes/schooladminSections.js",
+      "method": "DELETE",
+      "path": "/sections/:sectionId/students/:studentId",
+      "line": 771
+    },
+    {
+      "file": "server/routes/schooladminSections.js",
+      "method": "POST",
+      "path": "/sections",
+      "line": 851
+    },
+    {
+      "file": "server/routes/schooladminSections.js",
+      "method": "GET",
+      "path": "/sections/:sectionId/timetable",
+      "line": 1077
+    },
+    {
+      "file": "server/routes/schooladminSections.js",
+      "method": "PUT",
+      "path": "/sections/:sectionId/timetable",
+      "line": 1115
+    },
+    {
+      "file": "server/routes/schooladminSections.js",
+      "method": "GET",
+      "path": "/period-templates",
+      "line": 1171
+    },
+    {
+      "file": "server/routes/schooladminSections.js",
+      "method": "PUT",
+      "path": "/period-templates",
+      "line": 1214
+    },
+    {
+      "file": "server/routes/schooladminSections.js",
+      "method": "GET",
+      "path": "/teachers/:userId/timetable",
+      "line": 1349
+    },
+    {
+      "file": "server/routes/schooladminSections.js",
+      "method": "GET",
+      "path": "/students/:studentId/timetable",
+      "line": 1422
+    },
+    {
+      "file": "server/routes/schooladminSections.js",
+      "method": "DELETE",
+      "path": "/sections/:sectionId",
+      "line": 1513
+    },
+    {
+      "file": "server/routes/schooladminSections.js",
+      "method": "GET",
+      "path": "/global-subjects",
+      "line": 1555
+    },
+    {
+      "file": "server/routes/schooladminSections.js",
+      "method": "GET",
+      "path": "/students/:studentId/profile",
+      "line": 1600
+    },
+    {
+      "file": "server/routes/schooladminSections.js",
+      "method": "GET",
+      "path": "/sections/:sectionId/overview",
+      "line": 1851
+    },
+    {
+      "file": "server/routes/schooladminSections.js",
+      "method": "GET",
+      "path": "/sections/:sectionId/tasks",
+      "line": 1947
+    },
+    {
+      "file": "server/routes/schooladminSections.js",
+      "method": "GET",
+      "path": "/sections/:sectionId/units",
+      "line": 2031
+    },
+    {
+      "file": "server/routes/schooladminSections.js",
+      "method": "POST",
+      "path": "/units/:unitId/tasks",
+      "line": 2102
+    },
+    {
+      "file": "server/routes/schooladminSections.js",
+      "method": "GET",
+      "path": "/tasks/:taskId",
+      "line": 2180
+    },
+    {
+      "file": "server/routes/schooladminSections.js",
+      "method": "PUT",
+      "path": "/tasks/:taskId",
+      "line": 2226
+    },
+    {
+      "file": "server/routes/schooladminSections.js",
+      "method": "DELETE",
+      "path": "/tasks/:taskId",
+      "line": 2335
+    },
+    {
+      "file": "server/routes/schooladminSections.js",
+      "method": "GET",
+      "path": "/tasks/:taskId/submissions/all",
+      "line": 2378
+    },
+    {
+      "file": "server/routes/schooladminSections.js",
+      "method": "GET",
+      "path": "/submissions/:submissionId/file",
+      "line": 2560
+    },
+    {
+      "file": "server/routes/teacherCalendar.js",
+      "method": "GET",
+      "path": "/calendar/events",
+      "line": 29
+    },
+    {
+      "file": "server/routes/studentreport.js",
+      "method": "GET",
+      "path": "/",
+      "line": 229
+    },
+    {
+      "file": "server/routes/studentreport.js",
+      "method": "GET",
+      "path": "/:reportId",
+      "line": 274
+    },
+    {
+      "file": "server/routes/studentreport.js",
+      "method": "GET",
+      "path": "/:reportId/signed-url",
+      "line": 320
+    },
+    {
+      "file": "server/routes/teacherGrades.js",
+      "method": "PUT",
+      "path": "/submissions/:submissionId",
+      "line": 374
+    },
+    {
+      "file": "server/routes/teacherGrades.js",
+      "method": "PUT",
+      "path": "/tasks/:taskId/students/:studentId",
+      "line": 553
+    },
+    {
+      "file": "server/routes/teacherGrades.js",
+      "method": "GET",
+      "path": "/tasks/:taskId/gradebook",
+      "line": 666
+    },
+    {
+      "file": "server/routes/teacherGrades.js",
+      "method": "GET",
+      "path": "/units/:unitId/gradebook",
+      "line": 780
+    },
+    {
+      "file": "server/routes/teacherGrades.js",
+      "method": "GET",
+      "path": "/sections/:sectionId/gradebook",
+      "line": 873
+    },
+    {
+      "file": "server/routes/teacherGrades.js",
+      "method": "GET",
+      "path": "/sections/:sectionId/terms/:termNumber/summary",
+      "line": 977
+    },
+    {
+      "file": "server/routes/teacherGrades.js",
+      "method": "GET",
+      "path": "/sections/:sectionId/terms/:termNumber/comments",
+      "line": 1114
+    },
+    {
+      "file": "server/routes/teacherGrades.js",
+      "method": "PUT",
+      "path": "/sections/:sectionId/terms/:termNumber/students/:studentId/comment",
+      "line": 1202
+    },
+    {
+      "file": "server/routes/teacherGrades.js",
+      "method": "GET",
+      "path": "/sections/:sectionId/reports/term-report.pdf",
+      "line": 2222
+    },
+    {
+      "file": "server/routes/teacherGrades.js",
+      "method": "GET",
+      "path": "/students/:studentId/admin-reports",
+      "line": 2655
+    },
+    {
+      "file": "server/routes/teacherGrades.js",
+      "method": "GET",
+      "path": "/grades/admin-reports/:reportId/signed-url",
+      "line": 2698
+    },
+    {
+      "file": "server/routes/teacherGrades.js",
+      "method": "GET",
+      "path": "/admin-reports/:reportId/signed-url",
+      "line": 2704
+    },
+    {
+      "file": "server/routes/student.js",
+      "method": "GET",
+      "path": "/me",
+      "line": 1216
+    },
+    {
+      "file": "server/routes/student.js",
+      "method": "GET",
+      "path": "/classes",
+      "line": 1304
+    },
+    {
+      "file": "server/routes/student.js",
+      "method": "GET",
+      "path": "/my-classes",
+      "line": 1333
+    },
+    {
+      "file": "server/routes/student.js",
+      "method": "GET",
+      "path": "/tasks",
+      "line": 1341
+    },
+    {
+      "file": "server/routes/student.js",
+      "method": "GET",
+      "path": "/tasks/:taskId",
+      "line": 1446
+    },
+    {
+      "file": "server/routes/student.js",
+      "method": "GET",
+      "path": "/tasks/:taskId/submission",
+      "line": 1547
+    },
+    {
+      "file": "server/routes/student.js",
+      "method": "POST",
+      "path": "/tasks/:taskId/submission",
+      "line": 1608
+    },
+    {
+      "file": "server/routes/student.js",
+      "method": "GET",
+      "path": "/events",
+      "line": 1765
+    },
+    {
+      "file": "server/routes/student.js",
+      "method": "GET",
+      "path": "/dashboard",
+      "line": 1908
+    },
+    {
+      "file": "server/routes/student.js",
+      "method": "GET",
+      "path": "/classes/:sectionId/unit-plan",
+      "line": 2195
+    },
+    {
+      "file": "server/routes/student.js",
+      "method": "GET",
+      "path": "/sections/:sectionId/unit-plan",
+      "line": 2196
+    },
+    {
+      "file": "server/routes/student.js",
+      "method": "GET",
+      "path": "/units/:unitId/unit-plan/pdf",
+      "line": 2297
+    },
+    {
+      "file": "server/routes/student.js",
+      "method": "GET",
+      "path": "/units/:unitId/unit-pllan/pdf",
+      "line": 2298
+    },
+    {
+      "file": "server/routes/student.js",
+      "method": "GET",
+      "path": "/classes/:sectionId/resouurces",
+      "line": 2304
+    },
+    {
+      "file": "server/routes/student.js",
+      "method": "GET",
+      "path": "/sections/:sectionId/resoources",
+      "line": 2312
+    },
+    {
+      "file": "server/routes/student.js",
+      "method": "DELETE",
+      "path": "/tasks/:taskId/submission/:submissionId",
+      "line": 2324
+    },
+    {
+      "file": "server/routes/student.js",
+      "method": "GET",
+      "path": "/units/:unitId",
+      "line": 2459
+    },
+    {
+      "file": "server/routes/student.js",
+      "method": "GET",
+      "path": "/tasks/:taskId/feedback",
+      "line": 2580
+    },
+    {
+      "file": "server/routes/teacherAttendance.js",
+      "method": "GET",
+      "path": "/classes/:sectionId/roster",
+      "line": 275
+    },
+    {
+      "file": "server/routes/teacherAttendance.js",
+      "method": "GET",
+      "path": "/classes/:sectionId/attendance",
+      "line": 340
+    },
+    {
+      "file": "server/routes/teacherAttendance.js",
+      "method": "POST",
+      "path": "/classes/:sectionId/attendance",
+      "line": 463
+    },
+    {
+      "file": "server/routes/teacherAttendance.js",
+      "method": "GET",
+      "path": "/students/search",
+      "line": 587
+    },
+    {
+      "file": "server/routes/teacherAttendance.js",
+      "method": "GET",
+      "path": "/students/:studentId",
+      "line": 654
+    },
+    {
+      "file": "server/routes/teacherAttendance.js",
+      "method": "GET",
+      "path": "/students/:studentId/profile",
+      "line": 739
+    },
+    {
+      "file": "server/routes/teacherAttendance.js",
+      "method": "GET",
+      "path": "/students/:studentId/timetable",
+      "line": 1017
+    },
+    {
+      "file": "server/routes/teacherAttendance.js",
+      "method": "PUT",
+      "path": "/students/:studentId/health-profile",
+      "line": 1124
+    },
+    {
+      "file": "server/routes/teacherAttendance.js",
+      "method": "GET",
+      "path": "/students/:studentId/incidents",
+      "line": 1216
+    },
+    {
+      "file": "server/routes/teacherAttendance.js",
+      "method": "POST",
+      "path": "/students/:studentId/incidents",
+      "line": 1278
+    },
+    {
+      "file": "server/routes/teacherAttendance.js",
+      "method": "PUT",
+      "path": "/students/:studentId/incidents/:incidentId",
+      "line": 1373
+    },
+    {
+      "file": "server/routes/teacherAttendance.js",
+      "method": "DELETE",
+      "path": "/students/:studentId/incidents/:incidentId",
+      "line": 1474
+    },
+    {
+      "file": "server/routes/teacherMessages.js",
+      "method": "GET",
+      "path": "/__ping",
+      "line": 49
+    },
+    {
+      "file": "server/routes/teacherMessages.js",
+      "method": "GET",
+      "path": "/unread-count",
+      "line": 334
+    },
+    {
+      "file": "server/routes/teacherMessages.js",
+      "method": "GET",
+      "path": "/threads",
+      "line": 364
+    },
+    {
+      "file": "server/routes/teacherMessages.js",
+      "method": "DELETE",
+      "path": "/threads/:threadId",
+      "line": 439
+    },
+    {
+      "file": "server/routes/teacherMessages.js",
+      "method": "GET",
+      "path": "/sections/:sectionId/students",
+      "line": 495
+    },
+    {
+      "file": "server/routes/teacherMessages.js",
+      "method": "GET",
+      "path": "/sections/:sectionId/parents",
+      "line": 720
+    },
+    {
+      "file": "server/routes/teacherMessages.js",
+      "method": "POST",
+      "path": "/threads",
+      "line": 752
+    },
+    {
+      "file": "server/routes/teacherMessages.js",
+      "method": "GET",
+      "path": "/threads/:threadId",
+      "line": 910
+    },
+    {
+      "file": "server/routes/teacherMessages.js",
+      "method": "POST",
+      "path": "/threads/:threadId/messages",
+      "line": 951
+    },
+    {
+      "file": "server/routes/teacherMessages.js",
+      "method": "POST",
+      "path": "/threads/:threadId/read",
+      "line": 1004
+    },
+    {
+      "file": "server/routes/guardianMessages.js",
+      "method": "GET",
+      "path": "__ping",
+      "line": 163
+    },
+    {
+      "file": "server/routes/guardianMessages.js",
+      "method": "GET",
+      "path": "/unread-count",
+      "line": 178
+    },
+    {
+      "file": "server/routes/guardianMessages.js",
+      "method": "GET",
+      "path": "/threads",
+      "line": 208
+    },
+    {
+      "file": "server/routes/guardianMessages.js",
+      "method": "POST",
+      "path": "/threads/ensure",
+      "line": 312
+    },
+    {
+      "file": "server/routes/guardianMessages.js",
+      "method": "POST",
+      "path": "/threads",
+      "line": 425
+    },
+    {
+      "file": "server/routes/guardianMessages.js",
+      "method": "GET",
+      "path": "/threads/:threadId",
+      "line": 561
+    },
+    {
+      "file": "server/routes/guardianMessages.js",
+      "method": "POST",
+      "path": "/threads/:threadId/messages",
+      "line": 625
+    },
+    {
+      "file": "server/routes/guardianMessages.js",
+      "method": "POST",
+      "path": "/threads/:threadId/read",
+      "line": 683
+    },
+    {
+      "file": "server/routes/guardianMessages.js",
+      "method": "DELETE",
+      "path": "/messages/:messageId",
+      "line": 718
+    },
+    {
+      "file": "server/routes/guardianMessages.js",
+      "method": "DELETE",
+      "path": "/threads/:threadId",
+      "line": 757
+    },
+    {
+      "file": "server/routes/guardian.js",
+      "method": "GET",
+      "path": "/dashboard",
+      "line": 333
+    },
+    {
+      "file": "server/routes/guardian.js",
+      "method": "GET",
+      "path": "/calendar",
+      "line": 537
+    },
+    {
+      "file": "server/routes/guardian.js",
+      "method": "GET",
+      "path": "/timetable",
+      "line": 692
+    },
+    {
+      "file": "server/routes/guardian.js",
+      "method": "GET",
+      "path": "/units/:unitId/standards",
+      "line": 817
+    },
+    {
+      "file": "server/routes/guardian.js",
+      "method": "GET",
+      "path": "/tasks/:taskId",
+      "line": 894
+    },
+    {
+      "file": "server/routes/guardian.js",
+      "method": "GET",
+      "path": "/classes/:sectionId/units",
+      "line": 1154
+    },
+    {
+      "file": "server/routes/guardian.js",
+      "method": "GET",
+      "path": "/classes/:sectionId/tasks",
+      "line": 1208
+    },
+    {
+      "file": "server/routes/guardian.js",
+      "method": "GET",
+      "path": "/classes/:sectionId/unit-plan",
+      "line": 1289
+    },
+    {
+      "file": "server/routes/guardian.js",
+      "method": "GET",
+      "path": "/units/:unitId/unit-plan/pdf",
+      "line": 1476
+    },
+    {
+      "file": "server/routes/guardian.js",
+      "method": "GET",
+      "path": "/units/:unitId/pdf",
+      "line": 1478
+    },
+    {
+      "file": "server/routes/guardian.js",
+      "method": "GET",
+      "path": "/classes/:sectionId/workspace",
+      "line": 1657
+    },
+    {
+      "file": "server/routes/guardian.js",
+      "method": "GET",
+      "path": "/classes/:sectionId/class-workspace",
+      "line": 1658
+    },
+    {
+      "file": "server/routes/guardian.js",
+      "method": "GET",
+      "path": "/students/:studentId/profile",
+      "line": 1669
+    },
+    {
+      "file": "server/routes/guardian.js",
+      "method": "GET",
+      "path": "/students/:studentId/timetable",
+      "line": 1947
+    },
+    {
+      "file": "server/routes/guardian.js",
+      "method": "GET",
+      "path": "/students/:studentId/attendance",
+      "line": 2049
+    },
+    {
+      "file": "server/routes/guardian.js",
+      "method": "GET",
+      "path": "/students/:studentId/health-profile",
+      "line": 2105
+    },
+    {
+      "file": "server/routes/guardian.js",
+      "method": "GET",
+      "path": "/students/:studentId/incidents",
+      "line": 2159
+    },
+    {
+      "file": "server/routes/guardian.js",
+      "method": "GET",
+      "path": "/students/:studentId/incidents/:incidentId",
+      "line": 2212
+    },
+    {
+      "file": "server/routes/guardian.js",
+      "method": "GET",
+      "path": "/grades/students/:studentId/admin-reports",
+      "line": 2276
+    },
+    {
+      "file": "server/routes/guardian.js",
+      "method": "GET",
+      "path": "/students/:studentId/admin-reports",
+      "line": 2332
+    },
+    {
+      "file": "server/routes/guardian.js",
+      "method": "GET",
+      "path": "/grades/admin-reports/:reportId/signed-url",
+      "line": 2396
+    },
+    {
+      "file": "server/routes/schooladminCalendar.js",
+      "method": "GET",
+      "path": "/calendar/events",
+      "line": 41
+    },
+    {
+      "file": "server/routes/schooladminCalendar.js",
+      "method": "POST",
+      "path": "/calendar/events",
+      "line": 155
+    },
+    {
+      "file": "server/routes/schooladminCalendar.js",
+      "method": "PUT",
+      "path": "/calendar/events/:eventId",
+      "line": 328
+    },
+    {
+      "file": "server/routes/schooladminCalendar.js",
+      "method": "DELETE",
+      "path": "/calendar/events/:eventId",
+      "line": 506
+    },
+    {
+      "file": "server/routes/schooladminTaskSubmissions.js",
+      "method": "GET",
+      "path": "/tasks/:taskId/submissions/all",
+      "line": 382
+    },
+    {
+      "file": "server/routes/schooladminTaskSubmissions.js",
+      "method": "GET",
+      "path": "/submissions/:submissionId/signed-urls",
+      "line": 577
+    },
+    {
+      "file": "server/routes/schooladminTaskSubmissions.js",
+      "method": "GET",
+      "path": "/submissions/:submissionId/file",
+      "line": 641
+    },
+    {
+      "file": "server/routes/schooladminTaskSubmissions.js",
+      "method": "PUT",
+      "path": "/grades/submissions/:submissionId",
+      "line": 705
+    },
+    {
+      "file": "server/routes/schooladminTaskSubmissions.js",
+      "method": "PUT",
+      "path": "/grades/tasks/:taskId/students/:studentId",
+      "line": 840
+    },
+    {
+      "file": "server/routes/notifications.js",
+      "method": "GET",
+      "path": "/__ping",
+      "line": 284
+    },
+    {
+      "file": "server/routes/notifications.js",
+      "method": "GET",
+      "path": "/unread-count",
+      "line": 302
+    },
+    {
+      "file": "server/routes/notifications.js",
+      "method": "GET",
+      "path": "/latest",
+      "line": 371
+    },
+    {
+      "file": "server/routes/notifications.js",
+      "method": "PUT",
+      "path": "/:notificationId/read",
+      "line": 597
+    },
+    {
+      "file": "server/routes/notifications.js",
+      "method": "PUT",
+      "path": "/read-all",
+      "line": 671
+    },
+    {
+      "file": "server/routes/notifications.js",
+      "method": "GET",
+      "path": "/download/:submissionId",
+      "line": 737
+    }
+  ],
+  "backend_environment_variables": [
+    "APP_URL",
+    "AUTH_DEBUG",
+    "AWS_ACCESS_KEY",
+    "AWS_ACCESS_KEY_ID",
+    "AWS_AVATAR_BUCKET",
+    "AWS_AVATAR_REGION",
+    "AWS_BUCKET",
+    "AWS_DEFAULT_REGION",
+    "AWS_REGION",
+    "AWS_S3_BUCKET",
+    "AWS_S3_REGION",
+    "AWS_SECRET_ACCESS_KEY",
+    "AWS_SECRET_KEY",
+    "CACHE_TTL_SIGNED_URL_MS",
+    "CACHE_TTL_STANDARDS_MS",
+    "CACHE_TTL_UNIT_PLAN_META_MS",
+    "CLIENT_ORIGIN",
+    "COGNITO_CLIENT_ID",
+    "COGNITO_JWKS_URL",
+    "COGNITO_REGION",
+    "COGNITO_USER_POOL_ID",
+    "CORS_ORIGINS",
+    "DB_HOST",
+    "DB_NAME",
+    "DB_PASSWORD",
+    "DB_PORT",
+    "DB_SSL",
+    "DB_SSL_CA_PATH",
+    "DB_USER",
+    "DEBUG_SCHOOLADMIN_REPORT",
+    "EMAIL_DELIVERY_ENABLED",
+    "EMAIL_FROM",
+    "ENABLE_S3_REPORT_EVENTS",
+    "GLOBAL_SUBJECTS_TENANT_ID",
+    "GUARDIAN_DEBUG",
+    "JSON_BODY_LIMIT",
+    "NODE_ENV",
+    "PG_CONN_TIMEOUT_MS",
+    "PG_IDLE_IN_TX_TIMEOUT_MS",
+    "PG_IDLE_TIMEOUT_MS",
+    "PG_KEEPALIVE_DELAY_MS",
+    "PG_POOL_MAX",
+    "PG_RECREATE_MIN_GAP_MS",
+    "PG_STATEMENT_TIMEOUT_MS",
+    "PORT",
+    "REPORT_PDF_REGION",
+    "REPORT_S3_EVENT_SECRET",
+    "S3_EVENT_WEBHOOK_SECRET",
+    "S3_LIST_MAX_PAGES",
+    "S3_TIMEOUT_MS",
+    "S3_WEBHOOK_SECRET",
+    "SMTP_HOST",
+    "SMTP_PASS",
+    "SMTP_PORT",
+    "SMTP_SECURE",
+    "SMTP_USER",
+    "SUBMISSION_SIGN_CONCURRENCY",
+    "SUPERADMIN_TENANT_ID",
+    "SUPER_TENANT_ID",
+    "UNIT_PDF_BUCKET",
+    "UNIT_PDF_DEBUG",
+    "UNIT_PDF_REGION",
+    "UNIT_PLAN_BUCKET",
+    "UNIT_PLAN_REGION",
+    "UNIT_PLAN_S3_CONCURRENCY"
+  ]
+}

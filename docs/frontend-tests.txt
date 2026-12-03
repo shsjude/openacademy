@@ -1,0 +1,12 @@
+
+> client@0.1.0 test
+> react-scripts test --watchAll=false --runInBand
+
+PASS src/App.test.js
+  ✓ public page explains the mission and provides platform access (57 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       1 passed, 1 total
+Snapshots:   0 total
+Time:        0.712 s, estimated 1 s
+Ran all test suites.

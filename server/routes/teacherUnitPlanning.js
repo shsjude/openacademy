@@ -1772,7 +1772,7 @@ function httpError(status, message) {
 function normalizeUuidOrThrow(v, label = "id") {
   const s = String(v || "").trim();
   const ok =
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
       s
     );
   if (!ok) throw httpError(400, `Invalid UUID for ${label}.`);
@@ -2528,7 +2528,7 @@ function normalizeUuidOrNull(v) {
   const s = String(v).trim();
   if (!s) return null;
   const ok =
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
       s
     );
   if (!ok) {
